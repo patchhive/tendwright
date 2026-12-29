@@ -4,7 +4,12 @@ use reqwest::{
     Client,
 };
 use serde::Deserialize;
-use std::fmt;
+use std::{
+    fmt,
+    future::Future,
+    time::{Duration, Instant},
+};
+use tokio::sync::Mutex;
 
 const GITHUB_API_USER: &str = "https://api.github.com/user";
 pub const PATCHHIVE_GITHUB_TOKEN_RO: &str = "PATCHHIVE_GITHUB_TOKEN_RO";
@@ -104,7 +109,7 @@ pub fn github_token_may_create_check_runs(token: &str) -> bool {
 pub async fn verify_github_token(client: &Client) -> Result<GitHubIdentity> {
     let token = github_read_token()
         .ok_or_else(|| anyhow!("[missing_token]: PATCHHIVE_GITHUB_TOKEN_RO is not set"))?;
-    verify_github_token_value(client, &token).await
+    verify_configured_token(client, &token).await
 }
 
 pub async fn verify_github_write_token(
@@ -113,14 +118,43 @@ pub async fn verify_github_write_token(
 ) -> Result<GitHubIdentity> {
     let token = github_write_token(env_var)
         .ok_or_else(|| anyhow!("[missing_token]: {env_var} is not set"))?;
-    verify_github_token_value(client, &token).await
+    verify_configured_token(client, &token).await
+}
+
+type Answers = Vec<(String, Instant, Result<GitHubIdentity, String>)>;
+
+/// Long enough to cover one suite start, short enough that a later check asks again.
+const SHARED_ANSWER_TTL: Duration = Duration::from_secs(30);
+
+/// Check a credential this deployment is configured with, sharing the answer between
+/// products that start together. Eleven engines check the same one back to back; when
+/// GitHub is unreachable, asking each time held the listener closed for one timeout
+/// per engine.
+async fn verify_configured_token(client: &Client, token: &str) -> Result<GitHubIdentity> {
+    static ANSWERS: Mutex<Answers> = Mutex::const_new(Vec::new());
+    shared_answer(&ANSWERS, token, || verify_github_token_value(client, token)).await
+}
+
+async fn shared_answer<F: Future<Output = Result<GitHubIdentity>>>(
+    answers: &Mutex<Answers>,
+    token: &str,
+    ask: impl FnOnce() -> F,
+) -> Result<GitHubIdentity> {
+    let mut answers = answers.lock().await;
+    answers.retain(|(_, at, _)| at.elapsed() < SHARED_ANSWER_TTL);
+    if let Some((_, _, answer)) = answers.iter().find(|(known, ..)| known == token) {
+        return answer.clone().map_err(|message| anyhow!(message));
+    }
+    let answer = ask().await.map_err(|error| format!("{error:#}"));
+    answers.push((token.to_string(), Instant::now(), answer.clone()));
+    answer.map_err(|message| anyhow!(message))
 }
 
 pub async fn verify_github_token_value(client: &Client, token: &str) -> Result<GitHubIdentity> {
     let response = client
         .get(GITHUB_API_USER)
         .headers(github_headers(token)?)
-        .timeout(std::time::Duration::from_secs(15))
+        .timeout(Duration::from_secs(15))
         .send()
         .await
         .context("GitHub token verification request failed")?;
@@ -201,5 +235,33 @@ mod tests {
             "github_pat_fine_grained"
         ));
         assert!(!github_token_may_create_check_runs("unrecognized-token"));
+    }
+
+    #[test]
+    fn products_starting_together_ask_github_once_per_token() {
+        let answers = Mutex::const_new(Vec::new());
+        let asked = std::cell::Cell::new(0);
+        let ask = |answer: Result<GitHubIdentity>| {
+            asked.set(asked.get() + 1);
+            std::future::ready(answer)
+        };
+        let identity = GitHubIdentity {
+            login: "patchhive".into(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            for _ in 0..11 {
+                let down = shared_answer(&answers, "read", || ask(Err(anyhow!("offline")))).await;
+                assert_eq!(down.unwrap_err().to_string(), "offline");
+            }
+            assert_eq!(asked.get(), 1);
+            for _ in 0..2 {
+                let up = shared_answer(&answers, "write", || ask(Ok(identity.clone()))).await;
+                assert_eq!(up.unwrap(), identity);
+            }
+            assert_eq!(asked.get(), 2);
+        });
     }
 }
