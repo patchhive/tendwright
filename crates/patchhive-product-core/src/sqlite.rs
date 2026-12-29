@@ -171,6 +171,14 @@ impl SqlitePool {
     }
 }
 
+/// Whether the database file can be read, for health checks. `SELECT 1` never touches
+/// the file, so it succeeds on a corrupt or replaced database. A connection that has
+/// read the schema before notices once anyone has written since.
+pub fn schema_readable(conn: &Connection) -> bool {
+    conn.query_row("SELECT COUNT(*) FROM sqlite_master", [], |_| Ok(()))
+        .is_ok()
+}
+
 pub fn classify_error(err: &Error) -> SqliteOperatorIssue {
     match err.sqlite_error_code() {
         Some(ErrorCode::DatabaseBusy) => SqliteOperatorIssue::Busy,
@@ -347,6 +355,24 @@ fn pool_at_capacity_error(label: &str, max_connections: usize) -> Error {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_database_overwritten_with_other_bytes_is_not_readable() {
+        let path = std::env::temp_dir().join(format!("patchhive-{}.db", uuid::Uuid::new_v4()));
+        let pool = super::SqlitePool::new(&path, "Test");
+        let conn = pool.get().unwrap();
+        conn.execute_batch("CREATE TABLE t (id INTEGER)").unwrap();
+        assert!(super::schema_readable(&conn));
+        drop(conn);
+        // As in a running suite, another connection writes: until one does, this
+        // connection may answer from the pages it already holds.
+        rusqlite::Connection::open(&path)
+            .and_then(|other| other.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+            .unwrap();
+        std::fs::write(&path, [b'x'; 8192]).unwrap();
+        assert!(!pool.get().is_ok_and(|conn| super::schema_readable(&conn)));
+        std::fs::remove_file(path).unwrap();
+    }
+
     use super::{
         backup_guidance, classify_error, db_path_message, operator_error_message,
         product_db_path_with, SqliteOperatorIssue, SqlitePool,

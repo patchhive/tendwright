@@ -80,10 +80,9 @@ impl SharedDb {
     }
 
     fn ping_sync(&self) -> bool {
-        let Ok(conn) = self.pool.get() else {
-            return false;
-        };
-        conn.query_row("SELECT 1", [], |_| Ok(())).is_ok()
+        self.pool
+            .get()
+            .is_ok_and(|conn| patchhive_product_core::sqlite::schema_readable(&conn))
     }
 
     pub async fn product_override_count(&self) -> usize {

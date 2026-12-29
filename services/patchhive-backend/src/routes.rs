@@ -71,16 +71,23 @@ async fn root() -> Json<HealthResponse> {
     })
 }
 
-async fn health(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
-    Json(HealthResponse {
+async fn health(State(state): State<Arc<AppState>>) -> (StatusCode, Json<HealthResponse>) {
+    let db_ok = state.db_ok().await;
+    let (code, status) = if db_ok {
+        (StatusCode::OK, "ok")
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "degraded")
+    };
+    let body = HealthResponse {
         service: "patchhive-backend",
-        status: "ok",
+        status,
         version: env!("CARGO_PKG_VERSION"),
         mode: state.config.product_selection.mode_label(),
         enabled_products: state.enabled_product_count(),
-        db_ok: state.db_ok().await,
+        db_ok,
         product_override_count: state.product_override_count().await,
-    })
+    };
+    (code, Json(body))
 }
 
 async fn auth_status() -> Json<AuthStatusResponse> {
@@ -366,6 +373,21 @@ mod tests {
             .expect("response body");
         let value = serde_json::from_slice(&body).expect("JSON response");
         (status, value)
+    }
+
+    #[tokio::test]
+    async fn health_reports_an_unreadable_database() {
+        let (app, db_path) = test_app();
+        assert_eq!(get_json(&app, "/api/health").await.0, StatusCode::OK);
+        rusqlite::Connection::open(&db_path)
+            .and_then(|conn| conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+            .expect("move the write-ahead log into the file");
+        std::fs::write(&db_path, [b'x'; 8192]).expect("overwrite database");
+        let (status, body) = get_json(&app, "/api/health").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["status"], "degraded");
+        assert_eq!(body["db_ok"], false);
+        std::fs::remove_file(db_path).expect("remove test database");
     }
 
     #[tokio::test]

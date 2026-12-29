@@ -39,9 +39,7 @@ pub fn policy_connection() -> anyhow::Result<rusqlite::Connection> {
 }
 
 pub fn health_check() -> bool {
-    connect()
-        .and_then(|conn| conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0)))
-        .is_ok()
+    connect().is_ok_and(|conn| patchhive_product_core::sqlite::schema_readable(&conn))
 }
 
 pub fn init_db() -> anyhow::Result<()> {
