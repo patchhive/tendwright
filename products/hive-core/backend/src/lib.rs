@@ -1,3 +1,6 @@
+// Handlers return `Result<_, Response>`, and axum's `Response` is over this lint's limit.
+#![allow(clippy::result_large_err)]
+
 patchhive_product_core::define_api_key_auth_module! {
     pub mod auth {
         patchhive_product_core::auth::ApiKeyAuthConfig::new("HIVE_CORE_API_KEY_HASH", "hive-core-")
