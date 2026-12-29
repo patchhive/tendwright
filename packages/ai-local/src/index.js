@@ -7,6 +7,7 @@ import { Codex } from "@openai/codex-sdk";
 import {
   codexBootstrapHint,
   codexClientOptions,
+  codexProcessEnv,
   legacyLoggedIn,
   probeCodexAuth,
 } from "../adapters/codex/auth.js";
@@ -303,11 +304,18 @@ class CopilotAdapter {
   async getClient() {
     if (!this.startPromise) {
       this.startPromise = (async () => {
-        const client = new CopilotClient({ useLoggedInUser: true });
+        const env = codexProcessEnv();
+        for (const [name, value] of Object.entries(process.env)) {
+          if (name.startsWith("COPILOT_")) env[name] = value;
+        }
+        const client = new CopilotClient({ useLoggedInUser: true, env });
         await client.start();
         this.client = client;
         return client;
-      })();
+      })().catch(error => {
+        this.startPromise = null;
+        throw error;
+      });
     }
     return this.startPromise;
   }
