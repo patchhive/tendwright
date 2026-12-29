@@ -47,7 +47,6 @@ jobs:
         if: matrix.language == 'rust'
         env:
           CODEQL_EXTRACTOR_RUST_CARGO_ALL_TARGETS: "true"
-          CODEQL_EXTRACTOR_RUST_EXTRACT_DEPENDENCIES_AS_SOURCE: "true"
         uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d # v4
 
       - name: Analyze
