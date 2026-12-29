@@ -1,6 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-fn default_on_null<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+/// `serde(default)` covers a missing key; GitHub also sends explicit nulls.
+pub fn default_on_null<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de> + Default,
@@ -47,7 +48,7 @@ pub struct GitHubRepository {
     #[serde(default)]
     pub disabled: bool,
     pub pushed_at: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub owner: GitHubRepositoryOwner,
 }
 
@@ -55,7 +56,7 @@ pub struct GitHubRepository {
 pub struct GitHubRelease {
     #[serde(default)]
     pub tag_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub name: String,
     #[serde(default)]
     pub html_url: String,
