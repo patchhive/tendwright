@@ -25,10 +25,12 @@ fn scan_schedule(record: ProductSchedule) -> Result<ScanSchedule> {
     })
 }
 
-pub(crate) fn migrate_legacy_scan_schedules() -> Result<()> {
-    let conn = connect()?;
-    scheduling::init_schema(&conn)?;
-    conn.execute_batch(
+/// Moves `scan_schedules` rows into the shared table. This runs on every start, so a
+/// row left behind would bring back a schedule the operator has deleted.
+pub(crate) fn migrate_legacy_scan_schedules(conn: &rusqlite::Connection) -> Result<()> {
+    scheduling::init_schema(conn)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
         r#"
         INSERT OR IGNORE INTO patchhive_product_schedules(
             id, name, product, action_id, payload_json, target_selection_mode, cadence_hours, enabled,
@@ -55,16 +57,20 @@ pub(crate) fn migrate_legacy_scan_schedules() -> Result<()> {
             last_scan_id,
             last_status,
             last_error
-        FROM scan_schedules;
+        FROM scan_schedules
+        WHERE json_valid(params_json);
+
+        DELETE FROM scan_schedules WHERE json_valid(params_json);
 
         UPDATE patchhive_product_schedules
         SET target_selection_mode = CASE
             WHEN json_extract(payload_json, '$.search_query') LIKE 'repo:%' THEN 'direct'
             ELSE 'discovery'
         END
-        WHERE product = 'signal-hive' AND action_id = 'scan';
+        WHERE product = 'signal-hive' AND action_id = 'scan' AND json_valid(payload_json);
         "#,
     )?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -128,4 +134,31 @@ pub fn record_scan_schedule_result(
     let conn = connect()?;
     scheduling::record_result(&conn, PRODUCT, ACTION, name, result)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deleted_legacy_schedule_stays_deleted_on_the_next_start() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        super::super::schema::init_schema(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO scan_schedules (name, params_json, cadence_hours, created_at, updated_at, next_run_at)
+             VALUES ('weekly', '{\"search_query\":\"topic:rust\"}', 168, 't', 't', 't'),
+                    ('broken', 'not json', 168, 't', 't', 't');",
+        )
+        .unwrap();
+        migrate_legacy_scan_schedules(&conn).unwrap();
+        assert!(scheduling::delete(&conn, PRODUCT, ACTION, "weekly").unwrap());
+        migrate_legacy_scan_schedules(&conn).unwrap();
+        assert!(scheduling::list(&conn, PRODUCT, ACTION).unwrap().is_empty());
+        let left: String = conn
+            .query_row("SELECT group_concat(name) FROM scan_schedules", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, "broken");
+    }
 }

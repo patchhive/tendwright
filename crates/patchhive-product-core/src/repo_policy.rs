@@ -586,11 +586,15 @@ fn strength(kind: PolicyKind) -> u8 {
 /// carried separately from exclusion, so a trusted-and-denied repository stays
 /// denied.
 ///
-/// Idempotent — upserts by (repository, kind), so re-running changes nothing.
+/// The import is a move: each imported row leaves its legacy table in the same
+/// transaction. Every product runs this on every start, so a row left behind would
+/// bring back whatever an operator has removed since, revoked trust included. Rows
+/// that could not be read as a policy stay where they are.
 pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
     use std::collections::BTreeMap;
 
     let mut claims: BTreeMap<String, Vec<(String, PolicyKind)>> = BTreeMap::new();
+    let mut moved: Vec<(&'static str, i64)> = Vec::new();
     let mut report = MigrationReport::default();
 
     for table in [
@@ -602,12 +606,15 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
             continue;
         }
         report.sources.push(table.to_string());
-        let mut stmt = conn.prepare(&format!("SELECT repo, list_type FROM {table}"))?;
+        let mut stmt = conn.prepare(&format!("SELECT rowid, repo, list_type FROM {table}"))?;
         let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })?;
-        for row in rows.flatten() {
-            let (repo, list_type) = row;
+        for (rowid, repo, list_type) in rows.flatten() {
             let (Some(repository), Some(kind)) =
                 (normalize_repo_name(&repo), PolicyKind::parse(&list_type))
             else {
@@ -617,25 +624,31 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
                 .entry(repository)
                 .or_default()
                 .push((table.to_string(), kind));
+            moved.push((table, rowid));
         }
     }
 
     // HiveCore's structured table used booleans rather than a list type.
     if table_exists(conn, "repository_policies") {
         report.sources.push("repository_policies".to_string());
-        let mut stmt =
-            conn.prepare("SELECT repository, trusted, operator_excluded FROM repository_policies")?;
+        let mut stmt = conn.prepare(
+            "SELECT rowid, repository, trusted, operator_excluded FROM repository_policies",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)? != 0,
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
                 row.get::<_, i64>(2)? != 0,
+                row.get::<_, i64>(3)? != 0,
             ))
         })?;
-        for (repo, trusted, excluded) in rows.flatten() {
+        for (rowid, repo, trusted, excluded) in rows.flatten() {
             let Some(repository) = normalize_repo_name(&repo) else {
                 continue;
             };
+            if trusted || excluded {
+                moved.push(("repository_policies", rowid));
+            }
             if excluded {
                 claims
                     .entry(repository.clone())
@@ -655,6 +668,8 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
     // single-row table. Easy to miss precisely because they do not look like a store
     // — but an operator who typed a denial there expects it to hold, and dropping it
     // during migration would silently widen the suite's reach.
+    let mut unread = [String::new(), String::new()];
+    let mut read_suite_lists = false;
     if table_exists(conn, "suite_settings") {
         report.sources.push("suite_settings".to_string());
         let lists = conn
@@ -665,14 +680,22 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
             )
             .optional()?;
         if let Some((allowlist, denylist)) = lists {
-            for (raw, kind) in [
+            for ((raw, kind), unread) in [
                 (allowlist, PolicyKind::Allowlist),
                 (denylist, PolicyKind::Denylist),
-            ] {
+            ]
+            .into_iter()
+            .zip(&mut unread)
+            {
                 for candidate in raw.split([',', ';', '\n', '\r']) {
                     let Some(repository) = normalize_repo_name(candidate) else {
+                        if !candidate.trim().is_empty() {
+                            unread.push_str(candidate.trim());
+                            unread.push('\n');
+                        }
                         continue;
                     };
+                    read_suite_lists = true;
                     claims
                         .entry(repository)
                         .or_default()
@@ -682,6 +705,10 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
         }
     }
 
+    if claims.is_empty() {
+        return Ok(report);
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
     let now = now_rfc3339();
     for (repository, mut entries) in claims {
         entries.sort_by_key(|(_, kind)| std::cmp::Reverse(strength(*kind)));
@@ -702,7 +729,7 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
 
         if let Some(kind) = listing {
             let wrote = insert_if_absent(
-                conn,
+                &tx,
                 &RepoPolicyEntry {
                     repository: repository.clone(),
                     kind,
@@ -734,7 +761,7 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
 
         if trusted
             && insert_if_absent(
-                conn,
+                &tx,
                 &RepoPolicyEntry {
                     repository,
                     kind: PolicyKind::Trusted,
@@ -749,6 +776,16 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
         }
     }
 
+    for (table, rowid) in moved {
+        tx.execute(&format!("DELETE FROM {table} WHERE rowid = ?1"), [rowid])?;
+    }
+    if read_suite_lists {
+        tx.execute(
+            "UPDATE suite_settings SET repo_allowlist = ?1, repo_denylist = ?2 WHERE id = 1",
+            unread,
+        )?;
+    }
+    tx.commit()?;
     Ok(report)
 }
 
@@ -932,6 +969,57 @@ mod tests {
         let before = list(&conn).unwrap();
         migrate_legacy_tables(&conn).unwrap();
         assert_eq!(before, list(&conn).unwrap());
+    }
+
+    #[test]
+    fn an_entry_removed_after_the_import_stays_removed_on_the_next_start() {
+        let conn = conn();
+        legacy_tables(&conn);
+        conn.execute_batch(
+            "INSERT INTO repository_policies VALUES ('acme/app', 1, 0, '', '');
+             INSERT INTO repo_lists VALUES ('acme/listed', 'allowlist', '');
+             CREATE TABLE suite_settings (
+               id INTEGER PRIMARY KEY, repo_allowlist TEXT, repo_denylist TEXT);
+             INSERT INTO suite_settings VALUES (1, 'acme/typed', '');",
+        )
+        .unwrap();
+        init_and_migrate(&conn, "test").unwrap();
+        for (repository, kind) in [
+            ("acme/app", PolicyKind::Trusted),
+            ("acme/listed", PolicyKind::Allowlist),
+            ("acme/typed", PolicyKind::Allowlist),
+        ] {
+            assert!(remove(&conn, repository, kind).unwrap(), "{repository}");
+        }
+        init_and_migrate(&conn, "test").unwrap();
+        assert!(list(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_import_keeps_rows_it_could_not_read() {
+        let conn = conn();
+        legacy_tables(&conn);
+        conn.execute_batch(
+            "INSERT INTO repo_lists VALUES ('acme/app', 'denylist', '');
+             INSERT INTO repo_lists VALUES ('acme-everything', 'denylist', '');
+             CREATE TABLE suite_settings (
+               id INTEGER PRIMARY KEY, repo_allowlist TEXT, repo_denylist TEXT);
+             INSERT INTO suite_settings VALUES (1, '', 'acme/typed, acme');",
+        )
+        .unwrap();
+        migrate_legacy_tables(&conn).unwrap();
+        let left: String = conn
+            .query_row("SELECT group_concat(repo) FROM repo_lists", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, "acme-everything");
+        let typed: String = conn
+            .query_row("SELECT repo_denylist FROM suite_settings", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(typed.trim(), "acme");
     }
 
     #[test]

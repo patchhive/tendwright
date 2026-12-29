@@ -79,7 +79,16 @@ fn migrate_legacy_schedules(conn: &rusqlite::Connection) -> Result<()> {
     drop(statement);
 
     for (name, cadence, payload_json, enabled) in legacy {
+        // Move, not copy: this runs on every start, and a schedule left here comes
+        // back after an operator deletes it.
+        let retire = || {
+            conn.execute(
+                "DELETE FROM repo_reaper_scheduled_runs WHERE id = ?1",
+                [&name],
+            )
+        };
         if scheduling::get(conn, "repo-reaper", RUN_SCHEDULE_ACTION, &name)?.is_some() {
+            retire()?;
             continue;
         }
         let payload: Value = serde_json::from_str(&payload_json)
@@ -103,6 +112,7 @@ fn migrate_legacy_schedules(conn: &rusqlite::Connection) -> Result<()> {
                 approval_policy: GUARDED_WRITE_SCHEDULE_APPROVAL_POLICY,
             },
         )?;
+        retire()?;
     }
     Ok(())
 }
@@ -1202,6 +1212,25 @@ mod tests {
             !tracked("open", true, 0).accepts_follow_up(),
             "a merged pull request cannot take a follow-up commit"
         );
+    }
+
+    #[test]
+    fn a_deleted_legacy_run_schedule_stays_deleted_on_the_next_start() {
+        let conn = Connection::open_in_memory().expect("in-memory database");
+        conn.execute_batch(super::SCHEMA).expect("schema");
+        super::scheduling::init_schema(&conn).expect("schedules");
+        conn.execute(
+            "INSERT INTO repo_reaper_scheduled_runs (id, cron_expr, config_json, enabled)
+             VALUES ('nightly-fix', 'daily', '{}', 1)",
+            [],
+        )
+        .expect("legacy schedule");
+        super::migrate_legacy_schedules(&conn).expect("first start");
+        assert!(super::scheduling::delete(&conn, "repo-reaper", "run", "nightly-fix").unwrap());
+        super::migrate_legacy_schedules(&conn).expect("next start");
+        assert!(super::scheduling::list(&conn, "repo-reaper", "run")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
