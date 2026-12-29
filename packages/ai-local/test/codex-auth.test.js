@@ -18,6 +18,7 @@ test("passes only Codex runtime context to the SDK process", () => {
   });
 
   assert.deepEqual(options, {
+    config: { features: { shell_tool: false, unified_exec: false } },
     codexPathOverride: "/safe/bin/codex",
     env: {
       HOME: "/safe/home",

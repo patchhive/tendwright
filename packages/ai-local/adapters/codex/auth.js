@@ -106,6 +106,9 @@ export function codexClientOptions(env = process.env) {
   const cliPath = envString("PATCHHIVE_AI_CODEX_CLI_PATH", env);
   return {
     env: codexProcessEnv(env),
+    // Prompts carry text strangers wrote. This gateway only needs text back, so
+    // the model gets no command execution: "read-only" still lets it read .env.
+    config: { features: { shell_tool: false, unified_exec: false } },
     ...(cliPath ? { codexPathOverride: cliPath } : {}),
   };
 }
