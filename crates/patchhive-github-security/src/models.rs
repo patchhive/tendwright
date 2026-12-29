@@ -1,3 +1,4 @@
+use patchhive_github_data::models::default_on_null;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -24,7 +25,7 @@ pub struct GitHubAlertDependency {
     pub package: GitHubPackageRef,
     #[serde(default)]
     pub manifest_path: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub scope: String,
 }
 
@@ -32,7 +33,7 @@ pub struct GitHubAlertDependency {
 pub struct GitHubSecurityAdvisory {
     #[serde(default)]
     pub ghsa_id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub cve_id: String,
     #[serde(default)]
     pub summary: String,
@@ -108,17 +109,17 @@ pub struct GitHubCodeScanningAlert {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct GitHubCodeRule {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub id: String,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub description: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub severity: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub security_severity_level: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_on_null")]
     pub tags: Vec<String>,
 }
 
@@ -249,5 +250,23 @@ mod tests {
 
         assert!(alert.security_advisory.epss.is_none());
         assert!(alert.security_vulnerability.first_patched_version.is_none());
+    }
+
+    /// Every field here is `nullable` in GitHub's published OpenAPI description.
+    #[test]
+    fn explicit_nulls_decode_instead_of_failing_the_whole_page() {
+        let alerts: Vec<GitHubDependabotAlert> = serde_json::from_value(json!([
+            { "number": 1, "security_advisory": { "cve_id": "CVE-2026-1" } },
+            { "number": 2, "dependency": { "scope": null }, "security_advisory": { "cve_id": null } }
+        ]))
+        .expect("an advisory without a CVE should decode");
+        assert_eq!(alerts[1].security_advisory.cve_id, "");
+
+        let alert: GitHubCodeScanningAlert = serde_json::from_value(json!({
+            "number": 3,
+            "rule": { "id": null, "severity": null, "security_severity_level": null, "tags": null }
+        }))
+        .expect("a non-security rule should decode");
+        assert!(alert.rule.tags.is_empty());
     }
 }

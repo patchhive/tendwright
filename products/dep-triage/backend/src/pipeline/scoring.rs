@@ -51,7 +51,7 @@ pub async fn build_scan_result(
     }
 
     let alerts = if include_alerts {
-        match github::fetch_dependabot_alerts(&state.http, repo, 100).await {
+        match github::fetch_dependabot_alerts(&state.http, repo, u32::MAX).await {
             Ok(alerts) => alerts,
             Err(err) => {
                 warnings.push(format!(
