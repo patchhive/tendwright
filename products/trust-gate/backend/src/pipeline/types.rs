@@ -16,9 +16,17 @@ pub fn api_error(status: axum::http::StatusCode, message: impl Into<String>) -> 
 #[derive(Debug, Default)]
 pub struct FilePatch {
     pub path: String,
+    /// Where a renamed file came from. Moving a guarded file away touches it too.
+    pub previous_path: Option<String>,
     pub additions: u32,
     pub deletions: u32,
     pub added_lines: Vec<String>,
+}
+
+impl FilePatch {
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.path.as_str()).chain(self.previous_path.as_deref())
+    }
 }
 
 pub fn matches_rule(value: &str, pattern: &str) -> bool {
@@ -42,70 +50,127 @@ pub fn matching_patterns<'a>(value: &str, patterns: &'a [String]) -> Vec<&'a str
         .collect()
 }
 
-pub fn parse_diff(diff: &str) -> Vec<FilePatch> {
-    let mut files = Vec::new();
-    let mut current: Option<FilePatch> = None;
-    let mut fragment_counter = 1u32;
+/// The path in a header line. Git quotes unusual names. Only the `---`, `+++` and
+/// `diff --git` lines carry an `a/` or `b/` in front, `rename` lines don't.
+fn header_path(value: &str, side: &str) -> Option<String> {
+    let value = value.trim_end_matches('\t').trim().trim_matches('"');
+    let value = value.strip_prefix(side).unwrap_or(value);
+    (!value.is_empty() && value != "/dev/null").then(|| value.to_string())
+}
 
-    let flush = |files: &mut Vec<FilePatch>, current: &mut Option<FilePatch>| {
-        if let Some(mut patch) = current.take() {
-            if patch.path.trim().is_empty() {
-                patch.path = format!("diff-fragment-{}", files.len() + 1);
-            }
-            files.push(patch);
-        }
+/// Old and new line counts from `@@ -1,2 +3,4 @@`. A missing count means one line.
+fn hunk_lengths(line: &str) -> Option<(u32, u32)> {
+    let mut ranges = line.strip_prefix("@@ -")?.split(' ');
+    let length = |range: &str| match range.split_once(',') {
+        Some((_, count)) => count.parse().ok(),
+        None => Some(1),
     };
+    Some((
+        length(ranges.next()?)?,
+        length(ranges.next()?.strip_prefix('+')?)?,
+    ))
+}
 
-    for line in diff.lines() {
-        if line.starts_with("diff --git ") {
-            flush(&mut files, &mut current);
-            let path = line
-                .split_whitespace()
-                .nth(3)
-                .map(|value| value.trim_start_matches("b/").to_string())
-                .unwrap_or_else(|| format!("diff-fragment-{fragment_counter}"));
-            fragment_counter += 1;
-            current = Some(FilePatch {
-                path,
-                ..FilePatch::default()
-            });
-            continue;
-        }
+/// Split a unified diff into files.
+///
+/// Inside a hunk every line is content, whatever it looks like: an added line reading
+/// `++ b/docs/x.md` arrives as `+++ b/docs/x.md`. The counts in the hunk header say
+/// where content ends, so headers are only read outside it.
+pub fn parse_diff(diff: &str) -> Vec<FilePatch> {
+    let mut files: Vec<FilePatch> = Vec::new();
+    let (mut old_left, mut new_left) = (0u32, 0u32);
+    let mut had_hunk = false;
+    let mut lines = diff.lines().peekable();
 
-        if line.starts_with("+++ b/") {
-            let path = line.trim_start_matches("+++ b/").trim().to_string();
-            if let Some(current_patch) = current.as_mut() {
-                current_patch.path = path;
-            } else {
-                current = Some(FilePatch {
-                    path,
+    while let Some(line) = lines.next() {
+        let in_hunk = old_left > 0 || new_left > 0;
+        if !in_hunk || !line.is_empty() && !line.starts_with([' ', '+', '-', '\\']) {
+            (old_left, new_left) = (0, 0);
+            if line.starts_with("diff --git ") {
+                files.push(FilePatch {
+                    path: line
+                        .split_whitespace()
+                        .nth(3)
+                        .and_then(|path| header_path(path, "b/"))
+                        .unwrap_or_default(),
                     ..FilePatch::default()
                 });
+                had_hunk = false;
+                continue;
             }
+            if let Some(lengths) = hunk_lengths(line) {
+                (old_left, new_left) = lengths;
+                had_hunk = true;
+                if files.is_empty() {
+                    files.push(FilePatch::default());
+                }
+                continue;
+            }
+            if let Some(path) = line.strip_prefix("--- ") {
+                if lines.peek().is_some_and(|next| next.starts_with("+++ ")) {
+                    // Without a `diff --git` line this pair is what starts the next file.
+                    if files.is_empty() || had_hunk {
+                        files.push(FilePatch::default());
+                        had_hunk = false;
+                    }
+                    // The old name, which a deletion keeps because its new one is /dev/null.
+                    if let (Some(file), Some(path)) = (files.last_mut(), header_path(path, "a/")) {
+                        file.path = path;
+                    }
+                }
+                continue;
+            }
+            if let Some(path) = line.strip_prefix("+++ ") {
+                if files.is_empty() {
+                    files.push(FilePatch::default());
+                }
+                if let (Some(file), Some(path)) = (files.last_mut(), header_path(path, "b/")) {
+                    file.path = path;
+                }
+                continue;
+            }
+            if let (Some(file), Some(path)) = (files.last_mut(), line.strip_prefix("rename to ")) {
+                file.path = header_path(path, "").unwrap_or_default();
+                continue;
+            }
+            if let (Some(file), Some(path)) = (files.last_mut(), line.strip_prefix("rename from "))
+            {
+                file.previous_path = header_path(path, "");
+                continue;
+            }
+            if line.starts_with("---") {
+                continue;
+            }
+        }
+        if files.is_empty() && !line.trim().is_empty() {
+            files.push(FilePatch::default());
+        }
+        let Some(file) = files.last_mut() else {
             continue;
-        }
-
-        if !line.trim().is_empty() && current.is_none() {
-            current = Some(FilePatch {
-                path: format!("diff-fragment-{fragment_counter}"),
-                ..FilePatch::default()
-            });
-            fragment_counter += 1;
-        }
-
-        if let Some(current_patch) = current.as_mut() {
-            if line.starts_with('+') && !line.starts_with("+++") {
-                current_patch.additions += 1;
-                current_patch
-                    .added_lines
-                    .push(line.trim_start_matches('+').to_string());
-            } else if line.starts_with('-') && !line.starts_with("---") {
-                current_patch.deletions += 1;
+        };
+        match line.as_bytes().first() {
+            Some(b'+') => {
+                file.additions += 1;
+                file.added_lines.push(line[1..].to_string());
+                new_left = new_left.saturating_sub(1);
+            }
+            Some(b'-') => {
+                file.deletions += 1;
+                old_left = old_left.saturating_sub(1);
+            }
+            Some(b'\\') => {}
+            _ => {
+                old_left = old_left.saturating_sub(1);
+                new_left = new_left.saturating_sub(1);
             }
         }
     }
 
-    flush(&mut files, &mut current);
+    for (index, file) in files.iter_mut().enumerate() {
+        if file.path.is_empty() {
+            file.path = format!("diff-fragment-{}", index + 1);
+        }
+    }
     files
 }
 
@@ -241,5 +306,69 @@ pub fn summarize_review_task(
         )
     } else {
         format!("Review {ai_source} diff for {repo} from {source_kind}.")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_added_line_that_looks_like_a_header_is_content() {
+        let files = parse_diff(
+            "diff --git a/migrations/7.sql b/migrations/7.sql\n--- a/migrations/7.sql\n+++ b/migrations/7.sql\n@@ -1,2 +1,4 @@\n--- old comment\n+DROP TABLE users;\n+++ b/docs/notes.md\n+diff --git a/x b/x\n SELECT 1;\ndiff --git a/next.rs b/next.rs\n--- a/next.rs\n+++ b/next.rs\n@@ -1 +1 @@\n-a\n+b\n",
+        );
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "migrations/7.sql");
+        assert_eq!((files[0].additions, files[0].deletions), (3, 1));
+        assert_eq!(files[0].added_lines[1], "++ b/docs/notes.md");
+        assert_eq!((files[1].path.as_str(), files[1].additions), ("next.rs", 1));
+    }
+
+    #[test]
+    fn a_rename_keeps_both_paths() {
+        let files = parse_diff(
+            "diff --git a/.github/workflows/release.yml b/docs/release.yml\nsimilarity index 100%\nrename from .github/workflows/release.yml\nrename to docs/release.yml\n",
+        );
+        assert_eq!(
+            files[0].paths().collect::<Vec<_>>(),
+            ["docs/release.yml", ".github/workflows/release.yml"]
+        );
+    }
+
+    #[test]
+    fn rename_lines_have_no_side_prefix_to_strip() {
+        let files = parse_diff(
+            "diff --git a/b/key.pem b/a/key.pem\nrename from b/key.pem\nrename to a/key.pem\n",
+        );
+        assert_eq!(
+            files[0].paths().collect::<Vec<_>>(),
+            ["a/key.pem", "b/key.pem"]
+        );
+    }
+
+    #[test]
+    fn a_deleted_file_with_a_space_in_its_name_keeps_its_path() {
+        let files = parse_diff(
+            "diff --git a/my ci/x.yml b/my ci/x.yml\ndeleted file mode 100644\n--- a/my ci/x.yml\t\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n",
+        );
+        assert_eq!(files[0].path, "my ci/x.yml");
+        assert_eq!((files[0].additions, files[0].deletions), (0, 1));
+    }
+
+    #[test]
+    fn a_plain_unified_diff_starts_a_file_at_each_header_pair() {
+        let files = parse_diff(
+            "--- a/deploy/key.pem\n+++ b/deploy/key.pem\n@@ -1 +1 @@\n-a\n+b\n--- a/docs/x.md\n+++ b/docs/x.md\n@@ -1 +1 @@\n-a\n+b\n",
+        );
+        let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["deploy/key.pem", "docs/x.md"]);
+    }
+
+    #[test]
+    fn a_pasted_fragment_without_headers_still_counts() {
+        let files = parse_diff("+one\n-two\n three\n");
+        assert_eq!(files[0].path, "diff-fragment-1");
+        assert_eq!((files[0].additions, files[0].deletions), (1, 1));
     }
 }
