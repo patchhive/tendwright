@@ -64,13 +64,20 @@ pub(super) async fn build_release_readiness(
 
     let blocker_labels = normalize_blocker_labels(&request.blocker_labels);
     let issues = match github::fetch_open_issues(&state.http, &repo, u32::MAX).await {
-        Ok(value) => value,
+        Ok(issues) => {
+            checks.push(check_blockers(&issues, &blocker_labels));
+            issues
+        }
         Err(err) => {
             warnings.push(format!("Could not read open issues for {repo}: {err}"));
+            checks.push(unread_check(
+                "release-blockers",
+                "Release Blockers",
+                "Open issues could not be read, so release blockers are unknown.",
+            ));
             Vec::new()
         }
     };
-    checks.push(check_blockers(&issues, &blocker_labels));
 
     let changelog_path = request.changelog_path.trim();
     if changelog_path.is_empty() {
@@ -162,7 +169,14 @@ pub(super) async fn build_release_readiness(
             ..ReleaseCheck::default()
         }),
         Ok(_) => {}
-        Err(err) => warn!("RepoMemory FailGuard lookup failed for {repo}: {err}"),
+        Err(err) => {
+            warn!("RepoMemory FailGuard lookup failed for {repo}: {err}");
+            checks.push(unread_check(
+                "failguard-guardrails",
+                "FailGuard Guardrails",
+                "RepoMemory is configured but did not answer, so its guardrails are unknown.",
+            ));
+        }
     }
 
     let metrics = build_metrics(
@@ -415,6 +429,17 @@ fn check_workflows(runs: &[github::GitHubActionsWorkflowRun], branch: &str) -> R
             })
             .into_iter()
             .collect(),
+    }
+}
+
+/// Evidence that could not be read is a warning of its own, never a pass.
+fn unread_check(key: &str, label: &str, detail: &str) -> ReleaseCheck {
+    ReleaseCheck {
+        key: key.into(),
+        label: label.into(),
+        status: "warn".into(),
+        detail: detail.into(),
+        ..ReleaseCheck::default()
     }
 }
 
@@ -747,7 +772,10 @@ fn plural(value: u32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_workflows, decision_for_metrics, normalize_target_tag, score_for_metrics};
+    use super::{
+        build_metrics, check_workflows, decision_for_metrics, normalize_target_tag,
+        score_for_metrics, unread_check,
+    };
     use crate::models::ReleaseReadinessMetrics;
     use patchhive_github_data::models::GitHubActionsWorkflowRun;
 
@@ -778,6 +806,18 @@ mod tests {
         };
         assert_eq!(decision_for_metrics(&metrics), "watch");
         assert_eq!(score_for_metrics(&metrics), 92);
+    }
+
+    #[test]
+    fn evidence_that_could_not_be_read_is_never_ready() {
+        let checks = [unread_check(
+            "release-blockers",
+            "Release Blockers",
+            "unread",
+        )];
+        let metrics = build_metrics(&checks, &[], &[], &[], 0, 0);
+        assert_eq!(decision_for_metrics(&metrics), "watch");
+        assert!(score_for_metrics(&metrics) < 100);
     }
 
     #[test]
