@@ -202,6 +202,10 @@ pub async fn fetch_repo_memory_context(
         .context("RepoMemory context request failed")?;
 
     let status = response.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        // RepoMemory has not read this repository yet.
+        return Ok(None);
+    }
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
         return Err(anyhow!(

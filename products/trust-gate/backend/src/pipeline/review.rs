@@ -120,9 +120,13 @@ pub async fn review_diff(
     github_context: Option<GitHubReviewContext>,
 ) -> ReviewResult {
     let patches = parse_diff(diff);
-    let changed_paths: Vec<String> = patches.iter().map(|patch| patch.path.clone()).collect();
+    let changed_paths: Vec<String> = patches
+        .iter()
+        .flat_map(|patch| patch.paths().map(String::from))
+        .collect();
     let diff_summary = summarize_diff_for_memory(&patches);
     let task_summary = summarize_review_task(repo, ai_source, source_kind, github_context.as_ref());
+    let mut findings = Vec::new();
     let repo_memory_context = match fetch_repo_memory_context(
         client,
         &RepoMemoryContextRequest {
@@ -139,6 +143,13 @@ pub async fn review_diff(
         Ok(context) => context,
         Err(err) => {
             warn!("RepoMemory context lookup failed for {repo}: {err}");
+            findings.push(make_finding(
+                "repo_memory_unavailable",
+                "FailGuard guardrails unread",
+                "warn",
+                "RepoMemory is configured but did not answer, so promoted guardrails were not checked.",
+                Vec::new(),
+            ));
             None
         }
     };
@@ -146,7 +157,6 @@ pub async fn review_diff(
     let additions = patches.iter().map(|patch| patch.additions).sum::<u32>();
     let deletions = patches.iter().map(|patch| patch.deletions).sum::<u32>();
 
-    let mut findings = Vec::new();
     let mut files = Vec::new();
     let mut blocked_path_hits = Vec::new();
     let mut warn_path_hits = Vec::new();
@@ -163,7 +173,11 @@ pub async fn review_diff(
     for patch in patches {
         let generated = is_generated_path(&patch.path);
         let docs_only = is_docs_only_path(&patch.path);
-        let path_policy = path_policy_note(&patch.path).unwrap_or("").to_string();
+        let path_policy = patch
+            .paths()
+            .find_map(path_policy_note)
+            .unwrap_or("")
+            .to_string();
         let touches_test_path = !matching_patterns(&patch.path, &rules.test_paths).is_empty();
         let requires_tests = !generated
             && !docs_only
@@ -186,7 +200,10 @@ pub async fn review_diff(
         let mut reasons = Vec::new();
         let mut matched_rules = Vec::new();
 
-        let blocked_paths = matching_patterns(&patch.path, &rules.blocked_paths);
+        let blocked_paths: Vec<_> = patch
+            .paths()
+            .flat_map(|path| matching_patterns(path, &rules.blocked_paths))
+            .collect();
         if !blocked_paths.is_empty() {
             status = "block".into();
             reasons.push("Touches a blocked path".to_string());
@@ -194,7 +211,10 @@ pub async fn review_diff(
             blocked_path_hits.push(format!("{} ({})", patch.path, blocked_paths.join(", ")));
         }
 
-        let warn_paths = matching_patterns(&patch.path, &rules.warn_paths);
+        let warn_paths: Vec<_> = patch
+            .paths()
+            .flat_map(|path| matching_patterns(path, &rules.warn_paths))
+            .collect();
         if !warn_paths.is_empty() {
             if status != "block" {
                 status = "warn".into();
