@@ -7,7 +7,7 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use patchhive_product_core::approvals::{ApprovalOrigin, ApprovalState, ApprovalSubject};
-use patchhive_product_core::contract;
+use patchhive_product_core::contract::{self, ActionEffect};
 use reqwest::Method;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -100,7 +100,14 @@ pub(crate) async fn dispatch_with_approval(
         ));
     }
 
-    let overrides = db::product_overrides();
+    let overrides = db::read_product_overrides().map_err(|error| {
+        tracing::error!(%error, "could not read product overrides before dispatch");
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "product_settings_unavailable",
+            "HiveCore could not read its product settings, so it will not dispatch.",
+        )
+    })?;
     let override_item = overrides.get(&definition.slug);
     let enabled = override_item.map(|item| item.enabled).unwrap_or(true);
     if !enabled {
@@ -175,7 +182,10 @@ pub(crate) async fn dispatch_with_approval(
             "The live action claims it mutates repositories, but the product manifest does not declare that boundary.",
         ));
     }
-    if action.is_mutating() && safety.requires_operator_approval && !action.requires_approval() {
+    if needs_approval_gate(action.effect)
+        && safety.requires_operator_approval
+        && !action.requires_approval()
+    {
         return Err(api_error(
             StatusCode::CONFLICT,
             "safety_contract_mismatch",
@@ -594,4 +604,24 @@ pub(super) fn fill_path_template(
         ));
     }
     Ok(resolved)
+}
+
+/// A manifest that requires approval means it for work that leaves the suite. A dry run
+/// or an ingest only writes the product's own database.
+fn needs_approval_gate(effect: ActionEffect) -> bool {
+    effect.writes_external_state() || effect.mutates_repository()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_writes_do_not_need_the_approval_gate() {
+        assert!(!needs_approval_gate(ActionEffect::WritesLocalState));
+        assert!(needs_approval_gate(ActionEffect::WritesExternalState));
+        assert!(needs_approval_gate(ActionEffect::MutatesRepository {
+            opens_pull_request: false
+        }));
+    }
 }

@@ -393,7 +393,7 @@ pub fn remote_error_message(value: &Value) -> Option<String> {
 }
 
 pub fn persist_product_override(product: ProductOverride) -> Result<(), String> {
-    let mut overrides = crate::db::product_overrides();
+    let mut overrides = crate::db::read_product_overrides().map_err(|err| err.to_string())?;
     overrides.insert(product.slug.clone(), product);
     let mut rows = overrides.into_values().collect::<Vec<_>>();
     rows.sort_by(|left, right| left.slug.cmp(&right.slug));

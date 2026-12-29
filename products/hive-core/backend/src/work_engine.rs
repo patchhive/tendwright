@@ -267,7 +267,8 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
             settle_failed(
                 &claim,
                 &format!("HiveCore dispatch returned {status}: {}", body.0.status),
-                false,
+                // Every Err is raised before the request is sent, so nothing ran.
+                status.is_server_error(),
                 serde_json::to_value(body.0).unwrap_or(Value::Null),
             )
         }

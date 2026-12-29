@@ -133,7 +133,10 @@ async fn reconcile_reservation(
     );
     let pull = patchhive_github_data::fetch_pull_request(client, &repository, number).await?;
     match pull.state.as_str() {
-        "open" => Ok(ReconciliationOutcome::Open),
+        "open" => {
+            db::renew_committed_pr_reservation(reservation_id, &now_rfc3339())?;
+            Ok(ReconciliationOutcome::Open)
+        }
         "closed" => {
             let merged = pull.merged_at.is_some();
             let reason = if merged {

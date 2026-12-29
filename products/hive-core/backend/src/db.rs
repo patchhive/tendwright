@@ -372,7 +372,12 @@ pub fn claim_work_resources(
             github_rate: true,
             ai_spend: true,
             sandbox: true,
-            owner_politeness: true,
+            // Answering a maintainer on a PR we already have open does not open another.
+            owner_politeness: !item
+                .proposal
+                .proposed_dispatch
+                .action_id
+                .starts_with("maintainer_"),
         },
         policy.github_min_remaining,
         estimated_ai_cents,
@@ -2477,17 +2482,20 @@ pub fn product_override_count() -> usize {
         .unwrap_or(0) as usize
 }
 
+/// Overrides for display. Anything that dispatches or saves uses
+/// [`read_product_overrides`]: a missing override means "enabled at the default URL".
 pub fn product_overrides() -> HashMap<String, ProductOverride> {
-    let Ok(conn) = connect() else {
-        return HashMap::new();
-    };
-    match load_product_overrides(&conn, &TokenProtector::from_env("HIVECORE_ENCRYPTION_KEY")) {
-        Ok(overrides) => overrides,
-        Err(err) => {
-            tracing::warn!("failed to load HiveCore product overrides: {err}");
-            HashMap::new()
-        }
-    }
+    read_product_overrides().unwrap_or_else(|err| {
+        tracing::warn!("failed to load HiveCore product overrides: {err}");
+        HashMap::new()
+    })
+}
+
+pub fn read_product_overrides() -> Result<HashMap<String, ProductOverride>> {
+    load_product_overrides(
+        &*connect()?,
+        &TokenProtector::from_env("HIVECORE_ENCRYPTION_KEY"),
+    )
 }
 
 pub fn replace_product_overrides(overrides: &[ProductOverride]) -> Result<()> {
@@ -3345,6 +3353,16 @@ fn release_reconciled_pr_reservation_with_connection(
     }
     tx.commit()?;
     Ok(changed > 0)
+}
+
+/// A PR that GitHub reports as open still occupies its slot.
+pub fn renew_committed_pr_reservation(id: &str, now: &str) -> rusqlite::Result<()> {
+    connect()?.execute(
+        "UPDATE pr_budget_reservations SET expires_at = datetime(?2, '+' || ?3 || ' days')
+         WHERE id = ?1 AND status = 'committed'",
+        params![id, now, committed_pr_lease_days()],
+    )?;
+    Ok(())
 }
 
 pub fn release_pr_reservations_for_run(
@@ -5017,14 +5035,16 @@ fn load_product_overrides(
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let slug = row.get::<_, String>(0)?;
-        let raw_service_token = row.get::<_, String>(3)?;
-        let service_token = protector
-            .reveal_from_storage(&raw_service_token)
-            .with_context(|| format!("failed to reveal HiveCore service token for {slug}"))?;
-        let raw_legacy_api_key = row.get::<_, String>(4)?;
-        let legacy_api_key = protector
-            .reveal_from_storage(&raw_legacy_api_key)
-            .with_context(|| format!("failed to reveal HiveCore legacy API key for {slug}"))?;
+        // A lost key makes the secret unreadable, not the operator's settings.
+        let reveal = |column, name| -> Result<String> {
+            let raw = row.get::<_, String>(column)?;
+            Ok(protector.reveal_from_storage(&raw).unwrap_or_else(|err| {
+                tracing::error!("could not decrypt the saved {name} for {slug}: {err:#}");
+                String::new()
+            }))
+        };
+        let service_token = reveal(3, "service token")?;
+        let legacy_api_key = reveal(4, "legacy API key")?;
         let override_item = ProductOverride {
             slug: slug.clone(),
             frontend_url: row.get(1)?,
@@ -5046,6 +5066,9 @@ fn replace_overrides(
     protector: &TokenProtector,
 ) -> Result<()> {
     let tx = conn.transaction()?;
+    // Secrets the current key cannot read were loaded as blank. Put them back as they
+    // are, so that restoring the key restores them.
+    let unreadable = unreadable_secrets(&tx, protector)?;
     tx.execute("DELETE FROM product_overrides", [])?;
     {
         let mut stmt = tx.prepare(
@@ -5070,6 +5093,13 @@ fn replace_overrides(
                         item.slug
                     )
                 })?;
+            let kept = unreadable.get(&item.slug);
+            let keep = |secret: String, kept: Option<&String>| match kept {
+                Some(raw) if secret.is_empty() => raw.clone(),
+                _ => secret,
+            };
+            let protected_service_token = keep(protected_service_token, kept.map(|raw| &raw.0));
+            let protected_legacy_api_key = keep(protected_legacy_api_key, kept.map(|raw| &raw.1));
             stmt.execute(params![
                 &item.slug,
                 &item.frontend_url,
@@ -5084,6 +5114,37 @@ fn replace_overrides(
     }
     tx.commit()?;
     Ok(())
+}
+
+fn unreadable_secrets(
+    conn: &Connection,
+    protector: &TokenProtector,
+) -> Result<HashMap<String, (String, String)>> {
+    let mut stmt = conn.prepare("SELECT slug, service_token, api_key FROM product_overrides")?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
+    let unreadable = |raw: String| match protector.reveal_from_storage(&raw) {
+        Ok(_) => String::new(),
+        Err(_) => raw,
+    };
+    rows.map(|row| {
+        let (slug, (token, key)) = row?;
+        Ok((slug, (unreadable(token), unreadable(key))))
+    })
+    .collect()
+}
+
+pub fn unreadable_secret_count() -> usize {
+    let protector = TokenProtector::from_env("HIVECORE_ENCRYPTION_KEY");
+    connect()
+        .map_err(anyhow::Error::from)
+        .and_then(|conn| unreadable_secrets(&conn, &protector))
+        .map(|secrets| {
+            secrets
+                .values()
+                .filter(|(token, key)| !token.is_empty() || !key.is_empty())
+                .count()
+        })
+        .unwrap_or(0)
 }
 
 fn load_service_token_storage_stats(
@@ -6810,6 +6871,44 @@ mod tests {
                 && pr_url.as_deref() == Some("https://github.com/patchhive/example/pull/1")
                 && expires_at.as_deref() == Some("2099-07-13T12:10:00Z")
         ));
+    }
+
+    #[test]
+    fn a_changed_encryption_key_loses_neither_settings_nor_secrets() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        let first_key =
+            TokenProtector::from_secret(Some("first-key-0123456789abcdef-0123456789abcdef"));
+        let other_key =
+            TokenProtector::from_secret(Some("other-key-0123456789abcdef-0123456789abcdef"));
+        let saved = ProductOverride {
+            slug: "repo-reaper".into(),
+            frontend_url: String::new(),
+            api_url: "http://10.0.0.5:8000".into(),
+            service_token: "svc_reaper".into(),
+            legacy_api_key: String::new(),
+            enabled: false,
+            notes: "off until I trust it".into(),
+            updated_at: now_rfc3339(),
+        };
+        replace_overrides(&mut conn, &[saved], &first_key).unwrap();
+
+        for protector in [&other_key, &TokenProtector::default()] {
+            let seen = load_product_overrides(&conn, protector).unwrap();
+            assert!(
+                !seen["repo-reaper"].enabled,
+                "a disabled product stays disabled"
+            );
+            assert_eq!(seen["repo-reaper"].service_token, "");
+            let unreadable = super::unreadable_secrets(&conn, protector).unwrap();
+            assert!(!unreadable["repo-reaper"].0.is_empty());
+            let rows = seen.into_values().collect::<Vec<_>>();
+            replace_overrides(&mut conn, &rows, protector).unwrap();
+        }
+
+        let restored = load_product_overrides(&conn, &first_key).unwrap();
+        assert_eq!(restored["repo-reaper"].service_token, "svc_reaper");
+        assert_eq!(restored["repo-reaper"].notes, "off until I trust it");
     }
 
     #[test]
