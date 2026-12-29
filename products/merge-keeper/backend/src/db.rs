@@ -24,6 +24,7 @@ pub fn health_check() -> bool {
 
 pub fn init_db() -> Result<()> {
     let conn = connect()?;
+    patchhive_product_core::repo_policy::init_and_migrate(&conn, "merge-keeper")?;
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS merge_runs (
@@ -51,6 +52,13 @@ pub fn init_db() -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+pub fn repository_allowed(
+    repository: &str,
+) -> Result<patchhive_product_core::repo_policy::Decision> {
+    let conn = connect()?;
+    patchhive_product_core::repo_policy::evaluate(&conn, repository, "merge-keeper", "assess")
 }
 
 pub fn save_assessment(assessment: &MergeAssessment) -> Result<()> {

@@ -195,6 +195,11 @@ pub async fn scan_github_dependencies(
             "Repository must be in owner/name format.",
         ));
     }
+    let decision = db::repository_allowed(repo)
+        .map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if !decision.allowed {
+        return Err(api_error(StatusCode::FORBIDDEN, decision.reason));
+    }
 
     let pr_limit = request.pr_limit.clamp(5, 60);
     let result = build_scan_result(&state, repo, pr_limit, request.include_alerts)
@@ -204,4 +209,30 @@ pub async fn scan_github_dependencies(
     db::save_scan(&result)
         .map_err(|err| api_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
     Ok(Json(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_denied_repository_is_left_alone() {
+        let path = std::env::temp_dir().join(format!("dep-triage-{}.db", uuid::Uuid::new_v4()));
+        std::env::set_var("DEP_TRIAGE_DB_PATH", &path);
+        db::init_db().unwrap();
+        patchhive_product_core::repo_policy::record_listing(
+            &rusqlite::Connection::open(&path).unwrap(),
+            "acme/denied",
+            "denylist",
+            "test",
+        )
+        .unwrap();
+
+        let request = serde_json::from_value(json!({"repo": "acme/denied"})).unwrap();
+        let (status, _) = scan_github_dependencies(State(AppState::new()), Json(request))
+            .await
+            .unwrap_err();
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let _ = std::fs::remove_file(path);
+    }
 }

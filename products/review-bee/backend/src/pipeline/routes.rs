@@ -223,6 +223,11 @@ pub async fn review_github_pr(
             "Pull request number must be greater than zero.",
         ));
     }
+    let decision = db::repository_allowed(repo)
+        .map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if !decision.allowed {
+        return Err(api_error(StatusCode::FORBIDDEN, decision.reason));
+    }
 
     let result = run_github_pr_review(
         &state,
@@ -282,6 +287,17 @@ pub async fn github_webhook(
             "Webhook payload was missing pull_request.number.",
         )
     })?;
+
+    let decision = db::repository_allowed(&repo)
+        .map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    if !decision.allowed {
+        return Ok(Json(json!({
+            "triggered": false,
+            "event": event,
+            "action": action,
+            "reason": decision.reason,
+        })));
+    }
 
     let review = run_github_pr_review(
         &state,
@@ -360,4 +376,46 @@ async fn run_github_pr_review(
 
 pub(crate) fn api_error(status: StatusCode, error: impl Into<String>) -> ApiError {
     (status, Json(json!({ "error": error.into() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_denied_repository_is_left_alone() {
+        let path = std::env::temp_dir().join(format!("review-bee-{}.db", uuid::Uuid::new_v4()));
+        std::env::set_var("REVIEW_BEE_DB_PATH", &path);
+        db::init_db().unwrap();
+        patchhive_product_core::repo_policy::record_listing(
+            &rusqlite::Connection::open(&path).unwrap(),
+            "acme/denied",
+            "denylist",
+            "test",
+        )
+        .unwrap();
+
+        let request =
+            serde_json::from_value(json!({"repo": "acme/denied", "pr_number": 7})).unwrap();
+        let (status, _) = review_github_pr(State(AppState::new()), Json(request))
+            .await
+            .unwrap_err();
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        std::env::set_var("REVIEW_BEE_GITHUB_WEBHOOK_SECRET", "test-secret");
+        let mut headers = HeaderMap::new();
+        headers.insert("x-github-event", "pull_request".parse().unwrap());
+        headers.insert(
+            "x-hub-signature-256",
+            "sha256=f8c79978c3fb01fd8b98e5d86bccd0c4100ff8d2d4c0effa9e785a7acbf98c5c"
+                .parse()
+                .unwrap(),
+        );
+        let body = r#"{"action":"opened","repository":{"full_name":"acme/denied"},"pull_request":{"number":7}}"#;
+        let Json(outcome) = github_webhook(State(AppState::new()), headers, body.into())
+            .await
+            .unwrap();
+        assert_eq!(outcome["triggered"], false, "{outcome}");
+        let _ = std::fs::remove_file(path);
+    }
 }

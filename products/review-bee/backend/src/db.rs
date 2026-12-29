@@ -23,6 +23,7 @@ pub fn health_check() -> bool {
 
 pub fn init_db() -> Result<()> {
     let conn = connect()?;
+    patchhive_product_core::repo_policy::init_and_migrate(&conn, "review-bee")?;
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS review_runs (
@@ -49,6 +50,13 @@ pub fn init_db() -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+pub fn repository_allowed(
+    repository: &str,
+) -> Result<patchhive_product_core::repo_policy::Decision> {
+    let conn = connect()?;
+    patchhive_product_core::repo_policy::evaluate(&conn, repository, "review-bee", "review")
 }
 
 pub fn save_review(review: &ReviewResult) -> Result<()> {
