@@ -293,8 +293,8 @@ pub async fn build_assessment(
         integrations::fetch_repo_memory_preview(&state.http, &repo_memory_request),
     );
 
-    let review_bee_context = review_bee_result.ok().flatten();
-    let trust_gate_context = trust_gate_result.ok().flatten();
+    let review_bee_context = peer_answer(&mut warnings, "ReviewBee", review_bee_result);
+    let trust_gate_context = peer_answer(&mut warnings, "TrustGate", trust_gate_result);
     let repo_memory_context = repo_memory_result.ok().flatten();
 
     apply_review_bee_signals(&mut blockers, &mut warnings, review_bee_context.as_ref());
@@ -492,6 +492,26 @@ pub fn apply_review_bee_signals(
     }
 }
 
+/// `Ok(None)` means the peer is not configured. A configured peer that fails or times
+/// out may be about to block, so its silence holds the PR instead of reading as a pass.
+fn peer_answer<T>(
+    warnings: &mut Vec<MergeSignal>,
+    peer: &str,
+    answer: anyhow::Result<Option<T>>,
+) -> Option<T> {
+    answer.unwrap_or_else(|error| {
+        tracing::warn!("MergeKeeper could not read {peer}: {error:#}");
+        warnings.push(make_signal(
+            "peer-unavailable",
+            "warn",
+            &format!("{peer} could not be read"),
+            format!("{peer} is configured but did not answer, so its verdict is unknown."),
+            Vec::new(),
+        ));
+        None
+    })
+}
+
 pub fn apply_trust_gate_signals(
     blockers: &mut Vec<MergeSignal>,
     warnings: &mut Vec<MergeSignal>,
@@ -663,12 +683,25 @@ fn build_summary(
 
 #[cfg(test)]
 mod tests {
-    use super::build_summary;
+    use super::{build_summary, peer_answer};
     use crate::models::MergeMetrics;
 
     #[test]
     fn ready_summary_names_optional_approval_policy() {
         let summary = build_summary("ready", &MergeMetrics::default(), &[], &[], false);
         assert!(summary.contains("approval requirement is disabled"));
+    }
+
+    #[test]
+    fn a_configured_peer_that_fails_holds_the_pull_request() {
+        let mut warnings = Vec::new();
+        assert_eq!(
+            peer_answer::<()>(&mut warnings, "TrustGate", Ok(None)),
+            None
+        );
+        assert!(warnings.is_empty(), "an unconfigured peer is not a problem");
+        let failed = Err(anyhow::anyhow!("timed out"));
+        assert_eq!(peer_answer::<()>(&mut warnings, "TrustGate", failed), None);
+        assert_eq!(warnings[0].key, "peer-unavailable");
     }
 }
