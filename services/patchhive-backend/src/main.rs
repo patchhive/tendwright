@@ -41,6 +41,7 @@ include!(concat!(env!("OUT_DIR"), "/product_inventory.rs"));
 mod products;
 mod registry;
 mod routes;
+mod serve;
 mod state;
 
 use anyhow::Result;
@@ -70,15 +71,13 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "patchhive-backend listening");
 
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    let served = serve::until_shutdown(listener, app, shutdown_signal(), SHUTDOWN_GRACE).await;
     ai_gateway.shutdown().await;
-    Ok(())
+    Ok(served?)
 }
+
+/// Shorter than Docker's 10-second stop timeout, so the gateway child is always reaped.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
 
 async fn shutdown_signal() {
     let ctrl_c = async {
