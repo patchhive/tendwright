@@ -422,7 +422,7 @@ export_product_mirror() {
   run_env \
     "$force_env" \
     PATCHHIVE_SMOKE_FRONTEND_DEPS=0 \
-    "$ROOT_DIR/scripts/export-product.sh" "$product" "$remote" "$TARGET_BRANCH"
+    "$ROOT_DIR/scripts/export-product.sh" "$product" "$remote" "$TARGET_BRANCH" || return 1
 
   local sha=""
   if [[ "$DRY_RUN" == false ]]; then

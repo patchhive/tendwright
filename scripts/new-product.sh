@@ -207,7 +207,7 @@ while IFS= read -r file; do
 done < <(find "$TARGET_DIR" -type f | sort)
 
 if [[ "$SKIP_LOCKFILE" -eq 0 ]]; then
-  cargo generate-lockfile --manifest-path "$TARGET_DIR/backend/Cargo.toml"
+  cargo metadata --format-version 1 --manifest-path "$TARGET_DIR/backend/Cargo.toml" >/dev/null
 fi
 npm --prefix "$TARGET_DIR/frontend" install --package-lock-only --ignore-scripts --no-audit --no-fund
 

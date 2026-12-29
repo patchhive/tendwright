@@ -6,6 +6,9 @@ MODE="vendored"
 if [[ "${1:-}" == "--git-mirrors" ]]; then
   MODE="git-mirrors"
   shift
+elif [[ "${1:-}" == "--versions-only" ]]; then
+  MODE="versions-only"
+  shift
 fi
 
 MANIFEST_PATH="${1:-}"
@@ -17,7 +20,8 @@ fi
 # Product exports carry an exact snapshot of the shared crates they were tested
 # with. Standalone crate mirrors still use the public git mirrors because they
 # cannot contain sibling crate snapshots.
-node - "$MANIFEST_PATH" "$MODE" <<'NODE'
+SOURCE_ROOT="${PATCHHIVE_SOURCE_ROOT:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"
+node - "$MANIFEST_PATH" "$MODE" "$SOURCE_ROOT" <<'NODE'
 const fs = require("fs");
 
 const manifestPath = process.argv[2];
@@ -42,6 +46,17 @@ const gitDependencies = {
 };
 
 let source = fs.readFileSync(manifestPath, "utf8");
+// A standalone manifest has no workspace root to inherit versions from.
+const workspace = fs.readFileSync(`${process.argv[4]}/Cargo.toml`, "utf8").split("[workspace.dependencies]")[1] || "";
+const versions = Object.fromEntries([...workspace.matchAll(/^([\w-]+)\s*=\s*"([^"]+)"/gm)].map(match => match.slice(1)));
+source = source.replace(/^([\w-]+)(\s*=\s*\{\s*)workspace\s*=\s*true/gm, (line, name, open) => {
+  if (!versions[name]) throw new Error(`No workspace version for ${name}`);
+  return `${name}${open}version = "${versions[name]}"`;
+});
+if (mode === "versions-only") {
+  fs.writeFileSync(manifestPath, source);
+  process.exit(0);
+}
 for (const [name, dependency] of Object.entries(gitDependencies)) {
   const pattern = new RegExp(`^${name.replaceAll("-", "\\-")}\\s*=\\s*\\{[^\\n]*\\}$`, "m");
   if (!pattern.test(source)) continue;

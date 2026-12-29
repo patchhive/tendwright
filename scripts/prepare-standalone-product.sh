@@ -21,6 +21,7 @@ if [[ -f "$EXPORT_ROOT/backend/Cargo.toml" ]]; then
     patchhive-github-security; do
     mkdir -p "$EXPORT_ROOT/shared-crates/$crate"
     rsync -a --exclude target/ "$SOURCE_ROOT/crates/$crate/" "$EXPORT_ROOT/shared-crates/$crate/"
+    "$SOURCE_ROOT/scripts/prepare-standalone-cargo-manifest.sh" --versions-only "$EXPORT_ROOT/shared-crates/$crate/Cargo.toml"
   done
   "$SOURCE_ROOT/scripts/prepare-standalone-cargo-manifest.sh" "$EXPORT_ROOT/backend/Cargo.toml"
 

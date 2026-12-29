@@ -96,6 +96,7 @@ merge_env_file() {
     [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     local value="${line#*=}"
     [[ -n "${value//[[:space:]]/}" ]] || continue
+    is_placeholder "${value}" && continue
     upsert_env_value "${key}" "${value}"
   done < "${file}"
 }

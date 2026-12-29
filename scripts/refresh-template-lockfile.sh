@@ -59,6 +59,7 @@ for crate in \
   patchhive-github-security; do
   mkdir -p "$TMP_DIR/product/shared-crates/$crate"
   rsync -a --exclude target/ "$ROOT_DIR/crates/$crate/" "$TMP_DIR/product/shared-crates/$crate/"
+  "$ROOT_DIR/scripts/prepare-standalone-cargo-manifest.sh" --versions-only "$TMP_DIR/product/shared-crates/$crate/Cargo.toml"
 done
 "$ROOT_DIR/scripts/prepare-standalone-cargo-manifest.sh" "$TMP_DIR/product/backend/Cargo.toml"
 rm -f "$TMP_DIR/product/backend/Cargo.lock"
