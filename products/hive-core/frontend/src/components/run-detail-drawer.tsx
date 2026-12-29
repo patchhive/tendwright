@@ -99,7 +99,7 @@ export function RunDetailDrawer({ run, onClose }: Props) {
       .catch(() => undefined)
       .finally(() => setLoading(false));
     return () => controller.abort();
-  }, [run]);
+  }, [run?.id, run?.product]);
 
   const logs = useMemo(() => extractLogLines(detail?.detail), [detail]);
 

@@ -56,7 +56,6 @@ export function ApprovalInbox({ syncVersion = 0 }: { syncVersion?: number }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh, syncVersion]);

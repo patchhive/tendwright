@@ -56,18 +56,24 @@ export function SuiteRuns({ syncVersion = 0 }: { syncVersion?: number }) {
   const [pipelineToml, setPipelineToml] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [invalid, setInvalid] = useState<Record<string, boolean>>({});
+  const blocked = steps.some((step) => invalid[`${step.product}/${step.action}`]);
 
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
-      fetchDispatchableActions(controller.signal).catch(() => [] as ProductActions[]),
-      fetchSuiteRuns(controller.signal).catch(() => [] as SuiteRun[]),
+      fetchDispatchableActions(controller.signal),
+      fetchSuiteRuns(controller.signal),
     ])
       .then(([actions, history]) => {
         setCatalog(actions);
         setRuns(history);
+        setReadError("");
       })
-      .catch(() => undefined);
+      .catch((cause) => {
+        if (!controller.signal.aborted) setReadError(cause instanceof Error ? cause.message : "Could not read suite runs.");
+      });
     return () => controller.abort();
   }, [syncVersion]);
 
@@ -101,7 +107,7 @@ export function SuiteRuns({ syncVersion = 0 }: { syncVersion?: number }) {
   }
 
   async function start() {
-    if (steps.length === 0 || busy) return;
+    if (steps.length === 0 || busy || blocked) return;
     setBusy(true);
     setError("");
     const result = await startSuiteRun(name.trim(), steps, continueOnFailure);
@@ -179,8 +185,7 @@ export function SuiteRuns({ syncVersion = 0 }: { syncVersion?: number }) {
 
         {selectable.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            No dispatchable actions available. Provision service tokens first — a product with no
-            scoped token cannot be dispatched to.
+            {readError || "No dispatchable actions available. Provision service tokens first — a product with no scoped token cannot be dispatched to."}
           </p>
         ) : (
           <div className="space-y-2">
@@ -225,6 +230,7 @@ export function SuiteRuns({ syncVersion = 0 }: { syncVersion?: number }) {
                 step={step}
                 index={index}
                 onChange={(patch) => update(index, patch)}
+                onValidity={(ok) => setInvalid((current) => ({ ...current, [`${step.product}/${step.action}`]: !ok }))}
                 onRemove={() => toggle(step.product, step.action)}
               />
             ))}
@@ -248,7 +254,7 @@ export function SuiteRuns({ syncVersion = 0 }: { syncVersion?: number }) {
           </label>
           <button
             onClick={start}
-            disabled={steps.length === 0 || busy}
+            disabled={steps.length === 0 || busy || blocked}
             className="glow-honey inline-flex items-center gap-2 rounded bg-[var(--honey)] px-4 py-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-primary-foreground transition hover:brightness-110 disabled:opacity-40"
           >
             {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
@@ -286,7 +292,7 @@ export function SuiteRuns({ syncVersion = 0 }: { syncVersion?: number }) {
       <div className="mt-4">
         {runs.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border p-6 text-center font-display text-[11px] uppercase tracking-wider text-muted-foreground">
-            No suite runs yet.
+            {readError || "No suite runs yet."}
           </p>
         ) : (
           <ul className="space-y-2">
@@ -311,11 +317,13 @@ function StepEditor({
   step,
   index,
   onChange,
+  onValidity,
   onRemove,
 }: {
   step: SuiteRunStepInput;
   index: number;
   onChange: (patch: Partial<SuiteRunStepInput>) => void;
+  onValidity: (ok: boolean) => void;
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -328,6 +336,7 @@ function StepEditor({
     setRaw(next);
     if (!next.trim()) {
       setPayloadError("");
+      onValidity(true);
       onChange({ payload: undefined });
       return;
     }
@@ -335,14 +344,17 @@ function StepEditor({
       const parsed: unknown = JSON.parse(next);
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         setPayloadError("Payload must be a JSON object.");
+        onValidity(false);
         return;
       }
       setPayloadError("");
+      onValidity(true);
       onChange({ payload: parsed });
     } catch {
       // Keep the text so the operator can fix it; withhold it from the run so a
       // half-typed payload is never dispatched as if it were finished.
       setPayloadError("Not valid JSON yet.");
+      onValidity(false);
     }
   }
 
