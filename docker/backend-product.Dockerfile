@@ -7,17 +7,15 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y pkg-config libssl-dev \
     && rm -rf /var/lib/apt/lists/*
-COPY crates ./crates
-COPY Cargo.lock /tmp/patchhive-Cargo.lock
-COPY services/patchhive-backend/registry ./services/patchhive-backend/registry
-COPY products/${PRODUCT_SLUG}/backend ./products/${PRODUCT_SLUG}/backend
-RUN cp /tmp/patchhive-Cargo.lock products/${PRODUCT_SLUG}/backend/Cargo.lock \
-    && cargo build --release --locked --manifest-path products/${PRODUCT_SLUG}/backend/Cargo.toml \
-    && cp products/${PRODUCT_SLUG}/backend/target/release/${BINARY_NAME} /tmp/patchhive-product
+# Members inherit dependency versions from the root manifest, so the build needs the
+# workspace. The root .dockerignore keeps node_modules, targets, databases and .env out.
+COPY . .
+RUN cargo build --release --locked -p "${BINARY_NAME}" \
+    && cp "target/release/${BINARY_NAME}" /tmp/patchhive-product
 
 FROM debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y ca-certificates libssl3 \
+    && apt-get install -y ca-certificates git libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 patchhive \
     && mkdir -p /app \

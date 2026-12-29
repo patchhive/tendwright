@@ -22,6 +22,9 @@ check_rust_workspace() {
   require_contains "scripts/check-rust-packages.sh" "cargo clippy --locked --workspace" \
     "workspace-wide warning-free Rust check"
 
+  # Product manifests inherit versions from the root one, so a partial copy cannot build.
+  require_contains "docker/backend-product.Dockerfile" "COPY . ." "whole-workspace build context"
+
   if [[ -e "scripts/rust-manifests.txt" ]]; then
     fail "scripts/rust-manifests.txt must not be restored; Cargo workspace globs own Rust package discovery"
   fi
