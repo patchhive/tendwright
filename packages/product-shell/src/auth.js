@@ -43,14 +43,7 @@ function clearStoredKey(storageKey) {
   sessionStore()?.removeItem(storageKey);
 }
 
-function resolveAuthBase(apiBase) {
-  const productMarker = "/api/products/";
-  const markerIndex = apiBase.indexOf(productMarker);
-  return markerIndex === -1 ? apiBase : `${apiBase.slice(0, markerIndex)}/api`;
-}
-
 export function useApiKeyAuth({ apiBase, storageKey }) {
-  const authBase = resolveAuthBase(apiBase);
   const [apiKey, setApiKey] = useState(() => readStoredKey(storageKey));
   const [checked, setChecked] = useState(false);
   const [needsAuth, setNeedsAuth] = useState(false);
@@ -60,7 +53,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
   useEffect(() => {
     setChecked(false);
     setAuthError("");
-    fetch(`${authBase}/auth/status`)
+    fetch(`${apiBase}/auth/status`)
       .then((res) => res.json())
       .then((data) => {
         if (!data.auth_enabled && !data.bootstrap_required) {
@@ -89,7 +82,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
           return;
         }
 
-        fetch(`${authBase}/auth/login`, {
+        fetch(`${apiBase}/auth/login`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ api_key: stored }),
@@ -120,7 +113,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
         setAuthError("Cannot reach the backend.");
         setChecked(true);
       });
-  }, [authBase, storageKey]);
+  }, [apiBase, storageKey]);
 
   const login = (key) => {
     writeStoredKey(storageKey, key);
@@ -132,7 +125,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
 
   const authenticate = async (key) => {
     const normalizedKey = key.trim();
-    const res = await fetch(`${authBase}/auth/login`, {
+    const res = await fetch(`${apiBase}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ api_key: normalizedKey }),
@@ -153,7 +146,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
   };
 
   const generateKey = async ({ autoLogin = true } = {}) => {
-    const res = await fetch(`${authBase}/auth/generate-key`, { method: "POST" });
+    const res = await fetch(`${apiBase}/auth/generate-key`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.api_key) {
       throw new Error(data.error || "Could not generate an API key.");

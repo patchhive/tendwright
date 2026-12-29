@@ -351,6 +351,8 @@ export function IntegratedProductApp({ apiBase, auth, config, fetcher }) {
     }
     setRunning(true);
     setError("");
+    // An old ?run= link must not replace the run being started.
+    initialRunId.current = "";
     try {
       const actionPath = typeof config.actionPath === "function" ? config.actionPath(form, health) : config.actionPath;
       const next = await readJson(await fetcher(`${apiBase}${actionPath}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config.serialize(form, health)) }));
