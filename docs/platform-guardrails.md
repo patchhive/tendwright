@@ -58,6 +58,8 @@ Operational rules:
   `PATCHHIVE_TRUST_PROXY=true` only when PatchHive is actually behind a trusted
   reverse proxy and `X-Forwarded-For` is sanitized by that proxy; otherwise
   forwarded client headers are ignored.
+- Signed webhook deliveries have their own bucket at the standard limit, and calls
+  between engines in one process are not counted.
 - HiveCore should inherit and coordinate these caps, not bypass them.
 - HiveCore enforces an atomic two-layer PR budget: a
   configurable per-product maximum and one suite-wide ceiling. The suite
