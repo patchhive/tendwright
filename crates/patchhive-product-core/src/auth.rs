@@ -196,6 +196,17 @@ fn in_process_service_token_record(
         .and_then(|tokens| tokens.get(&service.hash_env_var).cloned())
 }
 
+/// Whether a request carries a credential this process issued to its own engines.
+pub(crate) fn is_in_process_service_request(headers: &HeaderMap) -> bool {
+    let token = request_service_token(headers);
+    !token.is_empty()
+        && in_process_service_tokens().read().is_ok_and(|tokens| {
+            tokens
+                .values()
+                .any(|record| verify_hash(token, record.hash.clone()))
+        })
+}
+
 /// Create one process-local credential for calls between engines mounted in the
 /// unified backend. Only its hash is retained by the target auth layer; the raw
 /// token is returned to the caller configuration and disappears on restart.
@@ -283,6 +294,12 @@ fn format_env_value(value: &str) -> String {
 }
 
 fn persist_env_value(env_path: &Path, env_var: &str, value: &str) -> Result<()> {
+    anyhow::ensure!(
+        !crate::environment::supplied_by_process(env_var),
+        "{env_var} is set in the process environment, which overrides {} on the next start. \
+         Change it where it is set (for example the --env-file) instead.",
+        env_path.display()
+    );
     let formatted_value = format_env_value(value);
     crate::environment::update_private_text_file(env_path, |existing| {
         let filtered = existing
@@ -466,8 +483,10 @@ pub fn generate_and_save_key(config: &ApiKeyAuthConfig) -> Result<String> {
     );
     let hash = hash_token(&key);
 
-    store_runtime_env_value(&config.hash_env_var, hash.clone())?;
+    // Persist first: activating a hash whose key the caller never receives locks
+    // everyone out until restart.
     persist_env_value(&config.env_path, &config.hash_env_var, &hash)?;
+    store_runtime_env_value(&config.hash_env_var, hash)?;
     Ok(key)
 }
 
@@ -547,8 +566,8 @@ fn persist_service_record(config: &ApiKeyAuthConfig, record: &ServiceTokenRecord
         .as_ref()
         .context("service-token auth is not configured for this product")?;
     let raw = serde_json::to_string(record).context("failed to serialize service-token record")?;
-    store_runtime_env_value(&service.hash_env_var, raw.clone())?;
     persist_env_value(&config.env_path, &service.hash_env_var, &raw)?;
+    store_runtime_env_value(&service.hash_env_var, raw)?;
     Ok(())
 }
 
@@ -616,10 +635,8 @@ fn has_forwarded_client(headers: &HeaderMap) -> bool {
 }
 
 fn forwarded_client_is_local(headers: &HeaderMap, peer_addr: Option<SocketAddr>) -> bool {
-    if let Some(value) = headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-    {
+    let mut chain = forwarded_chain(headers).peekable();
+    if chain.peek().is_some() {
         // Trust forwarded client identity only from an explicit trusted proxy
         // configuration or from a same-host PatchHive suite gateway.
         let trusted_proxy = matches!(
@@ -632,13 +649,22 @@ fn forwarded_client_is_local(headers: &HeaderMap, peer_addr: Option<SocketAddr>)
         if !trusted_proxy && !local_proxy {
             return false;
         }
-        let client = value.split(',').next().unwrap_or("").trim();
-        return parse_client_ip(client)
-            .map(local_client_ip)
-            .unwrap_or(false);
+        // Each proxy appends the address it saw, and a client can send entries of its
+        // own first. A request is local only when no entry says otherwise.
+        return chain.all(|client| parse_client_ip(client).is_some_and(local_client_ip));
     }
 
     false
+}
+
+/// Every `X-Forwarded-For` entry in order, across repeated headers: some proxies add a
+/// header of their own instead of extending the one they received.
+pub(crate) fn forwarded_chain(headers: &HeaderMap) -> impl Iterator<Item = &str> {
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .flat_map(|value| value.to_str().unwrap_or("unreadable").split(','))
+        .map(str::trim)
 }
 
 fn parse_client_ip(value: &str) -> Option<IpAddr> {
@@ -882,13 +908,12 @@ fn local_endpoint(value: &str) -> bool {
         .unwrap_or(trimmed)
         .trim();
 
-    let host = without_scheme
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .split(':')
-        .next()
-        .unwrap_or(without_scheme)
-        .trim();
+    let host = match without_scheme.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(rest),
+        None if without_scheme == "::1" => without_scheme,
+        None => without_scheme.split(':').next().unwrap_or(without_scheme),
+    }
+    .trim();
 
     matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
@@ -1193,6 +1218,53 @@ mod tests {
             .with_env_path(env_path)
             .with_service_token(service_env_var, "svc_")
             .with_service_dispatch_paths(["/run", "/review", "/schedules/{name}/run"])
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_saved_is_not_activated() {
+        let env_path = std::env::temp_dir()
+            .join(format!("patchhive-missing-{}", uuid::Uuid::new_v4()))
+            .join(".env");
+        let config = test_config("PATCHHIVE_TEST_UNSAVED_KEY_HASH", env_path);
+        assert!(generate_and_save_key(&config).is_err());
+        assert!(!auth_enabled(&config));
+    }
+
+    #[test]
+    fn a_forwarded_request_is_local_only_when_every_hop_is() {
+        let peer = Some("127.0.0.1:9000".parse().unwrap());
+        let allowed = |values: &[&'static str]| {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append("x-forwarded-for", HeaderValue::from_static(value));
+            }
+            bootstrap_request_allowed_from_peer(&headers, peer)
+        };
+        assert!(allowed(&["127.0.0.1"]));
+        assert!(allowed(&["127.0.0.1, ::1"]));
+        assert!(!allowed(&["127.0.0.1, 203.0.113.9"]));
+        assert!(!allowed(&["203.0.113.9, 127.0.0.1"]));
+        assert!(!allowed(&["127.0.0.1", "203.0.113.9"]));
+        assert!(!allowed(&["127.0.0.1, unknown"]));
+    }
+
+    #[test]
+    fn a_service_token_set_by_the_process_is_not_rotated_in_the_file() {
+        let name = "PATCHHIVE_TEST_PROCESS_SUPPLIED_HASH";
+        let env_path =
+            std::env::temp_dir().join(format!("patchhive-supplied-{}.env", uuid::Uuid::new_v4()));
+        crate::environment::mark_supplied_by_process(name);
+        let error = persist_env_value(&env_path, name, "new").unwrap_err();
+        assert!(error.to_string().contains(name), "{error}");
+        assert!(!env_path.exists());
+    }
+
+    #[test]
+    fn bracketed_ipv6_loopback_is_local() {
+        for value in ["[::1]:8100", "http://[::1]:8100/x", "::1", "localhost:8100"] {
+            assert!(local_endpoint(value), "{value}");
+        }
+        assert!(!local_endpoint("[2001:db8::1]:8100"));
     }
 
     #[test]

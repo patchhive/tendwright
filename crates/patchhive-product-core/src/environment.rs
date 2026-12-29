@@ -1,9 +1,11 @@
 use std::{
+    collections::HashSet,
     env,
+    ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, RwLock},
 };
 
 use anyhow::{Context, Result};
@@ -171,6 +173,7 @@ pub struct EnvironmentLoadReport {
 /// product-local `.env` is then accepted only as a compatibility source for
 /// values that were not supplied by the process or canonical file.
 pub fn load_patchhive_env() -> Result<EnvironmentLoadReport> {
+    PROCESS_VARIABLES.get_or_init(|| RwLock::new(env::vars_os().map(|(name, _)| name).collect()));
     if let Some(path) = nonempty_env(EXPLICIT_ENV_FILE).map(PathBuf::from) {
         load_required_env_file(&path)?;
         return Ok(EnvironmentLoadReport {
@@ -207,6 +210,26 @@ pub fn load_patchhive_env() -> Result<EnvironmentLoadReport> {
         canonical_file,
         legacy_local_file,
     })
+}
+
+static PROCESS_VARIABLES: OnceLock<RwLock<HashSet<OsString>>> = OnceLock::new();
+
+/// Whether the process environment set this variable before any env file loaded.
+/// Such a value outranks the file on every start, so writing the file cannot change it.
+pub fn supplied_by_process(name: &str) -> bool {
+    PROCESS_VARIABLES
+        .get()
+        .and_then(|names| names.read().ok())
+        .is_some_and(|names| names.contains(OsStr::new(name)))
+}
+
+#[cfg(test)]
+pub(crate) fn mark_supplied_by_process(name: &str) {
+    PROCESS_VARIABLES
+        .get_or_init(Default::default)
+        .write()
+        .unwrap()
+        .insert(name.into());
 }
 
 fn same_file(left: &Path, right: &Path) -> bool {

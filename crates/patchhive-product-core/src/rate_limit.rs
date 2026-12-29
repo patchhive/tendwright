@@ -119,19 +119,15 @@ fn limiter() -> &'static RateLimiter {
 }
 
 pub async fn rate_limit_middleware(req: Request, next: Next) -> Response {
-    let sensitive = is_sensitive_request(req.method(), req.uri().path());
     let peer_addr = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(addr)| *addr);
-    let identity = request_identity(req.headers(), peer_addr, sensitive);
-    let bucket = if sensitive { "sensitive" } else { "standard" };
-    let key = format!("{identity}:{bucket}");
-
-    if let Err(retry_after_seconds) = limiter().check(key, sensitive) {
+    let (method, path) = (req.method(), req.uri().path());
+    if let Err(retry_after_seconds) = admit(limiter(), method, path, req.headers(), peer_addr) {
         tracing::warn!(
-            path = req.uri().path(),
-            method = %req.method(),
+            path,
+            %method,
             retry_after_seconds,
             "PatchHive API rate limit exceeded"
         );
@@ -139,6 +135,30 @@ pub async fn rate_limit_middleware(req: Request, next: Next) -> Response {
     }
 
     next.run(req).await
+}
+
+fn admit(
+    limiter: &RateLimiter,
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    peer_addr: Option<SocketAddr>,
+) -> Result<(), u64> {
+    // Engines mounted in one process all call from loopback. Counting them against
+    // the operator's bucket let HiveCore's own polling starve operators and webhooks.
+    if crate::auth::is_in_process_service_request(headers) {
+        return Ok(());
+    }
+    // Signed deliveries often share one tunnel address with the operator.
+    let webhook = path.starts_with("/webhook");
+    let sensitive = is_sensitive_request(method, path);
+    let bucket = match (webhook, sensitive) {
+        (true, _) => "webhook",
+        (false, true) => "sensitive",
+        (false, false) => "standard",
+    };
+    let identity = request_identity(headers, peer_addr, sensitive);
+    limiter.check(format!("{identity}:{bucket}"), sensitive && !webhook)
 }
 
 fn rate_limited_response(retry_after_seconds: u64) -> Response {
@@ -159,7 +179,7 @@ fn rate_limited_response(retry_after_seconds: u64) -> Response {
 }
 
 fn is_sensitive_request(method: &Method, path: &str) -> bool {
-    path.starts_with("/auth/")
+    (path.starts_with("/auth/") && path != "/auth/status")
         || matches!(
             method,
             &Method::POST | &Method::PUT | &Method::PATCH | &Method::DELETE
@@ -194,14 +214,13 @@ fn client_ip(
     trust_proxy: bool,
 ) -> Option<String> {
     if trust_proxy {
-        if let Some(value) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-            if let Some(ip) = value
-                .split(',')
-                .next()
-                .and_then(|value| value.trim().parse::<IpAddr>().ok())
-            {
-                return Some(ip.to_string());
-            }
+        // Proxies append, so the client is the last entry that is not a proxy on this
+        // host. Anything before it may have been written by the client itself.
+        let seen: Vec<IpAddr> = crate::auth::forwarded_chain(headers)
+            .filter_map(|entry| entry.parse().ok())
+            .collect();
+        if let Some(ip) = seen.iter().rfind(|ip| !ip.is_loopback()).or(seen.last()) {
+            return Some(ip.to_string());
         }
     }
     peer_addr.map(|addr| addr.ip().to_string())
@@ -244,7 +263,8 @@ mod tests {
 
     #[test]
     fn auth_and_mutating_requests_are_sensitive() {
-        assert!(is_sensitive_request(&Method::GET, "/auth/status"));
+        assert!(is_sensitive_request(&Method::POST, "/auth/login"));
+        assert!(!is_sensitive_request(&Method::GET, "/auth/status"));
         assert!(is_sensitive_request(&Method::POST, "/scan"));
         assert!(is_sensitive_request(&Method::DELETE, "/rules/example"));
         assert!(!is_sensitive_request(&Method::GET, "/health"));
@@ -305,5 +325,48 @@ mod tests {
             client_ip(&headers, Some(peer), true).as_deref(),
             Some("198.51.100.8")
         );
+    }
+
+    #[test]
+    fn a_client_cannot_choose_its_own_forwarded_identity() {
+        let peer: SocketAddr = "192.0.2.10:4000".parse().unwrap();
+        let seen = |value: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-forwarded-for", HeaderValue::from_static(value));
+            client_ip(&headers, Some(peer), true).unwrap()
+        };
+        assert_eq!(seen("10.9.9.9, 198.51.100.8"), "198.51.100.8");
+        assert_eq!(seen("10.9.9.9, 198.51.100.8, 127.0.0.1"), "198.51.100.8");
+        assert_eq!(seen("127.0.0.1"), "127.0.0.1");
+    }
+
+    /// HiveCore polls every product from loopback. That must not spend the allowance
+    /// operators have, and operators must not spend the one signed deliveries have.
+    #[test]
+    fn engine_calls_operators_and_webhooks_do_not_share_an_allowance() {
+        let config = crate::auth::ApiKeyAuthConfig::new("PATCHHIVE_TEST_LIMIT_KEY", "t-")
+            .with_service_token("PATCHHIVE_TEST_LIMIT_SERVICE", "t-svc-");
+        let token = crate::auth::configure_in_process_service_token(&config).unwrap();
+        let mut engine = HeaderMap::new();
+        engine.insert(
+            crate::auth::SERVICE_TOKEN_HEADER,
+            HeaderValue::from_str(&token).unwrap(),
+        );
+        let limiter = RateLimiter::new(RateLimitConfig {
+            window: Duration::from_secs(60),
+            standard_max: 2,
+            sensitive_max: 1,
+        });
+        let post = |path: &str, headers: &HeaderMap| {
+            let peer = Some("127.0.0.1:9000".parse().unwrap());
+            admit(&limiter, &Method::POST, path, headers, peer)
+        };
+        let operator = HeaderMap::new();
+        for _ in 0..5 {
+            assert!(post("/run", &engine).is_ok());
+        }
+        assert!(post("/run", &operator).is_ok());
+        assert!(post("/run", &operator).is_err());
+        assert!(post("/webhook/github", &operator).is_ok());
     }
 }
