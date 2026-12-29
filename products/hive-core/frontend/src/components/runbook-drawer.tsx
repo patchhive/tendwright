@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -46,6 +46,11 @@ export function RunbookDrawer() {
   const [running, setRunning] = useState(false);
   const [run, setRun] = useState<RunbookRun | null>(null);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setRun(null);
+    setError("");
+  }, [runbookProductId]);
 
   const product = PRODUCTS.find((item) => item.id === runbookProductId);
   if (!product) return null;

@@ -16,12 +16,13 @@ import { EmptyHex } from "./empty-hex";
 export function RunbookHistory({ syncVersion = 0 }: { syncVersion?: number }) {
   const { openRunbook } = useHiveCommand();
   const [runs, setRuns] = useState<RunbookRun[]>([]);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchRunbookRuns(controller.signal)
-      .then(setRuns)
-      .catch(() => undefined);
+      .then((next) => { setRuns(next); setFailed(false); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [syncVersion]);
 
@@ -47,7 +48,7 @@ export function RunbookHistory({ syncVersion = 0 }: { syncVersion?: number }) {
 
       {runs.length === 0 ? (
         <EmptyHex
-          title="No runbooks run yet"
+          title={failed ? "Runbook history could not be read" : "No runbooks run yet"}
           hint="Open a runbook from an incident or product card"
         />
       ) : (

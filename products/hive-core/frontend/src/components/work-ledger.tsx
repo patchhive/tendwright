@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Eye, Fingerprint, ListTodo, Loader2, ShieldOff } from "lucide-react";
+import { Fingerprint, ListTodo, Loader2 } from "lucide-react";
 
 import {
   fetchFindingReceipts,
@@ -46,7 +46,6 @@ export function WorkLedger({ syncVersion = 0 }: { syncVersion?: number }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh, syncVersion]);
@@ -56,7 +55,7 @@ export function WorkLedger({ syncVersion = 0 }: { syncVersion?: number }) {
     let unknown = 0;
     for (const item of items) {
       if (item.lifecycle.state === "discovered") discovered += 1;
-      else unknown += 1;
+      else if (item.lifecycle.state === "unknown") unknown += 1;
     }
     return { discovered, unknown };
   }, [items]);
@@ -79,12 +78,10 @@ export function WorkLedger({ syncVersion = 0 }: { syncVersion?: number }) {
             <ListTodo className="h-4 w-4 text-[var(--honey)]" /> Work Ledger
           </h2>
           <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
-            Durable proposed work, deduplicated by kind, repository, and subject identity. This conductor slice records intent only.
+            Durable proposed work, deduplicated by kind, repository, and subject identity.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 font-display text-[9px] uppercase tracking-wider">
-          <span className="inline-flex items-center gap-1 rounded border border-[var(--honey)]/40 px-2 py-1 text-[var(--honey)]"><Eye className="h-3 w-3" /> propose only</span>
-          <span className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-muted-foreground"><ShieldOff className="h-3 w-3" /> dispatch disabled</span>
           <span className="rounded border border-border px-2 py-1 text-muted-foreground">{counts.discovered} discovered</span>
           <span className="rounded border border-border px-2 py-1 text-muted-foreground">{receipts.length} finding receipts</span>
           {counts.unknown > 0 && <span className="rounded border border-[var(--crit)]/40 px-2 py-1 text-[var(--crit)]">{counts.unknown} unknown</span>}

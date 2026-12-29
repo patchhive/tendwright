@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -53,6 +53,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
   const [fleet, setFleet] = useState<ProductRuntimeDetail[]>([]);
   const [governance, setGovernance] = useState<GovernanceStatus | null>(null);
   const [newRepository, setNewRepository] = useState("");
+  const dirty = useRef(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -68,12 +69,14 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
       fetchGovernance(signal),
     ])
       .then(([nextSettings, nextPolicies, nextBudgets, nextDiagnostics, nextFleet, nextGovernance]) => {
-        setSettings(nextSettings);
-        setPolicies(nextPolicies);
-        setBudgets(nextBudgets);
         setDiagnostics(nextDiagnostics);
         setFleet(nextFleet);
-        setGovernance(nextGovernance);
+        setGovernance((current) => dirty.current && current ? { ...nextGovernance, resource_policy: current.resource_policy } : nextGovernance);
+        if (!dirty.current) {
+          setSettings(nextSettings);
+          setPolicies(nextPolicies);
+          setBudgets(nextBudgets);
+        }
         setError("");
       })
       .catch((cause) => {
@@ -116,6 +119,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
         ? await saveResourcePolicy(governance.resource_policy.value)
         : null;
       if (nextResourcePolicy) completed.push("resource admission");
+      dirty.current = false;
       setSettings(nextSettings);
       setPolicies(nextPolicies);
       setBudgets(nextBudgets);
@@ -208,7 +212,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
   const startupWarnings = diagnostics?.startup.filter((check) => check.level === "warn").length ?? 0;
 
   return (
-    <section id="controls" className="mt-8 scroll-mt-24 rounded-xl border border-border bg-card/50 p-6 backdrop-blur">
+    <section id="controls" onChangeCapture={() => { dirty.current = true; }} className="mt-8 scroll-mt-24 rounded-xl border border-border bg-card/50 p-6 backdrop-blur">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 font-display text-sm font-bold uppercase tracking-[0.2em]">
@@ -219,7 +223,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => load()} disabled={loading || Boolean(busy)} className={buttonClass}>
+          <button onClick={() => { dirty.current = false; load(); }} disabled={loading || Boolean(busy)} className={buttonClass}>
             <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} /> Reload
           </button>
           <button onClick={persistAll} disabled={!settings || !policies || !budgets || !governance || Boolean(busy)} className={primaryButtonClass}>
@@ -360,7 +364,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
                     <Toggle label="trusted" checked={policy.trusted} disabled={locked} onChange={(checked) => setPolicies({ ...policies, policies: policies.policies.map((item, itemIndex) => itemIndex === index ? { ...item, trusted: checked, operator_excluded: checked ? false : item.operator_excluded } : item) })} />
                     <Toggle label="allowlisted" checked={policy.allowlisted} disabled={locked} onChange={(checked) => setPolicies({ ...policies, policies: policies.policies.map((item, itemIndex) => itemIndex === index ? { ...item, allowlisted: checked } : item) })} />
                     <Toggle label="exclude automation" checked={policy.operator_excluded} disabled={locked} onChange={(checked) => setPolicies({ ...policies, policies: policies.policies.map((item, itemIndex) => itemIndex === index ? { ...item, operator_excluded: checked, trusted: checked ? false : item.trusted } : item) })} />
-                    {!locked && <button aria-label={`Remove ${policy.repository}`} onClick={() => setPolicies({ ...policies, policies: policies.policies.filter((_, itemIndex) => itemIndex !== index) })} className="ml-auto text-muted-foreground hover:text-[var(--crit)]"><Trash2 className="h-3.5 w-3.5" /></button>}
+                    {!locked && <button aria-label={`Remove ${policy.repository}`} onClick={() => { dirty.current = true; setPolicies({ ...policies, policies: policies.policies.filter((_, itemIndex) => itemIndex !== index) }); }} className="ml-auto text-muted-foreground hover:text-[var(--crit)]"><Trash2 className="h-3.5 w-3.5" /></button>}
                   </div>
                   {!locked && <input value={policy.notes} onChange={(event) => setPolicies({ ...policies, policies: policies.policies.map((item, itemIndex) => itemIndex === index ? { ...item, notes: event.target.value } : item) })} placeholder="Reason or operator note" className={`${inputClass} mt-2`} />}
                 </div>

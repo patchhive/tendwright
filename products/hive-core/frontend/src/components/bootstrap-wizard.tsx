@@ -111,7 +111,7 @@ export function BootstrapWizard({ syncVersion = 0 }: { syncVersion?: number }) {
     if (result.data) {
       setState(result.data);
       const run = result.data.latest_smoke;
-      toast.success(`Smoke: ${run?.status ?? "done"}`, { description: run?.summary });
+      (run?.status === "ready" ? toast.success : toast.warning)(`Smoke: ${run?.status ?? "not recorded"}`, { description: run?.summary });
     } else {
       toast.error("Smoke run failed", { description: result.message });
     }
@@ -455,7 +455,7 @@ export function BootstrapWizard({ syncVersion = 0 }: { syncVersion?: number }) {
         title="Readiness evidence"
         status={
           state.latest_smoke
-            ? state.latest_smoke.status === "ok"
+            ? state.latest_smoke.status === "ready"
               ? "ok"
               : "warn"
             : "unknown"
