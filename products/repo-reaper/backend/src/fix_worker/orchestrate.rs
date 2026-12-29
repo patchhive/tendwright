@@ -1025,6 +1025,24 @@ pub async fn fix_one(job: FixIssueJob) {
                     return;
                 }
                 confidence = confidence.min(sconf);
+                if smith_review.final_patch != result.patch.as_deref().unwrap_or("") {
+                    let _ = crate::git_ops::git_reset(&scope.work_path).await;
+                    let (applied, error) =
+                        crate::git_ops::apply_patch(&scope.work_path, &smith_review.final_patch)
+                            .await;
+                    if !applied {
+                        attempt_finisher
+                            .skipped_with_error(
+                                "smith_patch_error",
+                                Some(&error),
+                                cost,
+                                Some(&smith_review.final_patch),
+                                confidence,
+                            )
+                            .await;
+                        return;
+                    }
+                }
             }
             Err(e) => {
                 artifact(

@@ -205,7 +205,7 @@ pub async fn publish_pull_request(
             .collect::<String>(),
         scope.issue_num,
     );
-    git_commit_push(
+    if let Err(error) = git_commit_push(
         &scope.work_path,
         &scope.branch,
         &commit_msg,
@@ -213,7 +213,16 @@ pub async fn publish_pull_request(
         Some(bot_token),
         reviewed_diff,
     )
-    .await?;
+    .await
+    {
+        // No branch reached GitHub, so no pull request can exist.
+        if let Some(guard) = budget_guard {
+            if let Err(release_error) = guard.release("Commit or push failed.").await {
+                tracing::warn!("could not release PR reservation: {release_error:#}");
+            }
+        }
+        return Err(error);
+    }
 
     let files_md = result
         .files_changed

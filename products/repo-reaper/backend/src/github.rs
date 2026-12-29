@@ -210,11 +210,12 @@ pub async fn gh_fork(
         }
     };
 
+    // GitHub picks the fork's name; a second repository called `app` becomes `app-1`.
+    let actual = fork_request_full_name.as_deref().unwrap_or(&expected);
     let mut delay = Duration::from_secs(1);
     for attempt in 0..5 {
         sleep(delay).await;
-        if let Ok(fork) = gh_get(http, &format!("/repos/{user}/{repo_name}"), &[], Some(&tok)).await
-        {
+        if let Ok(fork) = gh_get(http, &format!("/repos/{actual}"), &[], Some(&tok)).await {
             if fork["full_name"].is_string() {
                 return Ok(fork);
             }
@@ -225,11 +226,7 @@ pub async fn gh_fork(
             attempt + 1
         );
     }
-    let mut detail = format!("Fork timed out: {repo}; expected fork {expected} was not visible");
-    if let Some(full_name) = fork_request_full_name {
-        detail.push_str(&format!("; fork request returned {full_name}"));
-    }
-    Err(anyhow!(detail))
+    Err(anyhow!("Fork timed out: {repo}; {actual} was not visible"))
 }
 
 pub async fn gh_check_duplicate(
