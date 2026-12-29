@@ -21,7 +21,7 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::scope_policy::normalize_repo_name;
+use crate::scope_policy::{normalize_repo_name, stored_repo_name};
 
 pub const TABLE: &str = "patchhive_repo_policy";
 
@@ -120,7 +120,8 @@ pub fn list(conn: &Connection) -> Result<Vec<RepoPolicyEntry>> {
          ORDER BY repository, kind"
     ))?;
     let rows = stmt.query_map([], decode)?;
-    Ok(rows.flatten().collect())
+    // A row that cannot be read may be the one that says no.
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn entries_for(conn: &Connection, repository: &str) -> Result<Vec<RepoPolicyEntry>> {
@@ -129,10 +130,11 @@ pub fn entries_for(conn: &Connection, repository: &str) -> Result<Vec<RepoPolicy
     };
     let mut stmt = conn.prepare(&format!(
         "SELECT repository, kind, source, notes, verified, updated_at FROM {TABLE} \
-         WHERE repository = ?1"
+         WHERE repository IN (?1, ?1 || '.git')"
     ))?;
     let rows = stmt.query_map([&normalized], decode)?;
-    Ok(rows.flatten().collect())
+    // A row that cannot be read may be the one that says no.
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Insert or update one entry. Repository names are normalized, so `Owner/Repo` and
@@ -172,7 +174,7 @@ pub fn upsert(conn: &Connection, entry: &RepoPolicyEntry) -> Result<()> {
 /// make "when was this rule set" meaningless, and must not clobber notes or source
 /// an operator edited after the first import.
 pub fn insert_if_absent(conn: &Connection, entry: &RepoPolicyEntry) -> Result<bool> {
-    let repository = normalize_repo_name(&entry.repository)
+    let repository = stored_repo_name(&entry.repository)
         .with_context(|| format!("repository `{}` must be owner/repo", entry.repository))?;
     let inserted = conn.execute(
         &format!(
@@ -193,12 +195,12 @@ pub fn insert_if_absent(conn: &Connection, entry: &RepoPolicyEntry) -> Result<bo
 }
 
 pub fn remove(conn: &Connection, repository: &str, kind: PolicyKind) -> Result<bool> {
-    let Some(normalized) = normalize_repo_name(repository) else {
+    let Some(normalized) = stored_repo_name(repository) else {
         return Ok(false);
     };
     let changed = conn.execute(
         &format!(
-            "DELETE FROM {TABLE} WHERE repository = ?1 AND kind = ?2 \
+            "DELETE FROM {TABLE} WHERE repository IN (?1, ?1 || '.git') AND kind = ?2 \
              AND NOT (kind = 'opt_out' AND verified = 1)"
         ),
         params![normalized, kind.as_str()],
@@ -217,7 +219,7 @@ pub fn upsert_verified_opt_out(
     notes: &str,
     updated_at: &str,
 ) -> Result<bool> {
-    let repository = normalize_repo_name(repository)
+    let repository = stored_repo_name(repository)
         .with_context(|| format!("repository `{repository}` must be owner/repo"))?;
     let changed = conn.execute(
         &format!(
@@ -241,7 +243,7 @@ pub fn revoke_verified_opt_out(
     source: &str,
     updated_at: &str,
 ) -> Result<bool> {
-    let Some(repository) = normalize_repo_name(repository) else {
+    let Some(repository) = stored_repo_name(repository) else {
         return Ok(false);
     };
     let changed = conn.execute(
@@ -527,11 +529,11 @@ pub fn record_listing(
 /// Verified public opt-outs are left in place. A product's list editor removing a row
 /// means "I no longer list this"; it cannot mean "the owner withdrew their opt-out".
 pub fn remove_listings(conn: &Connection, repository: &str) -> Result<usize> {
-    let Some(repository) = normalize_repo_name(repository) else {
+    let Some(repository) = stored_repo_name(repository) else {
         return Ok(0);
     };
     let removed = conn.execute(
-        &format!("DELETE FROM {TABLE} WHERE repository = ?1 AND kind <> ?2"),
+        &format!("DELETE FROM {TABLE} WHERE repository IN (?1, ?1 || '.git') AND kind <> ?2"),
         params![repository, PolicyKind::OptOut.as_str()],
     )?;
     Ok(removed)
@@ -616,7 +618,7 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
         })?;
         for (rowid, repo, list_type) in rows.flatten() {
             let (Some(repository), Some(kind)) =
-                (normalize_repo_name(&repo), PolicyKind::parse(&list_type))
+                (stored_repo_name(&repo), PolicyKind::parse(&list_type))
             else {
                 continue;
             };
@@ -643,7 +645,7 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
             ))
         })?;
         for (rowid, repo, trusted, excluded) in rows.flatten() {
-            let Some(repository) = normalize_repo_name(&repo) else {
+            let Some(repository) = stored_repo_name(&repo) else {
                 continue;
             };
             if trusted || excluded {
@@ -688,7 +690,7 @@ pub fn migrate_legacy_tables(conn: &Connection) -> Result<MigrationReport> {
             .zip(&mut unread)
             {
                 for candidate in raw.split([',', ';', '\n', '\r']) {
-                    let Some(repository) = normalize_repo_name(candidate) else {
+                    let Some(repository) = stored_repo_name(candidate) else {
                         if !candidate.trim().is_empty() {
                             unread.push_str(candidate.trim());
                             unread.push('\n');
@@ -1245,5 +1247,117 @@ mod tests {
                 .unwrap()
                 .allowed
         );
+    }
+
+    /// A damaged table page makes the row read fail; the decision must not become "allowed".
+    #[test]
+    fn unreadable_policy_rows_are_an_error_not_an_empty_list() {
+        let path = std::env::temp_dir().join(format!("ph-policy-{}.db", uuid::Uuid::new_v4()));
+        let root: i64;
+        let page: i64;
+        {
+            let conn = Connection::open(&path).unwrap();
+            init_schema(&conn).unwrap();
+            for i in 0..400 {
+                record_listing(&conn, &format!("acme/denied{i}"), "denylist", "test").unwrap();
+            }
+            root = conn
+                .query_row(
+                    "SELECT rootpage FROM sqlite_master WHERE name = ?1",
+                    [TABLE],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            page = conn
+                .query_row("PRAGMA page_size", [], |r| r.get(0))
+                .unwrap();
+            assert!(
+                !evaluate(&conn, "acme/denied7", "repo-reaper", "repo_automation")
+                    .unwrap()
+                    .allowed
+            );
+        }
+        let mut bytes = std::fs::read(&path).unwrap();
+        let start = ((root - 1) * page) as usize;
+        bytes[start..start + 64].fill(0);
+        std::fs::write(&path, bytes).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let decision = evaluate(&conn, "acme/denied7", "repo-reaper", "repo_automation");
+        let policy = scope_policy(&conn);
+        let _ = std::fs::remove_file(&path);
+        assert!(decision.is_err() || !decision.unwrap().allowed);
+        assert!(policy.is_err());
+    }
+
+    /// Same question for a row whose `verified` column holds text.
+    #[test]
+    fn undecodable_policy_row_is_an_error_not_a_missing_row() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute(
+            &format!("INSERT INTO {TABLE} VALUES ('acme/app','surprise','x','',0,'t')"),
+            [],
+        )
+        .unwrap();
+        let unknown_kind = evaluate(&conn, "acme/app", "p", "scan").unwrap();
+        assert!(!unknown_kind.allowed);
+        conn.execute(
+            &format!("UPDATE {TABLE} SET kind='opt_out', verified='yes'"),
+            [],
+        )
+        .unwrap();
+        let decision = evaluate(&conn, "acme/app", "p", "scan");
+        assert!(decision.is_err() || !decision.unwrap().allowed);
+    }
+
+    /// Rows saved before names were checked: they must keep working the way they did,
+    /// and an operator must be able to remove them.
+    #[test]
+    fn rows_with_old_names_still_constrain_and_can_be_removed() {
+        let conn = conn();
+        let add = |name: &str, kind: &str| {
+            conn.execute(
+                &format!("INSERT INTO {TABLE} VALUES (?1, ?2, 'operator', '', 0, 't')"),
+                [name, kind],
+            )
+            .unwrap();
+        };
+        let allowed = |name: &str| {
+            let one = evaluate(&conn, name, "p", "scan").unwrap().allowed;
+            assert_eq!(one, scope_policy(&conn).unwrap().allows(name), "{name}");
+            one
+        };
+        add("acme/*", "allowlist");
+        assert!(!allowed("other/app"));
+        assert!(remove(&conn, "acme/*", PolicyKind::Allowlist).unwrap());
+        assert!(allowed("other/app"));
+
+        add("acme/app.git", "denylist");
+        assert!(!allowed("acme/app"));
+        assert_eq!(remove_listings(&conn, "acme/app.git").unwrap(), 1);
+        assert!(allowed("acme/app"));
+    }
+
+    #[test]
+    fn an_old_allowlist_of_unusable_names_still_constrains_after_the_import() {
+        let conn = conn();
+        conn.execute_batch(
+            "CREATE TABLE repo_lists (repo TEXT, list_type TEXT);
+             INSERT INTO repo_lists VALUES ('acme/*', 'allowlist');",
+        )
+        .unwrap();
+        migrate_legacy_tables(&conn).unwrap();
+        assert!(!evaluate(&conn, "other/app", "p", "scan").unwrap().allowed);
+        assert!(!scope_policy(&conn).unwrap().allows("other/app"));
+    }
+
+    /// One odd name in the public feed must not stop everyone else's opt-out.
+    #[test]
+    fn an_odd_name_in_the_opt_out_feed_is_not_an_error() {
+        let conn = conn();
+        for name in ["acme/app?tab=readme", "acme/app"] {
+            assert!(upsert_verified_opt_out(&conn, name, "patchhive.dev", "", "t").unwrap());
+        }
+        assert!(!evaluate(&conn, "acme/app", "p", "scan").unwrap().allowed);
     }
 }

@@ -385,7 +385,7 @@ async fn remove_repo_list(
     axum::extract::Path(repo): axum::extract::Path<String>,
     axum::extract::Query(query): axum::extract::Query<RepoListDeleteQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let Some(repo) = db::normalize_repo_name(&repo) else {
+    let Some(repo) = patchhive_product_core::scope_policy::stored_repo_name(&repo) else {
         return Err(StatusCode::BAD_REQUEST);
     };
     let Some(list_type) = db::normalize_repo_list_type(&query.list_type) else {

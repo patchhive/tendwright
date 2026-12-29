@@ -4,7 +4,7 @@ use axum::{
     Json, Router,
 };
 use chrono::Utc;
-use patchhive_product_core::scope_policy::{normalize_repo_name, RepoListType};
+use patchhive_product_core::scope_policy::{normalize_repo_name, stored_repo_name, RepoListType};
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -1099,7 +1099,7 @@ async fn remove_repo(Path(repo): Path<String>) -> Json<Value> {
     let Ok(conn) = get_conn() else {
         return Json(json!({"ok":false}));
     };
-    let Some(repo) = normalize_repo_name(&repo) else {
+    let Some(repo) = stored_repo_name(&repo) else {
         return Json(json!({"ok": false, "error": "invalid repo"}));
     };
     if let Err(error) = patchhive_product_core::repo_policy::remove_listings(&conn, &repo) {

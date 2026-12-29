@@ -118,7 +118,7 @@ pub fn cors_layer() -> CorsLayer {
         .map(|value| value.split(',').any(|item| item.trim() == "*"))
         .unwrap_or(false);
 
-    let mut allowed = std::env::var("PATCHHIVE_CORS_ORIGINS")
+    let allowed = std::env::var("PATCHHIVE_CORS_ORIGINS")
         .ok()
         .map(|value| {
             value
@@ -128,31 +128,6 @@ pub fn cors_layer() -> CorsLayer {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-
-    allowed.extend([
-        "http://localhost:5173".to_string(),
-        "http://localhost:5174".to_string(),
-        "http://localhost:5175".to_string(),
-        "http://localhost:5176".to_string(),
-        "http://localhost:5177".to_string(),
-        "http://localhost:5178".to_string(),
-        "http://localhost:5179".to_string(),
-        "http://localhost:5180".to_string(),
-        "http://localhost:5181".to_string(),
-        "http://localhost:5182".to_string(),
-        "http://localhost:5183".to_string(),
-        "http://127.0.0.1:5173".to_string(),
-        "http://127.0.0.1:5174".to_string(),
-        "http://127.0.0.1:5175".to_string(),
-        "http://127.0.0.1:5176".to_string(),
-        "http://127.0.0.1:5177".to_string(),
-        "http://127.0.0.1:5178".to_string(),
-        "http://127.0.0.1:5179".to_string(),
-        "http://127.0.0.1:5180".to_string(),
-        "http://127.0.0.1:5181".to_string(),
-        "http://127.0.0.1:5182".to_string(),
-        "http://127.0.0.1:5183".to_string(),
-    ]);
 
     let allowed_values = allowed
         .into_iter()
@@ -206,7 +181,7 @@ fn is_patchhive_local_dev_origin(origin: &HeaderValue) -> bool {
         return false;
     };
 
-    (5173..=5183).contains(&port) && is_local_dev_host(host)
+    (5173..=5184).contains(&port) && is_local_dev_host(host)
 }
 
 fn split_origin_host_port(host_port: &str) -> Option<(&str, &str)> {
@@ -252,5 +227,15 @@ mod tests {
     fn rejects_public_hosts() {
         let origin = HeaderValue::from_static("https://example.com:5183");
         assert!(!is_patchhive_local_dev_origin(&origin));
+    }
+
+    #[test]
+    fn allows_every_documented_product_port() {
+        for port in 5173..=5184 {
+            for host in ["localhost", "127.0.0.1"] {
+                let origin = HeaderValue::from_str(&format!("http://{host}:{port}")).unwrap();
+                assert!(is_patchhive_local_dev_origin(&origin), "{origin:?}");
+            }
+        }
     }
 }
