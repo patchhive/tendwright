@@ -173,29 +173,27 @@ pub async fn get_paginated_json<T: DeserializeOwned>(
         return Ok(Vec::new());
     }
 
+    // GitHub's offset is (page - 1) * per_page, so the page size must not change mid-walk.
+    let page_size = max_items.min(100);
     let mut page = 1usize;
     let mut items = Vec::new();
 
     loop {
-        let remaining = max_items.saturating_sub(items.len());
-        if remaining == 0 {
-            break;
-        }
-
         let mut page_query = query.to_vec();
-        page_query.push(("per_page", remaining.min(100).to_string()));
+        page_query.push(("per_page", page_size.to_string()));
         page_query.push(("page", page.to_string()));
 
         let mut page_items: Vec<T> = get_json(client, user_agent, path, &page_query, token).await?;
         let page_len = page_items.len();
         items.append(&mut page_items);
 
-        if page_len < remaining.min(100) {
+        if page_len < page_size || items.len() >= max_items {
             break;
         }
         page += 1;
     }
 
+    items.truncate(max_items);
     Ok(items)
 }
 
@@ -321,17 +319,13 @@ pub async fn get_paginated_field_json<T: DeserializeOwned>(
         return Ok(Vec::new());
     }
 
+    // GitHub's offset is (page - 1) * per_page, so the page size must not change mid-walk.
+    let page_size = max_items.min(100);
     let mut page = 1usize;
     let mut items = Vec::new();
 
     loop {
-        let remaining = max_items.saturating_sub(items.len());
-        if remaining == 0 {
-            break;
-        }
-
         let mut page_query = query.to_vec();
-        let page_size = remaining.min(100);
         page_query.push(("per_page", page_size.to_string()));
         page_query.push(("page", page.to_string()));
 
@@ -347,12 +341,13 @@ pub async fn get_paginated_field_json<T: DeserializeOwned>(
             })?);
         }
 
-        if page_len < page_size {
+        if page_len < page_size || items.len() >= max_items {
             break;
         }
         page += 1;
     }
 
+    items.truncate(max_items);
     Ok(items)
 }
 

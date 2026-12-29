@@ -277,7 +277,7 @@ impl GitHubPrClient {
         }
 
         let statuses_value = self
-            .get_json(&format!("/repos/{repo}/commits/{sha}/status"))
+            .get_json(&format!("/repos/{repo}/commits/{sha}/status?per_page=100"))
             .await?;
         let check_items = self
             .get_paginated_array(

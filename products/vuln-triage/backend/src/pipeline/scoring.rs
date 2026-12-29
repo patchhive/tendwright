@@ -35,7 +35,8 @@ pub fn normalize_severity(value: &str) -> String {
 }
 
 pub fn code_scanning_reachability(path: &str, classifications: &[String]) -> &'static str {
-    let lower = path.to_ascii_lowercase();
+    // The leading slash lets `/api/` match a folder at the root too.
+    let lower = format!("/{}", path.to_ascii_lowercase());
     if classifications
         .iter()
         .any(|value| value.to_ascii_lowercase().contains("test"))
@@ -45,7 +46,7 @@ pub fn code_scanning_reachability(path: &str, classifications: &[String]) -> &'s
     {
         return "test-only";
     }
-    if lower.starts_with(".github/workflows/") || lower.contains("/ci/") {
+    if lower.starts_with("/.github/workflows/") || lower.contains("/ci/") {
         return "ci-only";
     }
     if lower.contains("/routes/")

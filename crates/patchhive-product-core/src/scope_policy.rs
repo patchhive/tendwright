@@ -85,7 +85,7 @@ impl RepoScopePolicy {
         let mut policy = Self::default();
         for (repo, list_type) in entries {
             if let (Some(repo), Some(list_type)) = (
-                normalize_repo_name(repo.as_ref()),
+                stored_repo_name(repo.as_ref()),
                 RepoListType::parse(list_type.as_ref()),
             ) {
                 policy.insert(repo, list_type);
@@ -95,7 +95,7 @@ impl RepoScopePolicy {
     }
 
     pub fn insert(&mut self, repo: String, list_type: RepoListType) {
-        let Some(repo) = normalize_repo_name(&repo) else {
+        let Some(repo) = stored_repo_name(&repo) else {
             return;
         };
         match list_type {
@@ -120,7 +120,28 @@ impl RepoScopePolicy {
     }
 }
 
+/// A new repository name, refused when GitHub cannot have it.
+///
+/// A name such as `acme/*` would be stored and never match, so an operator would believe
+/// a denial that does nothing. Names already in a store go through [`stored_repo_name`].
 pub fn normalize_repo_name(value: &str) -> Option<String> {
+    let name = stored_repo_name(value)?;
+    let (owner, repo) = name.split_once('/')?;
+    let owner_ok = owner
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    let repo_ok = repo != ".git"
+        && repo
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    (owner_ok && repo_ok).then_some(name)
+}
+
+/// A name read back from a store, kept even when no repository can match it.
+///
+/// Dropping one would be unsafe: an allowlist whose only entry disappears is an empty
+/// allowlist, and an empty allowlist allows everything.
+pub fn stored_repo_name(value: &str) -> Option<String> {
     let mut parts = value
         .trim()
         .trim_matches('/')
@@ -132,6 +153,10 @@ pub fn normalize_repo_name(value: &str) -> Option<String> {
     if parts.next().is_some() {
         return None;
     }
+    let repo = match repo.strip_suffix(".git") {
+        Some(bare) if !bare.is_empty() => bare,
+        _ => &repo,
+    };
     Some(format!("{owner}/{repo}"))
 }
 
@@ -159,7 +184,7 @@ pub fn repo_scope_decision(
 fn normalize_set(values: HashSet<String>) -> HashSet<String> {
     values
         .into_iter()
-        .filter_map(|value| normalize_repo_name(&value))
+        .filter_map(|value| stored_repo_name(&value))
         .collect()
 }
 
@@ -240,5 +265,41 @@ mod tests {
         assert!(policy.denylist.contains("owner/blocked"));
         assert!(policy.opt_out.contains("owner/nope"));
         assert_eq!(policy.allowlist.len(), 1);
+    }
+
+    #[test]
+    fn names_github_cannot_have_are_refused() {
+        assert_eq!(
+            normalize_repo_name("Acme/App.git").as_deref(),
+            Some("acme/app")
+        );
+        assert_eq!(
+            normalize_repo_name("acme/.github").as_deref(),
+            Some("acme/.github")
+        );
+        for name in [
+            "acme/*",
+            "github.com/acme",
+            "acme/app?tab=readme",
+            "acme/app#1",
+            "acme/.git",
+        ] {
+            assert_eq!(normalize_repo_name(name), None, "{name}");
+        }
+    }
+
+    /// Lists saved before names were checked can hold `acme/*`. It matched nothing then
+    /// and must not turn into "no allowlist, everything goes" now.
+    #[test]
+    fn an_old_unusable_allowlist_entry_still_constrains() {
+        for policy in [
+            RepoScopePolicy::new(set(&["acme/*"]), set(&[]), set(&[])),
+            RepoScopePolicy::from_entries([("acme/*", "allowlist")]),
+        ] {
+            assert_eq!(
+                policy.decision("other/app"),
+                RepoScopeDecision::BlockedAllowlist
+            );
+        }
     }
 }

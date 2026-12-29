@@ -2865,7 +2865,15 @@ fn repo_list_text_from(conn: &Connection) -> (String, String) {
 /// verified opt-outs belong to repository owners; neither is the settings form's to
 /// revoke, and both would otherwise vanish the moment someone edited a text box.
 pub fn save_repo_list_text(allowlist: &str, denylist: &str, now: &str) -> Result<()> {
-    let mut conn = connect()?;
+    save_repo_list_text_with_connection(&mut *connect()?, allowlist, denylist, now)
+}
+
+fn save_repo_list_text_with_connection(
+    conn: &mut Connection,
+    allowlist: &str,
+    denylist: &str,
+    now: &str,
+) -> Result<()> {
     let tx = conn.transaction()?;
     tx.execute(
         &format!(
@@ -2882,11 +2890,14 @@ pub fn save_repo_list_text(allowlist: &str, denylist: &str, now: &str) -> Result
         (denylist, repo_policy::PolicyKind::Denylist),
     ] {
         for candidate in raw.split([',', ';', '\n', '\r']) {
-            let Some(repository) =
-                patchhive_product_core::scope_policy::normalize_repo_name(candidate)
-            else {
+            if candidate.trim().is_empty() {
                 continue;
-            };
+            }
+            // Skipping a name would save a shorter list than the operator typed, and an
+            // allowlist that ends up empty allows everything. Nothing is saved instead.
+            let repository =
+                patchhive_product_core::scope_policy::normalize_repo_name(candidate)
+                    .with_context(|| format!("'{}' is not an owner/repo name", candidate.trim()))?;
             repo_policy::upsert(
                 &tx,
                 &repo_policy::RepoPolicyEntry {
@@ -7328,6 +7339,20 @@ mod tests {
         assert!(rows[0].allowlisted && rows[0].trusted);
         assert!(!rows[0].public_opt_out);
         assert!(rows[1].public_opt_out);
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_used_leaves_the_saved_lists_alone() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db should open");
+        repo_policy::init_schema(&conn).expect("schema should initialize");
+        super::save_repo_list_text_with_connection(&mut conn, "acme/app", "", "t").unwrap();
+
+        let error = super::save_repo_list_text_with_connection(&mut conn, "acme/*", "", "t")
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("'acme/*'"), "{error}");
+        assert_eq!(super::repo_list_text_from(&conn).0, "acme/app");
     }
 
     #[test]
