@@ -116,10 +116,9 @@ pub fn pick_fix_agents(
 
 pub fn build_issue_scope(issue: &Value) -> IssueScope {
     let repo = issue["repo"].as_str().unwrap_or("").to_string();
-    let repo_name = repo.split('/').nth(1).unwrap_or("repo").to_string();
     let issue_num = issue["number"].as_i64().unwrap_or(0);
     let branch = format!("reaper/issue-{issue_num}");
-    let work_path = work_dir().join(format!("{repo_name}-{issue_num}"));
+    let work_path = work_dir().join(format!("{}-{issue_num}", repo.replace('/', "__")));
 
     IssueScope {
         repo,

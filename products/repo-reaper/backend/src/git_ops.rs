@@ -343,7 +343,7 @@ fn visit_dir(base: &Path, dir: &Path, lines: &mut Vec<String>, exts: &[&str], li
             break;
         }
         let path = entry.path();
-        if skip_dir(&path) {
+        if skip_dir(&path) || path.is_symlink() {
             continue;
         }
         if path.is_file() {
@@ -386,7 +386,7 @@ fn collect_files_selective_sync(repo_dir: &Path, paths: &[String], max_bytes: us
             continue;
         };
         if total + content.len() > max_bytes {
-            content.truncate(max_bytes - total);
+            content.truncate(content.floor_char_boundary(max_bytes - total));
             content.push_str("\n...(truncated)");
         }
         out.push(format!("### {}\n```\n{content}\n```", rel.display()));
@@ -420,7 +420,7 @@ fn collect_files_all_sync(repo_dir: &Path, max_bytes: usize) -> String {
             continue;
         };
         if total + content.len() > max_bytes {
-            content.truncate(max_bytes - total);
+            content.truncate(content.floor_char_boundary(max_bytes - total));
             content.push_str("\n...(truncated)");
         }
         if let Ok(rel) = f.strip_prefix(repo_dir) {
@@ -448,7 +448,7 @@ fn collect_code_files(dir: &Path) -> Vec<std::path::PathBuf> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if skip_dir(&path) {
+        if skip_dir(&path) || path.is_symlink() {
             continue;
         }
         if path.is_dir() {
@@ -514,7 +514,8 @@ pub async fn collect_mentioned_files(repo_dir: &Path, text: &str, max_files: usi
 
 pub async fn apply_patch(repo_dir: &Path, patch: &str) -> (bool, String) {
     let patch_file = std::env::temp_dir().join(format!("reaper-{}.patch", uuid::Uuid::new_v4()));
-    if std::fs::write(&patch_file, patch).is_err() {
+    // Models often drop the final newline, which git reports as a corrupt patch.
+    if std::fs::write(&patch_file, format!("{}\n", patch.trim_end_matches('\n'))).is_err() {
         return (false, "write failed".into());
     }
     let patch_path = patch_file.to_str().unwrap_or("").to_string();
@@ -696,7 +697,51 @@ async fn run_host_test(repo_dir: &Path, runner: &RepoTestRunner) -> Result<TestR
     })
 }
 
+/// Copy the checkout without `.git`. Tests are repository code: they must not be
+/// able to change the tree, hooks, or Git config the host publishes from.
+fn copy_for_tests(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        let kind = entry.file_type()?;
+        if entry.file_name() == ".git" {
+            continue;
+        } else if kind.is_dir() {
+            copy_for_tests(&source, &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(&source, &target)?;
+        } else if kind.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(&source)?, &target)?;
+        }
+    }
+    Ok(())
+}
+
 pub async fn run_tests(repo_dir: &Path, repository_trusted: bool) -> TestResult {
+    if !repository_trusted && !env_truthy("REAPER_ENABLE_UNTRUSTED_TESTS") {
+        return run_tests_in(repo_dir, repository_trusted).await;
+    }
+    let mut name = repo_dir.file_name().unwrap_or_default().to_os_string();
+    name.push("-tests");
+    let test_dir = repo_dir.with_file_name(name);
+    let _ = std::fs::remove_dir_all(&test_dir);
+    let (from, to) = (repo_dir.to_path_buf(), test_dir.clone());
+    let copied = tokio::task::spawn_blocking(move || copy_for_tests(&from, &to)).await;
+    let result = match copied {
+        Ok(Ok(())) => run_tests_in(&test_dir, repository_trusted).await,
+        other => TestResult {
+            status: TestExecutionStatus::Skipped,
+            output: format!("Could not prepare the test copy: {other:?}"),
+            runner: "none".into(),
+        },
+    };
+    let _ = std::fs::remove_dir_all(&test_dir);
+    result
+}
+
+async fn run_tests_in(repo_dir: &Path, repository_trusted: bool) -> TestResult {
     if !repository_trusted && !env_truthy("REAPER_ENABLE_UNTRUSTED_TESTS") {
         return TestResult {
             status: TestExecutionStatus::Disabled,
@@ -835,6 +880,69 @@ mod tests {
             .current_dir(root)
             .output()
             .expect("run git")
+    }
+
+    /// The sandbox may write anywhere in the folder it is given. The host commits and
+    /// pushes from the checkout, so nothing a test writes may land there.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sandboxed_tests_cannot_touch_the_checkout_the_host_publishes_from() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let _guard = ENV_LOCK.lock().await;
+        let base = std::env::temp_dir().join(format!("repo-reaper-box-{}", uuid::Uuid::new_v4()));
+        let (root, bin) = (base.join("app-1"), base.join("bin"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        assert!(git(&root, &["init", "-q"]).status.success());
+        fs::write(root.join("package.json"), r#"{"scripts":{"test":"x"}}"#).unwrap();
+        symlink("package.json", root.join("link")).unwrap();
+        let docker = bin.join("docker");
+        fs::write(
+            &docker,
+            "#!/bin/sh\nfor a; do case $a in *:/workspace) d=${a%:/workspace};; esac; done\n\
+             test -f \"$d/package.json\" && test -L \"$d/link\" || exit 9\n\
+             mkdir -p \"$d/.git/hooks\"; echo x > \"$d/.git/hooks/pre-push\"; echo x > \"$d/planted\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = env::var("PATH").ok();
+        let combined = format!("{}:{}", bin.display(), path.clone().unwrap_or_default());
+        env::set_var("PATH", combined);
+        let result = run_tests(&root, true).await;
+        restore_env_var("PATH", path);
+
+        assert_eq!(
+            result.status,
+            TestExecutionStatus::Passed,
+            "{}",
+            result.output
+        );
+        assert!(!root.join(".git/hooks/pre-push").exists());
+        assert!(!root.join("planted").exists());
+        assert_eq!(
+            fs::read_dir(&base).unwrap().count(),
+            2,
+            "the copy is removed"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prompts_never_follow_symlinks_out_of_the_repository() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("repo-reaper-link-{}", uuid::Uuid::new_v4()));
+        let root = base.join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(base.join("host.txt"), "host secret").unwrap();
+        fs::write(root.join("a.txt"), "é".repeat(50)).unwrap();
+        symlink("../host.txt", root.join("notes.txt")).unwrap();
+        symlink(".", root.join("loop-a")).unwrap();
+        symlink(".", root.join("loop-b")).unwrap();
+        let text = super::collect_files_all_sync(&root, 31);
+        assert!(text.contains("é") && text.contains("truncated"), "{text}");
+        assert!(!text.contains("host secret"));
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[tokio::test]
