@@ -1168,108 +1168,6 @@ pub struct ProductActionEvent {
     pub created_at: String,
 }
 
-#[cfg(test)]
-mod evidence_tests {
-    use super::{
-        DispatchActionResponse, Observation, PrReconciliationState, ProductActionEvent,
-        PublicOptOutSyncState,
-    };
-    use serde_json::json;
-
-    #[test]
-    fn empty_observation_is_not_a_failed_or_missing_observation() {
-        let observed = serde_json::to_value(Observation::observed(Vec::<String>::new()))
-            .expect("observed evidence should serialize");
-        let failed = serde_json::to_value(Observation::<Vec<String>>::failed("database error"))
-            .expect("failed evidence should serialize");
-        let missing =
-            serde_json::to_value(Observation::<Vec<String>>::not_observed("not requested"))
-                .expect("missing evidence should serialize");
-
-        assert_eq!(observed, json!({"state": "observed", "value": []}));
-        assert_eq!(
-            failed,
-            json!({"state": "failed", "reason": "database error"})
-        );
-        assert_eq!(
-            missing,
-            json!({"state": "not_observed", "reason": "not requested"})
-        );
-    }
-
-    #[test]
-    fn contradictory_opt_out_sync_storage_is_unknown() {
-        let evidence = json!({
-            "state": "succeeded",
-            "started_at": "2026-08-02T00:00:00Z",
-            "completed_at": "2026-08-02T00:00:01Z",
-            "feed_generated_at": "2026-08-02T00:00:00Z",
-            "active": 1,
-            "revoked": 0
-        });
-
-        let decoded = PublicOptOutSyncState::from_storage("failed".into(), evidence.clone());
-
-        assert!(matches!(
-            decoded,
-            PublicOptOutSyncState::Unknown {
-                raw_state,
-                raw_evidence
-            } if raw_state == "failed" && raw_evidence == evidence
-        ));
-    }
-
-    #[test]
-    fn contradictory_pr_reconciliation_storage_is_unknown() {
-        let evidence = json!({
-            "state": "succeeded",
-            "started_at": "2026-08-02T00:00:00Z",
-            "completed_at": "2026-08-02T00:00:01Z",
-            "checked": 1,
-            "open": 1,
-            "released": 0
-        });
-
-        let decoded = PrReconciliationState::from_storage("running".into(), evidence.clone());
-
-        assert!(matches!(
-            decoded,
-            PrReconciliationState::Unknown {
-                raw_state,
-                raw_evidence
-            } if raw_state == "running" && raw_evidence == evidence
-        ));
-    }
-
-    #[test]
-    fn dispatch_persistence_failures_are_an_explicit_wire_outcome() {
-        let response = DispatchActionResponse::PersistenceUncertain {
-            event: Box::new(ProductActionEvent {
-                id: "evt_1".into(),
-                product_slug: "signal-hive".into(),
-                action_id: "scan".into(),
-                action_label: "Scan".into(),
-                method: "POST".into(),
-                path: "/scan".into(),
-                target_url: "http://signal-hive/scan".into(),
-                status: "persistence_uncertain".into(),
-                remote_status: Some(202),
-                request_json: json!({}),
-                response_json: json!({"accepted": true}),
-                error: "audit write failed; do not replay".into(),
-                created_at: "2026-08-03T00:00:00Z".into(),
-            }),
-            started_run: true,
-            persistence_errors: vec!["audit write failed".into()],
-        };
-
-        let encoded = serde_json::to_value(response).expect("response should encode");
-        assert_eq!(encoded["outcome"], "persistence_uncertain");
-        assert_eq!(encoded["event"]["remote_status"], 202);
-        assert_eq!(encoded["persistence_errors"][0], "audit write failed");
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum DispatchActionResponse {
@@ -1376,4 +1274,106 @@ pub struct StartSuiteRunRequest {
     /// past a failed gate is how a partial result gets mistaken for a clean one.
     #[serde(default)]
     pub continue_on_failure: bool,
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::{
+        DispatchActionResponse, Observation, PrReconciliationState, ProductActionEvent,
+        PublicOptOutSyncState,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn empty_observation_is_not_a_failed_or_missing_observation() {
+        let observed = serde_json::to_value(Observation::observed(Vec::<String>::new()))
+            .expect("observed evidence should serialize");
+        let failed = serde_json::to_value(Observation::<Vec<String>>::failed("database error"))
+            .expect("failed evidence should serialize");
+        let missing =
+            serde_json::to_value(Observation::<Vec<String>>::not_observed("not requested"))
+                .expect("missing evidence should serialize");
+
+        assert_eq!(observed, json!({"state": "observed", "value": []}));
+        assert_eq!(
+            failed,
+            json!({"state": "failed", "reason": "database error"})
+        );
+        assert_eq!(
+            missing,
+            json!({"state": "not_observed", "reason": "not requested"})
+        );
+    }
+
+    #[test]
+    fn contradictory_opt_out_sync_storage_is_unknown() {
+        let evidence = json!({
+            "state": "succeeded",
+            "started_at": "2026-08-02T00:00:00Z",
+            "completed_at": "2026-08-02T00:00:01Z",
+            "feed_generated_at": "2026-08-02T00:00:00Z",
+            "active": 1,
+            "revoked": 0
+        });
+
+        let decoded = PublicOptOutSyncState::from_storage("failed".into(), evidence.clone());
+
+        assert!(matches!(
+            decoded,
+            PublicOptOutSyncState::Unknown {
+                raw_state,
+                raw_evidence
+            } if raw_state == "failed" && raw_evidence == evidence
+        ));
+    }
+
+    #[test]
+    fn contradictory_pr_reconciliation_storage_is_unknown() {
+        let evidence = json!({
+            "state": "succeeded",
+            "started_at": "2026-08-02T00:00:00Z",
+            "completed_at": "2026-08-02T00:00:01Z",
+            "checked": 1,
+            "open": 1,
+            "released": 0
+        });
+
+        let decoded = PrReconciliationState::from_storage("running".into(), evidence.clone());
+
+        assert!(matches!(
+            decoded,
+            PrReconciliationState::Unknown {
+                raw_state,
+                raw_evidence
+            } if raw_state == "running" && raw_evidence == evidence
+        ));
+    }
+
+    #[test]
+    fn dispatch_persistence_failures_are_an_explicit_wire_outcome() {
+        let response = DispatchActionResponse::PersistenceUncertain {
+            event: Box::new(ProductActionEvent {
+                id: "evt_1".into(),
+                product_slug: "signal-hive".into(),
+                action_id: "scan".into(),
+                action_label: "Scan".into(),
+                method: "POST".into(),
+                path: "/scan".into(),
+                target_url: "http://signal-hive/scan".into(),
+                status: "persistence_uncertain".into(),
+                remote_status: Some(202),
+                request_json: json!({}),
+                response_json: json!({"accepted": true}),
+                error: "audit write failed; do not replay".into(),
+                created_at: "2026-08-03T00:00:00Z".into(),
+            }),
+            started_run: true,
+            persistence_errors: vec!["audit write failed".into()],
+        };
+
+        let encoded = serde_json::to_value(response).expect("response should encode");
+        assert_eq!(encoded["outcome"], "persistence_uncertain");
+        assert_eq!(encoded["event"]["remote_status"], 202);
+        assert_eq!(encoded["persistence_errors"][0], "audit write failed");
+    }
 }
