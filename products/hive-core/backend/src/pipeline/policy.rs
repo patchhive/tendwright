@@ -258,7 +258,12 @@ pub(super) async fn reserve_pr_budget(
         ));
     }
 
-    let pauses = db::blocking_pauses(Some(&product), None, Some(&repository)).map_err(|error| {
+    let pauses = db::blocking_pauses(
+        Some(&product),
+        request.mandate_id.as_deref(),
+        Some(&repository),
+    )
+    .map_err(|error| {
         tracing::error!(%error, "could not evaluate pause authority before PR reservation");
         api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -444,10 +449,14 @@ pub(super) async fn begin_pr_budget_publication(id: String) -> ApiResult<PrBudge
 }
 
 fn github_pull_request_url_matches_repository(pr_url: &str, repository: &str) -> bool {
+    // GitHub answers with the repository's own casing; reservations are stored lowercase.
     let expected = format!("https://github.com/{}/pull/", repository.trim_matches('/'));
-    let Some(number) = pr_url.strip_prefix(&expected) else {
+    let Some((prefix, number)) = pr_url.split_at_checked(expected.len()) else {
         return false;
     };
+    if !prefix.eq_ignore_ascii_case(&expected) {
+        return false;
+    }
     !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
 }
 
@@ -612,5 +621,23 @@ mod tests {
         // the control plane's promise about what trust unlocks changes with it.
         assert!(operation_requires_trust("execute_repository_tests"));
         assert!(!operation_requires_trust("open_pull_request"));
+    }
+
+    #[test]
+    fn a_pull_request_url_matches_whatever_the_casing_of_its_repository() {
+        let matches = super::github_pull_request_url_matches_repository;
+        assert!(matches(
+            "https://github.com/VIAME/VIAME/pull/264",
+            "viame/viame"
+        ));
+        assert!(!matches(
+            "https://github.com/viame/other/pull/264",
+            "viame/viame"
+        ));
+        assert!(!matches(
+            "https://github.com/viame/viame/pull/264/files",
+            "viame/viame"
+        ));
+        assert!(!matches("https://github.com/é", "viame/viame"));
     }
 }

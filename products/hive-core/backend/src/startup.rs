@@ -192,7 +192,13 @@ pub async fn validate_config() -> Vec<StartupCheck> {
             }
         }
     }
-    if token_stats.total == 0 {
+    let unreadable = crate::db::unreadable_secret_count();
+    if unreadable > 0 {
+        checks.push(StartupCheck::error(format!(
+            "HIVECORE_ENCRYPTION_KEY cannot decrypt the saved credentials of {unreadable} product{}. Restore the key they were saved with, or save new tokens.",
+            if unreadable == 1 { "" } else { "s" }
+        )));
+    } else if token_stats.total == 0 {
         checks.push(StartupCheck::info(
             "HiveCore has no saved downstream product service tokens yet.",
         ));

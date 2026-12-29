@@ -29,7 +29,16 @@ pub(super) async fn save_settings(
     (StatusCode, Json<crate::models::ApiEnvelope<Value>>),
 > {
     let settings = sanitize_suite_settings(body.suite_settings);
-    let existing_overrides = db::product_overrides();
+    let existing_overrides = db::read_product_overrides().map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(error(
+                "product_settings_unavailable",
+                "HiveCore could not read its product settings, so nothing was saved.",
+                true,
+            )),
+        )
+    })?;
     let products = sanitize_product_overrides(body.products, &existing_overrides);
 
     let known: Vec<&str> = product_catalog()
