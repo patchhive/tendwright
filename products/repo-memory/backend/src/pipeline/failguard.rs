@@ -25,6 +25,7 @@ use super::{
     bad_request, build_prompt_pack, build_summary, disposition_rank, internal_error,
     normalize_disposition, not_found, path_bucket, truncate, valid_repo, JsonError, JsonResult,
 };
+use crate::pipeline::guardrail_scope::match_guardrail_scope;
 use crate::pipeline::utils::normalize_candidate_status;
 use crate::state::AppState;
 
@@ -529,28 +530,30 @@ pub(crate) fn compile_failguard_guardrail(
     }
 }
 
+pub fn active_guardrails(repo: &str) -> std::result::Result<Vec<FailGuardGuardrail>, JsonError> {
+    db::list_failguard_guardrails(Some(repo), Some("active")).map_err(internal_error)
+}
+
+pub fn guardrail_context_text(task_summary: &str, diff_summary: &str) -> String {
+    format!("{task_summary} {diff_summary}").to_ascii_lowercase()
+}
+
 pub fn match_failguard_guardrails(
+    guardrails: Vec<FailGuardGuardrail>,
     repo: &str,
     consumer: &str,
     changed_paths: &[String],
     task_summary: &str,
     diff_summary: &str,
 ) -> std::result::Result<Vec<FailGuardGuardrailMatch>, JsonError> {
-    let guardrails =
-        db::list_failguard_guardrails(Some(repo), Some("active")).map_err(internal_error)?;
-    let context_text = format!("{task_summary} {diff_summary}").to_ascii_lowercase();
+    let context_text = guardrail_context_text(task_summary, diff_summary);
     let mut matches = Vec::new();
     for guardrail in guardrails {
-        let matched_paths = matching_guardrail_paths(&guardrail, changed_paths);
-        let matched_terms = matching_guardrail_terms(&guardrail, &context_text);
-        let repo_wide_consumer = matches!(consumer, "release-sentry");
-        let matched = guardrail.affected_paths.is_empty()
-            || !matched_paths.is_empty()
-            || matched_terms.len() >= 2
-            || repo_wide_consumer;
-        if !matched {
+        let Some(scope) = match_guardrail_scope(&guardrail, consumer, changed_paths, &context_text)
+        else {
             continue;
-        }
+        };
+        let (matched_paths, matched_terms) = (scope.paths, scope.terms);
         let Some(suggestion) = guardrail
             .suggestions
             .iter()
@@ -595,41 +598,6 @@ pub fn match_failguard_guardrails(
         });
     }
     Ok(matches)
-}
-
-fn matching_guardrail_paths(
-    guardrail: &FailGuardGuardrail,
-    changed_paths: &[String],
-) -> Vec<String> {
-    let mut matches = changed_paths
-        .iter()
-        .filter(|path| {
-            let path = path.trim().trim_start_matches("./").to_ascii_lowercase();
-            let bucket = path_bucket(&path).to_ascii_lowercase();
-            guardrail.affected_paths.iter().any(|candidate| {
-                let candidate = candidate.to_ascii_lowercase();
-                path == candidate
-                    || path.starts_with(&(candidate.clone() + "/"))
-                    || candidate.starts_with(&(path.clone() + "/"))
-                    || bucket == candidate
-            })
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    matches.sort();
-    matches.dedup();
-    matches
-}
-
-fn matching_guardrail_terms(guardrail: &FailGuardGuardrail, context_text: &str) -> Vec<String> {
-    let mut matches =
-        super::utils::tokenize_context(&format!("{} {}", guardrail.title, guardrail.prevention))
-            .into_iter()
-            .filter(|term| context_text.contains(term))
-            .collect::<Vec<_>>();
-    matches.sort();
-    matches.truncate(4);
-    matches
 }
 
 pub fn candidate_to_lesson_request(

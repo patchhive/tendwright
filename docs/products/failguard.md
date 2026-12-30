@@ -231,10 +231,15 @@ Products already request RepoMemory context with their repository, consumer
 name, changed paths, task summary, and diff summary. RepoMemory matches active
 guardrails during that same request:
 
-- path-scoped guardrails match overlapping paths or path buckets;
-- strong textual overlap can match a guardrail when paths are incomplete;
+- path-scoped guardrails match only changes that touch their paths or path buckets;
+- textual overlap can match a path-scoped guardrail only when the request names no
+  changed paths;
 - guardrails without affected paths apply repository-wide; and
 - ReleaseSentry treats active repository guardrails as release-wide evidence.
+
+The `failure_pattern` memory behind a guardrail follows the same scope. When the
+guardrail does not apply to a change, the memory is left out of the context for
+every consumer that has a compiled suggestion. Other consumers still receive it.
 
 Each returned match receives a unique match ID and records:
 

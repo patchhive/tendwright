@@ -346,6 +346,14 @@ pub async fn context(Json(request): Json<ContextRequest>) -> JsonResult<ContextR
         db::list_memories(Some(&repo), None, None, None).map_err(internal_error)?;
 
     let consumer = super::utils::normalize_consumer(&request.consumer);
+    let guardrails = super::failguard::active_guardrails(&repo)?;
+    let active_memories = super::guardrail_scope::drop_out_of_scope_lessons(
+        active_memories,
+        &guardrails,
+        &consumer,
+        &request.changed_paths,
+        &super::failguard::guardrail_context_text(&request.task_summary, &request.diff_summary),
+    );
     let entries = rank_context_entries(
         &active_memories,
         &consumer,
@@ -355,6 +363,7 @@ pub async fn context(Json(request): Json<ContextRequest>) -> JsonResult<ContextR
         request.limit.max(1) as usize,
     );
     let guardrails = super::failguard::match_failguard_guardrails(
+        guardrails,
         &repo,
         &consumer,
         &request.changed_paths,

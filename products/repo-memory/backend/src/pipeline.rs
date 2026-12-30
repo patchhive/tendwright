@@ -46,6 +46,7 @@ mod context;
 mod diff;
 mod failguard;
 pub(crate) mod failguard_ai;
+mod guardrail_scope;
 mod helpers;
 mod memory_run;
 mod routes;
