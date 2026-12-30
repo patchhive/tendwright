@@ -312,6 +312,10 @@ async fn start() -> Night {
         ("BOT_GITHUB_EMAIL", "bot@example.com"),
         ("REAPER_DB_PATH", folder.join("test.db").to_str().unwrap()),
         ("REAPER_WORK_DIR", folder.join("work").to_str().unwrap()),
+        // Nine issues at once. With the usual 4 connections and a wait of 250 ms, a busy
+        // database refuses some writes, and RepoReaper goes on without them.
+        ("REAPER_DB_POOL_SIZE", "32"),
+        ("PATCHHIVE_DB_BUSY_TIMEOUT_MS", "30000"),
     ] {
         std::env::set_var(name, value);
     }
