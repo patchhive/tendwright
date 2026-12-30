@@ -135,7 +135,6 @@ export const SCENARIOS = [
   },
   {
     name: "a fork that is behind the project",
-    issue: 114, should: "the pull request must apply to the project as it is now",
     setup: calc,
     async act(world) {
       world.git(`set -e; git clone --quiet /forge/acme/calc.git /tmp/calc; cd /tmp/calc
@@ -144,7 +143,7 @@ export const SCENARIOS = [
       const merge = world.git(`set -e; cd /forge/bot/calc.git
         git fetch --quiet /forge/acme/calc.git main:upstream
         git merge-tree --write-tree upstream reaper/issue-7 > /dev/null && echo clean || echo conflict`);
-      assert.equal(merge, "conflict");
+      assert.equal(merge, "clean", "the pull request must apply to the project as it is now");
     },
     today: shipped,
   },
@@ -157,14 +156,14 @@ export const SCENARIOS = [
   },
   {
     name: "two repositories whose issues share a number",
-    issue: 66, should: "both must become work",
     setup: { repos: { "acme/calc": [seven], "beta/tool": [seven] } },
-    async act(world) {
-      await world.mandate();
-      const { answer } = await world.discover();
-      assert.equal(answer.status, 500);
+    act: world => loop(world),
+    today: {
+      pulls: ["acme/calc closes #7, open", "beta/tool closes #7, open"],
+      work: ["acme/calc issue:7: dispatched", "beta/tool issue:7: dispatched"],
+      attempts: ["acme/calc #7: fixed", "beta/tool #7: fixed"],
+      slots: ["committed", "committed"], outcomes: [],
     },
-    today: nothing,
   },
   {
     name: "a pull request whose confirmation is lost",
