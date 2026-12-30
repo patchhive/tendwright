@@ -98,6 +98,7 @@ async fn reply(
 
     let owned = match request.artifact_kind {
         ReplyArtifactKind::PullRequest => tracked_pull_request(&request.repository, request.number)
+            .await
             .map_err(|error| {
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -118,20 +119,23 @@ async fn reply(
             "RepoReaper has no durable ownership evidence for this open GitHub artifact.",
         ));
     }
-    if crate::db::repository_is_excluded(&request.repository).map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "repository_policy_unavailable",
-            error.to_string(),
-        )
-    })? {
+    if crate::db::repository_is_excluded(&request.repository)
+        .await
+        .map_err(|error| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "repository_policy_unavailable",
+                error.to_string(),
+            )
+        })?
+    {
         return Err(api_error(
             StatusCode::FORBIDDEN,
             "repository_blocked",
             "Repository policy blocks this reply.",
         ));
     }
-    if let Some(reason) = crate::db::opt_out_list_refusal() {
+    if let Some(reason) = crate::db::opt_out_list_refusal().await {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "opt_out_list_outdated",

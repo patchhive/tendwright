@@ -158,8 +158,9 @@ pub struct AttemptFinisher<'a> {
 }
 
 impl AttemptFinisher<'_> {
-    pub fn remember_failure(&self, reason: &str) {
-        crate::failed_issues::remember(self.attempt_id, self.issue_version.as_deref(), reason);
+    pub async fn remember_failure(&self, reason: &str) {
+        crate::failed_issues::remember(self.attempt_id, self.issue_version.as_deref(), reason)
+            .await;
     }
 
     pub async fn skipped(
@@ -181,19 +182,25 @@ impl AttemptFinisher<'_> {
         patch_diff: Option<&str>,
         confidence: i32,
     ) {
-        let _ = crate::db::finish_attempt(crate::db::IssueAttemptFinish {
-            attempt_id: self.attempt_id,
-            status: crate::db::IssueAttemptStatus::Skipped,
-            pr_url: None,
-            pr_number: None,
-            cost_usd: cost,
-            patch_diff,
-            error_msg,
-            skip_reason: Some(reason),
-            duration_seconds: Some(self.started_at.elapsed().as_secs_f64()),
-            confidence,
-        });
-        self.remember_failure(reason);
+        let _ = crate::db::save(
+            &format!("skipped attempt {}, ${cost:.4}", self.attempt_id),
+            || {
+                crate::db::finish_attempt(crate::db::IssueAttemptFinish {
+                    attempt_id: self.attempt_id,
+                    status: crate::db::IssueAttemptStatus::Skipped,
+                    pr_url: None,
+                    pr_number: None,
+                    cost_usd: cost,
+                    patch_diff,
+                    error_msg,
+                    skip_reason: Some(reason),
+                    duration_seconds: Some(self.started_at.elapsed().as_secs_f64()),
+                    confidence,
+                })
+            },
+        )
+        .await;
+        self.remember_failure(reason).await;
         let _ = self
             .tx
             .send(sse_ev(
@@ -205,18 +212,24 @@ impl AttemptFinisher<'_> {
     }
 
     pub async fn error(&self, error: &str, cost: f64, confidence: i32) {
-        let _ = crate::db::finish_attempt(crate::db::IssueAttemptFinish {
-            attempt_id: self.attempt_id,
-            status: crate::db::IssueAttemptStatus::Error,
-            pr_url: None,
-            pr_number: None,
-            cost_usd: cost,
-            patch_diff: None,
-            error_msg: Some(error),
-            skip_reason: None,
-            duration_seconds: Some(self.started_at.elapsed().as_secs_f64()),
-            confidence,
-        });
+        let _ = crate::db::save(
+            &format!("failed attempt {}, ${cost:.4}", self.attempt_id),
+            || {
+                crate::db::finish_attempt(crate::db::IssueAttemptFinish {
+                    attempt_id: self.attempt_id,
+                    status: crate::db::IssueAttemptStatus::Error,
+                    pr_url: None,
+                    pr_number: None,
+                    cost_usd: cost,
+                    patch_diff: None,
+                    error_msg: Some(error),
+                    skip_reason: None,
+                    duration_seconds: Some(self.started_at.elapsed().as_secs_f64()),
+                    confidence,
+                })
+            },
+        )
+        .await;
         let _ = self
             .tx
             .send(sse_ev(

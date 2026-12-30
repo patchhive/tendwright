@@ -45,13 +45,17 @@ pub struct AppState {
     pub http: Client,
 }
 
+pub fn process_worker_limit() -> usize {
+    std::env::var("REAPER_MAX_ACTIVE_WORKERS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .unwrap_or(3)
+        .clamp(1, 128)
+}
+
 impl AppState {
     pub fn new() -> Self {
-        let process_worker_limit = std::env::var("REAPER_MAX_ACTIVE_WORKERS")
-            .ok()
-            .and_then(|value| value.trim().parse::<usize>().ok())
-            .unwrap_or(3)
-            .clamp(1, 128);
+        let process_worker_limit = process_worker_limit();
         Self {
             agents: Arc::new(RwLock::new(HashMap::new())),
             run_active: Arc::new(AtomicBool::new(false)),

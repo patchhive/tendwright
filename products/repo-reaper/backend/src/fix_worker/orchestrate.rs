@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use crate::agents::{agent_generate_patch, agent_patch_retry, agent_smith_patch};
 use crate::db::{
-    finish_attempt, record_run_artifact, save_rejected_patch, start_attempt, track_pr, update_perf,
-    IssueAttemptFinish, IssueAttemptStart, IssueAttemptStatus, RejectedPatchRecord,
+    finish_attempt, record_run_artifact, save, save_rejected_patch, start_attempt, track_pr,
+    update_perf, IssueAttemptFinish, IssueAttemptStart, IssueAttemptStatus, RejectedPatchRecord,
     RunArtifactInput,
 };
 use crate::failed_issues::issue_version;
@@ -315,6 +315,31 @@ pub async fn fix_one(job: FixIssueJob) {
         issue_version: None,
     };
     let mut cost = 0.0f64;
+    // Nothing can be saved about an attempt without its start, so it must not go on then.
+    let start = || async {
+        let what = format!(
+            "an attempt on {}#{}, so it is not made",
+            scope.repo, scope.issue_num
+        );
+        let start = || {
+            start_attempt(IssueAttemptStart {
+                attempt_id: &attempt_id,
+                run_id: &params.run_id,
+                target: &attempt_target,
+                reaper_agent: &agents.reaper.name,
+                smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
+                gatekeeper_agent: &agents.gatekeeper.name,
+            })
+        };
+        let started = save(&what, start).await.is_ok();
+        if !started {
+            let message = format!("Could not save {what}");
+            let _ = tx.send(alog(&agents.reaper, &message, "error")).await;
+            let result = json!({"id":issue["id"],"status":"error"});
+            let _ = tx.send(sse_ev("issue_result", result)).await;
+        }
+        started
+    };
 
     let bot_token = agents
         .reaper
@@ -331,15 +356,10 @@ pub async fn fix_one(job: FixIssueJob) {
         .clone()
         .unwrap_or_else(|| cfg("BOT_GITHUB_USER"));
 
-    if let Some(reason) = crate::db::github_write_refusal(&scope.repo) {
-        let _ = start_attempt(IssueAttemptStart {
-            attempt_id: &attempt_id,
-            run_id: &params.run_id,
-            target: &attempt_target,
-            reaper_agent: &agents.reaper.name,
-            smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
-            gatekeeper_agent: &agents.gatekeeper.name,
-        });
+    if let Some(reason) = crate::db::github_write_refusal(&scope.repo).await {
+        if !start().await {
+            return;
+        }
         artifact(
             &params.run_id,
             &attempt_id,
@@ -366,14 +386,9 @@ pub async fn fix_one(job: FixIssueJob) {
     .await
     {
         Ok(Some(decision)) if !decision.allowed() => {
-            let _ = start_attempt(IssueAttemptStart {
-                attempt_id: &attempt_id,
-                run_id: &params.run_id,
-                target: &attempt_target,
-                reaper_agent: &agents.reaper.name,
-                smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
-                gatekeeper_agent: &agents.gatekeeper.name,
-            });
+            if !start().await {
+                return;
+            }
             artifact(
                 &params.run_id,
                 &attempt_id,
@@ -398,14 +413,9 @@ pub async fn fix_one(job: FixIssueJob) {
         Ok(None) => None,
         Err(error) => {
             let detail = format!("HiveCore repository policy check failed: {error}");
-            let _ = start_attempt(IssueAttemptStart {
-                attempt_id: &attempt_id,
-                run_id: &params.run_id,
-                target: &attempt_target,
-                reaper_agent: &agents.reaper.name,
-                smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
-                gatekeeper_agent: &agents.gatekeeper.name,
-            });
+            if !start().await {
+                return;
+            }
             artifact(
                 &params.run_id,
                 &attempt_id,
@@ -429,14 +439,9 @@ pub async fn fix_one(job: FixIssueJob) {
     match gh_find_open_linked_pr(&http, &scope.repo, scope.issue_num, Some(&bot_token)).await {
         Ok(Some(pr)) => {
             let detail = existing_pr_detail(&pr);
-            let _ = start_attempt(IssueAttemptStart {
-                attempt_id: &attempt_id,
-                run_id: &params.run_id,
-                target: &attempt_target,
-                reaper_agent: &agents.reaper.name,
-                smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
-                gatekeeper_agent: &agents.gatekeeper.name,
-            });
+            if !start().await {
+                return;
+            }
             update_issue_status_comment(
                 &http,
                 &issue,
@@ -461,14 +466,9 @@ pub async fn fix_one(job: FixIssueJob) {
         Err(error) => {
             let detail =
                 format!("Could not verify linked PR state before attempting a fix: {error}");
-            let _ = start_attempt(IssueAttemptStart {
-                attempt_id: &attempt_id,
-                run_id: &params.run_id,
-                target: &attempt_target,
-                reaper_agent: &agents.reaper.name,
-                smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
-                gatekeeper_agent: &agents.gatekeeper.name,
-            });
+            if !start().await {
+                return;
+            }
             update_issue_status_comment(
                 &http,
                 &issue,
@@ -543,14 +543,9 @@ pub async fn fix_one(job: FixIssueJob) {
         ))
         .await;
 
-    let _ = start_attempt(IssueAttemptStart {
-        attempt_id: &attempt_id,
-        run_id: &params.run_id,
-        target: &attempt_target,
-        reaper_agent: &agents.reaper.name,
-        smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
-        gatekeeper_agent: &agents.gatekeeper.name,
-    });
+    if !start().await {
+        return;
+    }
     if let Some(decision) = &repository_policy {
         artifact(
             &params.run_id,
@@ -976,17 +971,20 @@ pub async fn fix_one(job: FixIssueJob) {
                     } else {
                         "smith_rejected".to_string()
                     };
-                    let _ = save_rejected_patch(RejectedPatchRecord {
-                        id: &rejection_id,
-                        run_id: &params.run_id,
-                        repo: &scope.repo,
-                        issue_number: scope.issue_num,
-                        issue_title: issue["title"].as_str().unwrap_or(""),
-                        reason: &rejection_reason,
-                        feedback: &feedback,
-                        confidence: sconf,
-                        diff: &smith_review.final_patch,
-                    });
+                    let _ = save("a rejected patch", || {
+                        save_rejected_patch(RejectedPatchRecord {
+                            id: &rejection_id,
+                            run_id: &params.run_id,
+                            repo: &scope.repo,
+                            issue_number: scope.issue_num,
+                            issue_title: issue["title"].as_str().unwrap_or(""),
+                            reason: &rejection_reason,
+                            feedback: &feedback,
+                            confidence: sconf,
+                            diff: &smith_review.final_patch,
+                        })
+                    })
+                    .await;
                     match submit_smith_rejection_candidate(
                         &http,
                         SmithRejectionCandidateInput {
@@ -1043,19 +1041,25 @@ pub async fn fix_one(job: FixIssueJob) {
                         issue_comment_held(&issue, &params.run_id, &attempt_id, &skip_reason),
                     )
                     .await;
-                    let _ = finish_attempt(IssueAttemptFinish {
-                        attempt_id: &attempt_id,
-                        status: IssueAttemptStatus::Skipped,
-                        pr_url: None,
-                        pr_number: None,
-                        cost_usd: cost,
-                        patch_diff: Some(&smith_review.final_patch),
-                        error_msg: None,
-                        skip_reason: Some(&skip_reason),
-                        duration_seconds: Some(t_start.elapsed().as_secs_f64()),
-                        confidence: sconf,
-                    });
-                    attempt_finisher.remember_failure(&skip_reason);
+                    let _ = save(
+                        &format!("rejected attempt {attempt_id}, ${cost:.4}"),
+                        || {
+                            finish_attempt(IssueAttemptFinish {
+                                attempt_id: &attempt_id,
+                                status: IssueAttemptStatus::Skipped,
+                                pr_url: None,
+                                pr_number: None,
+                                cost_usd: cost,
+                                patch_diff: Some(&smith_review.final_patch),
+                                error_msg: None,
+                                skip_reason: Some(&skip_reason),
+                                duration_seconds: Some(t_start.elapsed().as_secs_f64()),
+                                confidence: sconf,
+                            })
+                        },
+                    )
+                    .await;
+                    attempt_finisher.remember_failure(&skip_reason).await;
                     let _ = tx.send(astatus(&smith.id, "idle", "")).await;
                     cleanup_work_path(&scope.work_path).await;
                     return;
@@ -1630,28 +1634,35 @@ pub async fn fix_one(job: FixIssueJob) {
         }
     };
 
-    let _ = track_pr(pr_number, &scope.repo, &params.run_id);
+    let what = format!("open pull request {}#{pr_number}, ${cost:.4}", scope.repo);
+    let _ = save(&what, || track_pr(pr_number, &scope.repo, &params.run_id)).await;
     let duration = t_start.elapsed().as_secs_f64();
-    let _ = finish_attempt(IssueAttemptFinish {
-        attempt_id: &attempt_id,
-        status: IssueAttemptStatus::Fixed,
-        pr_url: pr["html_url"].as_str(),
-        pr_number: Some(pr_number),
-        cost_usd: cost,
-        patch_diff: Some(&smith_review.final_patch),
-        error_msg: None,
-        skip_reason: None,
-        duration_seconds: Some(duration),
-        confidence,
-    });
-    let _ = update_perf(
-        &agents.reaper.name,
-        &agents.reaper.provider,
-        &agents.reaper.model,
-        "reaper",
-        "fixed",
-        cost,
-    );
+    let _ = save(&what, || {
+        finish_attempt(IssueAttemptFinish {
+            attempt_id: &attempt_id,
+            status: IssueAttemptStatus::Fixed,
+            pr_url: pr["html_url"].as_str(),
+            pr_number: Some(pr_number),
+            cost_usd: cost,
+            patch_diff: Some(&smith_review.final_patch),
+            error_msg: None,
+            skip_reason: None,
+            duration_seconds: Some(duration),
+            confidence,
+        })
+    })
+    .await;
+    let _ = save("an agent's results", || {
+        update_perf(
+            &agents.reaper.name,
+            &agents.reaper.provider,
+            &agents.reaper.model,
+            "reaper",
+            "fixed",
+            cost,
+        )
+    })
+    .await;
 
     update_issue_status_comment(
         &http,

@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 use crate::agents::{agent_dry_run_analysis, agent_score_issues, with_cost_budget, AiCostBudget};
 use crate::db::{
-    finish_run, get_conn, get_lifetime_cost, record_run_artifact, save_dry_stalk_run, start_run,
-    RunArtifactInput, RunStart, RunStatus,
+    finish_run, get_lifetime_cost, record_run_artifact, save, save_dry_stalk_run, start_run,
+    wait_for_conn, RunArtifactInput, RunStart, RunStatus,
 };
 use crate::failed_issues::{hold_unchanged, text_version};
 use crate::fix_worker::{
@@ -197,7 +197,7 @@ struct FixWaveInput<'a> {
 ///
 /// A policy read failure produces a non-matching allowlist sentinel. This fails every
 /// repository closed instead of silently treating unknown policy as unrestricted.
-pub(crate) fn load_filters() -> RepoScopePolicy {
+pub(crate) async fn load_filters() -> RepoScopePolicy {
     fn deny_all() -> RepoScopePolicy {
         RepoScopePolicy::new(
             ["patchhive-policy-load-failed/deny-all".to_string()]
@@ -208,7 +208,7 @@ pub(crate) fn load_filters() -> RepoScopePolicy {
         )
     }
 
-    let Ok(conn) = get_conn() else {
+    let Ok(conn) = wait_for_conn().await else {
         tracing::error!("repo-reaper: could not open the database to read repository scope");
         return deny_all();
     };
@@ -219,6 +219,20 @@ pub(crate) fn load_filters() -> RepoScopePolicy {
             deny_all()
         }
     }
+}
+
+/// Nothing can be saved about a run without its start, so it must not go on then.
+async fn begin_run(
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    run: RunStart<'_>,
+) -> Result<(), String> {
+    let what = format!("run {}, so it did not start", run.run_id);
+    let Err(error) = save(&what, || start_run(run)).await else {
+        return Ok(());
+    };
+    let reason = format!("Could not save {what}: {error:#}");
+    let _ = tx.send(sse("error", json!({ "msg": reason }))).await;
+    Err(reason)
 }
 
 fn select_run_team(
@@ -408,7 +422,9 @@ async fn finalize_run_with_summary(
     attempted: usize,
 ) -> RunExecutionResult {
     let (total_fixed, failed_attempts): (i64, i64) = {
-        get_conn()
+        wait_for_conn()
+            .await
+            .inspect_err(|error| tracing::error!(run_id, "could not count the attempts: {error:#}"))
             .ok()
             .and_then(|conn| conn
             .query_row(
@@ -432,7 +448,10 @@ async fn finalize_run_with_summary(
     } else {
         RunStatus::Failed
     };
-    let _ = finish_run(run_id, total_fixed, attempted as i64, rc, run_status);
+    let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), || {
+        finish_run(run_id, total_fixed, attempted as i64, rc, run_status)
+    })
+    .await;
     let status = run_status.as_str();
     let log_type = match run_status {
         RunStatus::Done => "success",
@@ -866,15 +885,19 @@ pub async fn execute_dry_run(
         emit_no_agents(&tx).await;
         return Err("No agents configured".into());
     };
-    let filters = load_filters();
+    let filters = load_filters().await;
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let run_cost = Arc::new(AtomicI64::new(0));
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
-    let _ = start_run(RunStart {
-        run_id: &run_id,
-        config_json: &run_config_json,
-        dry_run: true,
-    });
+    begin_run(
+        &tx,
+        RunStart {
+            run_id: &run_id,
+            config_json: &run_config_json,
+            dry_run: true,
+        },
+    )
+    .await?;
 
     let _ = tx.send(sse("phase", json!({"phase":"scan"}))).await;
     persist_run_phase(
@@ -986,14 +1009,17 @@ pub async fn execute_dry_run(
                 .await;
     }
     let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
-    let _ = save_dry_stalk_run(
-        &run_id,
-        &repos,
-        &issues,
-        report.as_ref(),
-        scoring_available,
-        analysis_available,
-    );
+    let _ = save(&format!("the report of dry run {run_id}"), || {
+        save_dry_stalk_run(
+            &run_id,
+            &repos,
+            &issues,
+            report.as_ref(),
+            scoring_available,
+            analysis_available,
+        )
+    })
+    .await;
     let completed_status = if no_candidates {
         RunStatus::NoCandidates
     } else if scoring_available && analysis_available {
@@ -1002,7 +1028,10 @@ pub async fn execute_dry_run(
         RunStatus::Partial
     };
     let completed_status_label = completed_status.as_str();
-    let _ = finish_run(&run_id, 0, scored.len() as i64, rc, completed_status);
+    let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), || {
+        finish_run(&run_id, 0, scored.len() as i64, rc, completed_status)
+    })
+    .await;
 
     let _ = tx
         .send(sse(
@@ -1052,7 +1081,7 @@ pub async fn execute_run(
     let http = state.http.clone();
     let agents_arc = state.agents.clone();
     let _active = claim_active_run(state.run_active.clone(), &tx).await?;
-    if let Some(reason) = crate::db::opt_out_list_refusal() {
+    if let Some(reason) = crate::db::opt_out_list_refusal().await {
         let _ = tx
             .send(sse("error", json!({ "msg": reason.clone() })))
             .await;
@@ -1076,13 +1105,17 @@ pub async fn execute_run(
         return Err("No agents configured".into());
     };
 
-    let filters = load_filters();
+    let filters = load_filters().await;
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
-    let _ = start_run(RunStart {
-        run_id: &run_id,
-        config_json: &run_config_json,
-        dry_run: false,
-    });
+    begin_run(
+        &tx,
+        RunStart {
+            run_id: &run_id,
+            config_json: &run_config_json,
+            dry_run: false,
+        },
+    )
+    .await?;
     if budget <= 0.0 {
         let _ = tx.send(sse("log", json!({"msg":"No cost budget configured — run is currently uncapped","type":"warn"}))).await;
     }
@@ -1117,7 +1150,10 @@ pub async fn execute_run(
 
     if fixable.is_empty() {
         let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
-        let _ = finish_run(&run_id, 0, 0, rc, RunStatus::Done);
+        let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), || {
+            finish_run(&run_id, 0, 0, rc, RunStatus::Done)
+        })
+        .await;
         let _ = tx.send(sse("done", json!({"total_fixed":0}))).await;
         return Ok(RunExecutionResult {
             run_id,

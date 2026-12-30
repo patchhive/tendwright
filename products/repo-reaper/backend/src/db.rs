@@ -6,13 +6,18 @@ use patchhive_product_core::scheduling::{
     self, ProductSchedule, SaveSchedule, DEFAULT_SCHEDULE_APPROVAL_POLICY,
 };
 use patchhive_product_core::secrets::TokenProtector;
-use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use rusqlite::{params, OptionalExtension};
+use patchhive_product_core::sqlite::{
+    classify_error, product_db_path, PooledSqliteConnection, SqliteOperatorIssue, SqlitePool,
+};
+use rusqlite::{params, OptionalExtension, TransactionBehavior::Immediate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
-use crate::state::AgentConfig;
+use crate::state::{process_worker_limit, AgentConfig};
 
 const ACTIVE_AGENTS_SETTING: &str = "active_agents_json";
 const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
@@ -20,9 +25,22 @@ pub const RUN_SCHEDULE_ACTION: &str = "run";
 pub const DRY_RUN_SCHEDULE_ACTION: &str = "dry_run";
 const GUARDED_WRITE_SCHEDULE_APPROVAL_POLICY: &str = "guarded_write_auto";
 
+/// How long to wait for a busy database before giving up.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 static DB_POOL: Lazy<SqlitePool> = Lazy::new(|| {
-    SqlitePool::new(db_path(), "RepoReaper").with_pool_size_env("REAPER_DB_POOL_SIZE")
+    let own = std::env::var("REAPER_DB_POOL_SIZE").ok();
+    let suite = std::env::var("PATCHHIVE_DB_POOL_SIZE").ok();
+    let size = pool_size(own, suite, process_worker_limit());
+    SqlitePool::new(db_path(), "RepoReaper").with_max_connections(size)
 });
+
+/// Room for every worker at once, next to the page and the background loops. Only RepoReaper's
+/// own setting can make it smaller.
+fn pool_size(own: Option<String>, suite: Option<String>, workers: usize) -> usize {
+    let read = |size: Option<String>| size?.parse().ok().filter(|size| *size > 0);
+    read(own).unwrap_or_else(|| read(suite).unwrap_or(0).max(workers + 4))
+}
 
 pub fn db_path() -> PathBuf {
     PathBuf::from(product_db_path("REAPER_DB_PATH", "repo-reaper.db"))
@@ -30,6 +48,35 @@ pub fn db_path() -> PathBuf {
 
 pub fn get_conn() -> Result<PooledSqliteConnection<'static>> {
     Ok(DB_POOL.get()?)
+}
+
+/// Try again for a while, without holding up the runtime in between, as long as the database is
+/// busy: all connections are in use, or another program is writing.
+async fn when_free<T>(work: impl Fn() -> Result<T>) -> Result<T> {
+    let give_up = Instant::now() + PATIENCE;
+    loop {
+        let done = work();
+        let busy = done.as_ref().is_err_and(|error| {
+            let error = error.downcast_ref::<rusqlite::Error>();
+            error.is_some_and(|error| classify_error(error) == SqliteOperatorIssue::Busy)
+        });
+        if !busy || Instant::now() >= give_up {
+            return done;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// A connection for a read that work depends on.
+pub async fn wait_for_conn() -> Result<PooledSqliteConnection<'static>> {
+    when_free(get_conn).await
+}
+
+/// Save what must not get lost, and say in the log if that fails. `work` can run more than once,
+/// so it must save everything or nothing.
+pub async fn save<T>(what: &str, work: impl Fn() -> Result<T>) -> Result<T> {
+    let saved = when_free(work).await;
+    saved.inspect_err(|error| tracing::error!("RepoReaper could not save {what}: {error:#}"))
 }
 
 pub fn init_db() -> Result<()> {
@@ -659,6 +706,7 @@ fn reveal_optional_secret(
     protector.reveal_from_storage(value).map(Some)
 }
 
+#[derive(Clone, Copy)]
 pub struct RunStart<'a> {
     pub run_id: &'a str,
     pub config_json: &'a str,
@@ -727,7 +775,8 @@ impl RunStatus {
 }
 
 pub fn start_run(input: RunStart<'_>) -> Result<()> {
-    let conn = get_conn()?;
+    let mut conn = get_conn()?;
+    let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
         "INSERT INTO repo_reaper_runs(id, started_at, status, config_json, dry_run) VALUES(?1,?2,'running',?3,?4)",
         params![
@@ -749,7 +798,7 @@ pub fn start_run(input: RunStart<'_>) -> Result<()> {
             metadata: None,
         },
     )?;
-    Ok(())
+    Ok(conn.commit()?)
 }
 
 pub fn finish_run(
@@ -759,7 +808,8 @@ pub fn finish_run(
     cost: f64,
     status: RunStatus,
 ) -> Result<()> {
-    let conn = get_conn()?;
+    let mut conn = get_conn()?;
+    let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
         "UPDATE repo_reaper_runs SET finished_at=?1, total_fixed=?2, total_attempted=?3, total_cost_usd=?4, status=?5 WHERE id=?6",
         params![
@@ -788,7 +838,7 @@ pub fn finish_run(
             metadata: Some(&metadata),
         },
     )?;
-    Ok(())
+    Ok(conn.commit()?)
 }
 
 pub fn save_dry_stalk_run(
@@ -868,7 +918,8 @@ pub struct IssueAttemptFinish<'a> {
 }
 
 pub fn start_attempt(input: IssueAttemptStart<'_>) -> Result<()> {
-    let conn = get_conn()?;
+    let mut conn = get_conn()?;
+    let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
         "INSERT INTO repo_reaper_issue_attempts(id,run_id,repo,issue_number,issue_title,issue_url,status,reaper_agent,smith_agent,gatekeeper_agent,started_at)
          VALUES(?1,?2,?3,?4,?5,?6,'running',?7,?8,?9,?10)",
@@ -904,11 +955,12 @@ pub fn start_attempt(input: IssueAttemptStart<'_>) -> Result<()> {
             metadata: Some(&metadata),
         },
     )?;
-    Ok(())
+    Ok(conn.commit()?)
 }
 
 pub fn finish_attempt(input: IssueAttemptFinish<'_>) -> Result<()> {
-    let conn = get_conn()?;
+    let mut conn = get_conn()?;
+    let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
         "UPDATE repo_reaper_issue_attempts SET status=?1,pr_url=?2,pr_number=?3,finished_at=?4,
          duration_seconds=?5,cost_usd=?6,patch_diff=?7,error_msg=?8,skip_reason=?9,confidence=?10
@@ -954,7 +1006,7 @@ pub fn finish_attempt(input: IssueAttemptFinish<'_>) -> Result<()> {
             metadata: Some(&metadata),
         },
     )?;
-    Ok(())
+    Ok(conn.commit()?)
 }
 
 /// Keep what the issue said when this attempt failed on it.
@@ -967,8 +1019,9 @@ pub fn remember_failed_issue(attempt_id: &str, version: &str) -> Result<()> {
 }
 
 /// What the issue said at the last failure that was remembered, and when that was.
-pub fn last_failed_issue(repo: &str, issue_number: i64) -> Result<Option<(String, String)>> {
-    Ok(get_conn()?
+pub async fn last_failed_issue(repo: &str, issue_number: i64) -> Result<Option<(String, String)>> {
+    Ok(wait_for_conn()
+        .await?
         .query_row(
             "SELECT failed_issue_version, finished_at FROM repo_reaper_issue_attempts
              WHERE repo=?1 COLLATE NOCASE AND issue_number=?2 AND failed_issue_version IS NOT NULL
@@ -1046,8 +1099,11 @@ impl TrackedPullRequest {
 /// Returning `None` means RepoReaper did not open it, which is the difference
 /// between answering its own review threads and turning up uninvited in
 /// someone else's pull request.
-pub fn tracked_pull_request(repo: &str, pr_number: i64) -> Result<Option<TrackedPullRequest>> {
-    let conn = get_conn()?;
+pub async fn tracked_pull_request(
+    repo: &str,
+    pr_number: i64,
+) -> Result<Option<TrackedPullRequest>> {
+    let conn = wait_for_conn().await?;
     let mut statement = conn.prepare(
         "SELECT run_id, state, merged, COALESCE(follow_up_count, 0)
          FROM repo_reaper_pr_tracking WHERE repo=?1 AND pr_number=?2",
@@ -1083,8 +1139,8 @@ pub fn record_maintainer_exclusion(repo: &str, opt_out: bool) -> Result<()> {
     )
 }
 
-pub fn repository_is_excluded(repo: &str) -> Result<bool> {
-    let conn = get_conn()?;
+pub async fn repository_is_excluded(repo: &str) -> Result<bool> {
+    let conn = wait_for_conn().await?;
     Ok(
         patchhive_product_core::repo_policy::entries_for(&conn, repo)?
             .into_iter()
@@ -1101,19 +1157,23 @@ pub fn repository_is_excluded(repo: &str) -> Result<bool> {
 /// Why RepoReaper may not write to this repository now, if so.
 ///
 /// An unreadable answer is a refusal.
-pub fn github_write_refusal(repo: &str) -> Option<String> {
-    opt_out_list_refusal().or_else(|| match repository_is_excluded(repo) {
+pub async fn github_write_refusal(repo: &str) -> Option<String> {
+    if let Some(reason) = opt_out_list_refusal().await {
+        return Some(reason);
+    }
+    match repository_is_excluded(repo).await {
         Ok(false) => None,
         Ok(true) => Some(format!(
             "{repo} opted out or is on this install's denylist. Nothing is written there."
         )),
         Err(error) => Some(format!("Could not read the repository policy: {error:#}")),
-    })
+    }
 }
 
 /// Why RepoReaper may not write to any repository now, if so.
-pub fn opt_out_list_refusal() -> Option<String> {
-    get_conn()
+pub async fn opt_out_list_refusal() -> Option<String> {
+    wait_for_conn()
+        .await
         .and_then(|conn| patchhive_product_core::opt_out_list::write_refusal(&conn))
         .unwrap_or_else(|error| Some(format!("Could not read the public opt-out list: {error:#}")))
 }
@@ -1123,18 +1183,21 @@ pub fn opt_out_list_refusal() -> Option<String> {
 /// Recorded when the attempt starts, so a crashed or failed follow-up still
 /// consumes its budget and cannot be retried indefinitely.
 pub fn record_pr_follow_up(repo: &str, pr_number: i64) -> Result<i64> {
-    let conn = get_conn()?;
+    let mut conn = get_conn()?;
+    let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
         "UPDATE repo_reaper_pr_tracking
          SET follow_up_count = COALESCE(follow_up_count, 0) + 1
          WHERE repo=?1 AND pr_number=?2",
         params![repo, pr_number],
     )?;
-    Ok(conn.query_row(
+    let count = conn.query_row(
         "SELECT COALESCE(follow_up_count, 0) FROM repo_reaper_pr_tracking WHERE repo=?1 AND pr_number=?2",
         params![repo, pr_number],
         |row| row.get(0),
-    )?)
+    )?;
+    conn.commit()?;
+    Ok(count)
 }
 
 pub fn update_perf(
@@ -1145,7 +1208,8 @@ pub fn update_perf(
     outcome: &str,
     cost: f64,
 ) -> Result<()> {
-    let conn = get_conn()?;
+    let mut conn = get_conn()?;
+    let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
         "INSERT INTO repo_reaper_agent_performance(agent_name,provider,model,role,total_fixed,total_skipped,total_errors,total_cost_usd)
          VALUES(?1,?2,?3,?4,0,0,0,0) ON CONFLICT(agent_name,provider,model,role) DO NOTHING",
@@ -1177,7 +1241,7 @@ pub fn update_perf(
             )?;
         }
     }
-    Ok(())
+    Ok(conn.commit()?)
 }
 
 pub fn recover_orphaned_runs() -> Vec<String> {
@@ -1239,6 +1303,21 @@ mod tests {
             merged,
             follow_up_count,
         }
+    }
+
+    #[test]
+    fn the_pool_has_room_for_every_worker_unless_its_own_setting_says_otherwise() {
+        let size = |own: &str, suite: &str, workers| {
+            super::pool_size(Some(own.into()), Some(suite.into()), workers)
+        };
+        assert_eq!(super::pool_size(None, None, 3), 7);
+        assert_eq!(
+            size("", "4", 9),
+            13,
+            "the suite's setting is meant for all products"
+        );
+        assert_eq!(size("0", "40", 9), 40);
+        assert_eq!(size("2", "40", 9), 2);
     }
 
     #[test]

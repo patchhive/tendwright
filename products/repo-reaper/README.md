@@ -89,6 +89,7 @@ cd ../frontend && npm install && npm run dev
 | `REAPER_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
 | `REAPER_SERVICE_TOKEN_HASH` | Optional service-token hash for HiveCore or other PatchHive service callers. |
 | `REAPER_DB_PATH` | SQLite path for runs, costs, and PR tracking. |
+| `REAPER_DB_POOL_SIZE` | SQLite connections. Defaults to `REAPER_MAX_ACTIVE_WORKERS` plus 4. |
 | `REAPER_WORK_DIR` | Local workspace used for cloned repositories and patch attempts. |
 | `REAPER_PORT` | Backend port for split local runs. |
 

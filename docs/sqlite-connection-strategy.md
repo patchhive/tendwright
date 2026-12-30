@@ -21,6 +21,12 @@ The shared pool:
 - exposes operator-facing helpers for DB path wording, backup guidance,
   migration guidance, and SQLite error classification
 
+RepoReaper differs in two ways, because it saves work that was paid for. Its pool
+defaults to its worker cap plus 4, and `PATCHHIVE_DB_POOL_SIZE` can only make that
+larger. What must not get lost goes through `save` in its `db.rs`: on a busy error it
+tries again for up to 10 seconds, sleeping in between, and then logs what it could not
+save. An attempt whose start can't be saved is not made.
+
 Products still keep schema creation and migrations in their own `db.rs` modules.
 That keeps product data models local while making the connection behavior suite
 wide.
