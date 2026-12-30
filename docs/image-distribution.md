@@ -14,7 +14,10 @@ Both are the unified backend. Each product is a Cargo feature of
 `services/patchhive-backend`, so a product image contains only that product's code. The
 web page is inside the image, so there is one container and one port.
 
-Today `docker/bake.hcl` lists Tendwright and MergeKeeper. Nothing publishes them yet.
+`docker/bake.hcl` lists Tendwright and ten product images: `deptriage`, `flakesting`,
+`mergekeeper`, `refactorscout`, `releasesentry`, `repomemory`, `reviewbee`, `signalhive`,
+`trustgate` and `vulntriage`. RepoReaper's comes later, as explained at the end. Nothing
+publishes any of them yet.
 The older per-product Dockerfiles, compose files and exports stay until both forms have
 shipped.
 
@@ -28,6 +31,9 @@ docker run --detach --name mergekeeper --publish 127.0.0.1:8100:8100 \
   ghcr.io/patchhive/mergekeeper:local
 docker logs mergekeeper
 ```
+
+For another product, use its name in place of `mergekeeper`. Without a name, the first
+command builds every image.
 
 Open `http://localhost:8100`, enter the setup code from the log, then generate a key and
 save it.
@@ -84,10 +90,12 @@ the same pull request.
 
 ## Add a product image
 
-1. Copy the `mergekeeper` target in `docker/bake.hcl`. Use `base-git` only if the product
-   runs `git`.
-2. Add its API path and main job to the last step of `.github/workflows/images.yml`.
-3. Add it to the fallback list in the same workflow.
+1. Copy the `mergekeeper` target in `docker/bake.hcl`, and add it to the default group. Use
+   `base-git` only if the product runs `git`.
+2. Add its main job to `scripts/release-test/main-jobs.mjs`. The Images workflow fails for a
+   product without one.
+3. If it writes to repositories or picks them itself, add it to
+   `scripts/release-test/opt-outs.mjs` and to that step of `.github/workflows/images.yml`.
 
 RepoReaper waits for the shared TrustGate engine. Without it, a RepoReaper-only install
 cannot publish a pull request.

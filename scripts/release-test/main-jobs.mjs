@@ -2,6 +2,7 @@
 // Make each product do its main job alone, inside a built image, against a fake GitHub.
 //
 //   scripts/release-test/main-jobs.mjs <image> <product> [<product> ...]
+//   scripts/release-test/main-jobs.mjs <image> all
 //   scripts/release-test/main-jobs.mjs ghcr.io/patchhive/mergekeeper:local merge-keeper
 //
 // The image runs unchanged. PATCHHIVE_TEST_GITHUB_API_URL points it at the fake, and
@@ -73,7 +74,8 @@ const JOBS = {
   },
 };
 
-const [image, ...products] = process.argv.slice(2);
+const [image, ...names] = process.argv.slice(2);
+const products = names[0] === "all" ? Object.keys(JOBS) : names;
 if (!image || !products.length) {
   console.error("usage: scripts/release-test/main-jobs.mjs <image> <product> [<product> ...]");
   process.exit(2);
