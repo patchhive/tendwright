@@ -95,7 +95,10 @@ pub async fn fetch_merge_context(
     let threads = client
         .fetch_pull_request_review_threads(repo, pr_number)
         .await?;
-    let commit_health = client.fetch_commit_health(repo, &pr.head_sha).await?;
+    let commit_health = client
+        .fetch_commit_health(repo, &pr.head_sha)
+        .await?
+        .without(STATUS_CONTEXT, CHECK_RUN_NAME);
     let diff = client.fetch_pull_request_diff(repo, pr_number).await?;
 
     Ok(GitHubMergeContext {

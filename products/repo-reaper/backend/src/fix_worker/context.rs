@@ -7,9 +7,9 @@ use serde_json::Value;
 use crate::agents::agent_select_files;
 use crate::git_ops::{
     collect_files_all, collect_files_selective, collect_mentioned_files, collect_repo_structure,
-    git_branch, git_clone,
+    git_branch, git_checkout_remote_branch, git_clone,
 };
-use crate::github::{gh_fork, gh_get_issue_context};
+use crate::github::{gh_fork, gh_get_issue_context, gh_sync_fork};
 
 use super::memory::build_repo_memory_block;
 use super::sse::{alog, astatus};
@@ -41,6 +41,13 @@ pub async fn clone_issue_repo(
         .await;
 
     let fork = gh_fork(http, &scope.repo, Some(bot_token), Some(bot_user)).await?;
+    let base = gh_sync_fork(
+        http,
+        &scope.repo,
+        fork["full_name"].as_str().unwrap_or_default(),
+        Some(bot_token),
+    )
+    .await?;
     cleanup_work_path(&scope.work_path).await;
 
     git_clone(
@@ -50,6 +57,8 @@ pub async fn clone_issue_repo(
         Some(bot_token),
     )
     .await?;
+    // The fork's own default branch can be another one, after a rename in the original.
+    git_checkout_remote_branch(&scope.work_path, &base).await?;
     git_branch(&scope.work_path, &scope.branch).await?;
 
     let issue_ctx = gh_get_issue_context(http, &scope.repo, scope.issue_num, Some(bot_token)).await;

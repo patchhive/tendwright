@@ -4,6 +4,9 @@
   "description": "Shared AI provider catalogs, model discovery hooks, and model selector components for PatchHive products.",
   "license": "MIT",
   "type": "module",
+  "scripts": {
+    "test": "node --test ./src/*.test.js"
+  },
   "main": "./src/index.js",
   "files": [
     "src",
