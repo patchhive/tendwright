@@ -1,4 +1,4 @@
-// failguard.rs — FailGuard candidate building and submission for TrustGate reviews
+//! What RepoMemory gets to learn from a review.
 
 use patchhive_product_core::repo_memory::{submit_failguard_candidate, FailGuardCandidateRequest};
 use sha2::{Digest, Sha256};
@@ -6,7 +6,7 @@ use tracing::warn;
 
 use crate::models::ReviewResult;
 
-use super::types::short_text;
+use crate::diff::short_text;
 
 pub async fn publish_failguard_candidate(client: &reqwest::Client, review: &ReviewResult) {
     let Some(candidate) = build_failguard_candidate_from_review(review) else {
@@ -186,7 +186,7 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::models::{RepoRuleSet, ReviewFinding};
-    use crate::pipeline::review::review_diff;
+    use crate::review::review_diff;
 
     const DIFF: &str = "diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-old\n+new\n";
 

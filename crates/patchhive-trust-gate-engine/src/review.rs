@@ -1,4 +1,4 @@
-// review.rs — Core diff review engine
+//! The review itself: a diff and rules in, a verdict out.
 
 use chrono::Utc;
 use patchhive_product_core::repo_memory::{fetch_repo_memory_context, RepoMemoryContextRequest};
@@ -9,7 +9,7 @@ use crate::models::{
     FileAssessment, GitHubReviewContext, RepoRuleSet, ReviewMetricSummary, ReviewResult,
 };
 
-use super::types::{
+use crate::diff::{
     clamp_score, is_docs_only_path, is_generated_path, limit_examples, make_finding,
     matching_patterns, parse_diff, path_policy_note, summarize_diff_for_memory,
     summarize_review_task,

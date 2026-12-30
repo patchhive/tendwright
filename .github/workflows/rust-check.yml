@@ -24,3 +24,23 @@ jobs:
 
       - name: Check Rust packages
         run: bash scripts/check-rust-packages.sh
+
+  export:
+    # These two carry the review engine, or will soon. A shared crate that an export forgets fails here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        product: [trust-gate, repo-reaper]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Build the exported backend
+        run: ./scripts/check-product-export.sh "$PRODUCT"
+        env:
+          PRODUCT: ${{ matrix.product }}

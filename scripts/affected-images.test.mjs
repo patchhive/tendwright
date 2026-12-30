@@ -35,6 +35,7 @@ for (const [path, expected] of [
   ["crates/patchhive-product-core/src/auth.rs", all],
   ["crates/patchhive-github-pr/src/client.rs", [suite, "mergekeeper", "reviewbee", "trustgate"]],
   ["crates/patchhive-github-security/src/lib.rs", [suite, "deptriage", "vulntriage"]],
+  ["crates/patchhive-trust-gate-engine/src/review.rs", [suite, "trustgate"]],
   ["packages/ui/src/index.js", all],
   ["packages/ai-models/src/index.js", [suite]],
   ["services/patchhive-backend/src/routes.rs", all],

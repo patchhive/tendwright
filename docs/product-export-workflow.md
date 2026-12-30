@@ -64,8 +64,7 @@ Standalone Rust product repositories should:
 - treat that snapshot as generated export material rather than an independent
   source of truth
 
-`export-product.sh` copies `patchhive-product-core`, `patchhive-github-pr`,
-`patchhive-github-data`, and `patchhive-github-security` from the current
+`export-product.sh` copies every crate under `crates/` from the current
 monorepo revision, rewrites the exported backend to those paths, and generates
 the matching lockfile. This keeps a product mirror reproducible even when a
 standalone shared-crate mirror has not been synchronized yet. Shared-crate

@@ -1386,6 +1386,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "patchhive-trust-gate-engine"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "glob",
+ "patchhive-product-core",
+ "reqwest",
+ "serde",
+ "sha2",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2407,15 +2422,14 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
- "glob",
  "once_cell",
  "patchhive-github-pr",
  "patchhive-product-core",
+ "patchhive-trust-gate-engine",
  "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2",
  "tokio",
  "tracing",
  "tracing-subscriber",
