@@ -87,6 +87,8 @@ function imageDiffers(image, base, head, files) {
     if (top === "crates") return crates.has(name);
     if (top === "packages") return packages.has(name);
     if (top === "services") return name === "patchhive-backend";
+    // A changed check must run, or a broken one is found only by the next product change.
+    if (file.startsWith("scripts/release-test/")) return true;
     return [
       "Cargo.toml",
       "package.json",
@@ -94,6 +96,8 @@ function imageDiffers(image, base, head, files) {
       ".dockerignore",
       "docker/tendwright.Dockerfile",
       "docker/bake.hcl",
+      "scripts/smoke-image.sh",
+      ".github/workflows/images.yml",
     ].includes(file);
   });
 }
