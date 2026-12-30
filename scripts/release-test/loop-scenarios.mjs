@@ -1,0 +1,241 @@
+// What mandate-loop.mjs runs. See that file for what `today`, `issue` and `should` mean.
+import assert from "node:assert/strict";
+
+const seven = { number: 7, title: "Wrong second line", age: 200 };
+const eight = { number: 8, title: "Second line is off", age: 100 };
+const calc = { repos: { "acme/calc": [seven] } };
+const two = { repos: { "acme/calc": [seven], "beta/tool": [eight] } };
+
+/** Discover, approve and dispatch everything that was found, one after the other. */
+async function loop(world, limits) {
+  await world.mandate(limits);
+  const { items } = await world.discover();
+  assert.ok(items.length, "discovery found nothing");
+  for (const item of items) {
+    await world.grant(item);
+    await world.dispatch(item);
+  }
+  return items;
+}
+
+/** Start a dispatch, and wait until it has got as far as `request`. Returns the one still running. */
+async function dispatchUntil(world, item, request) {
+  const running = world.dispatch(item).catch(() => "cut off");
+  await world.until(request, async () => (await world.github()).requests.includes(request));
+  return { running };
+}
+const PATCH = "AI writes the patch";
+const PULL = "POST /repos/acme/calc/pulls";
+
+const nothing = { pulls: [], work: [], attempts: [], slots: [], outcomes: [] };
+const shipped = {
+  pulls: ["acme/calc closes #7, open"], work: ["acme/calc issue:7: dispatched"], attempts: ["acme/calc #7: fixed"],
+  slots: ["committed"], outcomes: [],
+};
+const merged = {
+  pulls: ["acme/calc closes #7, merged"], work: ["acme/calc issue:7: merged"], attempts: ["acme/calc #7: fixed"],
+  slots: ["released"], outcomes: ["merged"],
+};
+
+export const SCENARIOS = [
+  {
+    name: "one issue, from discovery to merge",
+    setup: calc,
+    async act(world) {
+      const [found] = await loop(world);
+      const { reservations } = await world.hive("/pr-budgets");
+      const { pulls } = await world.github();
+      const { lifecycle } = await world.item(found.id);
+      // One target and one run all the way: the work, RepoReaper's run, the slot and the pull request.
+      assert.equal(found.proposal.identity.subject_ref, "issue:7");
+      assert.equal(found.proposal.origin.product_slug, "signal-hive");
+      assert.equal(reservations[0].run_id, lifecycle.receiving_run_id);
+      assert.equal(reservations[0].lifecycle.pr_url, pulls[0].html_url);
+      assert.equal(pulls[0].head.ref, "reaper/issue-7");
+      assert.equal(pulls[0].draft, true, "tests are off, so the pull request must be a draft");
+      await world.github({ close: 100, merged: true });
+      await world.until("the outcome", async () => (await world.item(found.id)).lifecycle.state === "completed");
+      const outcome = (await world.hive("/events")).find(event => event.event_kind === "outcome_observed");
+      assert.equal(outcome.entity_id, found.id);
+      assert.equal(outcome.evidence.run_id, lifecycle.receiving_run_id);
+    },
+    today: merged,
+  },
+  {
+    name: "a mandate in the image as it ships",
+    issue: 192, should: "a warning about the image's own setting must not keep every mandate from starting",
+    setup: { ...calc, tiers: ["first-stack"], env: { REFACTOR_SCOUT_ALLOW_REMOTE_FS: "true" } },
+    async act(world) {
+      const { latest_smoke: fleet } = await world.hive("/setup/smoke/read-only-fleet", undefined, "POST");
+      assert.equal(fleet.status, "attention");
+      assert.deepEqual(fleet.steps.filter(step => step.status !== "pass").map(step => step.slug), ["refactor-scout"]);
+      await world.mandate();
+      const { answer } = await world.discover();
+      assert.equal(answer.body.data.tick.lifecycle.decisions[0].decision, "smoke_deferred");
+    },
+    today: nothing,
+  },
+  {
+    name: "the same approval pressed twice at once",
+    setup: calc,
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      const answers = await Promise.all([world.dispatch(item), world.dispatch(item)]);
+      assert.deepEqual(answers.map(answer => answer.status).sort(), [200, 409]);
+    },
+    today: shipped,
+  },
+  {
+    name: "a second approval while RepoReaper is busy",
+    issue: 68, should: "work that never ran must not be completed",
+    setup: { ...two, aiDelay: 3000 },
+    async act(world) {
+      await world.mandate();
+      const { items } = await world.discover();
+      const [first, second] = ["acme/calc", "beta/tool"].map(repo => items.find(item => item.proposal.identity.repository === repo));
+      await world.grant(first);
+      await world.grant(second);
+      const { running } = await dispatchUntil(world, first, PATCH);
+      await world.dispatch(second);
+      await running;
+    },
+    today: { ...shipped, work: [...shipped.work, "beta/tool issue:8: completed"] },
+  },
+  {
+    name: "a day's AI budget that is too small",
+    setup: calc,
+    async act(world) {
+      await world.mandate({ cost_budget_cents_per_day: 50 });
+      const { items: [item] } = await world.discover();
+      assert.match(`${item.lifecycle.reason}`, /^Resource admission denied/);
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: blocked"] },
+  },
+  {
+    name: "no pull request slot left when the patch is ready",
+    issue: 68, should: "a refused run must not be completed",
+    setup: calc,
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      await world.hive("/pr-budgets", { suite_limit: 0, products: [{ product: "repo-reaper", limit: 0 }] }, "PUT");
+      await world.dispatch(item);
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: completed"], attempts: ["acme/calc #7: pr_budget_denied"] },
+  },
+  {
+    name: "a patch that TrustGate holds",
+    issue: 68, should: "a held patch must not be completed",
+    setup: { ...calc, fix: 'password = "hunter2hunter2"' },
+    act: world => loop(world),
+    today: { ...nothing, work: ["acme/calc issue:7: completed"], attempts: ["acme/calc #7: trust_gate_blocked"] },
+  },
+  {
+    name: "a fork that is behind the project",
+    setup: calc,
+    async act(world) {
+      world.git(`set -e; git clone --quiet /forge/acme/calc.git /tmp/calc; cd /tmp/calc
+        sed -i s/two/zwei/ calc.txt; git commit --quiet --all --message newer; git push --quiet`);
+      await loop(world);
+      const merge = world.git(`set -e; cd /forge/bot/calc.git
+        git fetch --quiet /forge/acme/calc.git main:upstream
+        git merge-tree --write-tree upstream reaper/issue-7 > /dev/null && echo clean || echo conflict`);
+      assert.equal(merge, "clean", "the pull request must apply to the project as it is now");
+    },
+    today: shipped,
+  },
+  {
+    name: "an issue that RepoReaper ranks below another",
+    issue: 67, should: "RepoReaper must fix the issue that was approved, #7",
+    setup: { repos: { "acme/calc": [seven, eight] }, best: 8 },
+    act: world => loop(world),
+    today: { ...shipped, pulls: ["acme/calc closes #8, open"], attempts: ["acme/calc #8: fixed"] },
+  },
+  {
+    name: "two repositories whose issues share a number",
+    setup: { repos: { "acme/calc": [seven], "beta/tool": [seven] } },
+    act: world => loop(world),
+    today: {
+      pulls: ["acme/calc closes #7, open", "beta/tool closes #7, open"],
+      work: ["acme/calc issue:7: dispatched", "beta/tool issue:7: dispatched"],
+      attempts: ["acme/calc #7: fixed", "beta/tool #7: fixed"],
+      slots: ["committed", "committed"], outcomes: [],
+    },
+  },
+  {
+    name: "a pull request whose confirmation is lost",
+    issue: 106, should: "the open pull request must be tracked and keep its slot",
+    setup: { ...calc, onPull: "lose" },
+    act: world => loop(world),
+    today: { ...shipped, work: ["acme/calc issue:7: completed"], attempts: ["acme/calc #7: error"], slots: ["released"] },
+  },
+  {
+    name: "a crash between approval and dispatch",
+    setup: calc,
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      await world.crash();
+      await world.dispatch(item);
+    },
+    today: shipped,
+  },
+  {
+    name: "a crash while the patch is written",
+    issue: 158, should: "the work must be resumed, retried or marked as failed",
+    setup: { ...calc, aiDelay: 60_000 },
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      await dispatchUntil(world, item, PATCH);
+      await world.crash();
+      assert.equal((await world.dispatch(item)).status, 409, "the approval was already used");
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: awaiting_approval"], attempts: ["acme/calc #7: running"] },
+  },
+  {
+    name: "a crash while GitHub creates the pull request",
+    issue: 159, should: "the open pull request must be found and tracked",
+    setup: { ...calc, onPull: "hang" },
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      await dispatchUntil(world, item, PULL);
+      await world.crash();
+    },
+    today: { ...shipped, work: ["acme/calc issue:7: awaiting_approval"], attempts: ["acme/calc #7: running"], slots: ["publishing"] },
+  },
+  {
+    name: "a merge while the suite is down",
+    setup: calc,
+    async act(world) {
+      const [found] = await loop(world);
+      await world.crash({ whileDown: () => world.github({ close: 100, merged: true }) });
+      await world.until("the outcome", async () => (await world.item(found.id)).lifecycle.state === "completed");
+      // A second start must not count the same merge again.
+      await world.crash();
+    },
+    today: merged,
+  },
+  {
+    name: "a crash between freeing the slot and saving the outcome",
+    issue: 69, should: "the merge must still be recorded after the restart",
+    setup: calc,
+    async act(world) {
+      await loop(world);
+      // The two writes are separate. Refusing the second one leaves what a crash there leaves.
+      const stop = () => world.sql("CREATE TRIGGER stop BEFORE INSERT ON hive_core_work_outcomes BEGIN SELECT RAISE(ABORT, 'crash'); END");
+      await world.crash({ whileDown: async () => { stop(); await world.github({ close: 100, merged: true }); } });
+      await world.until("the slot", async () => (await world.hive("/pr-budgets")).reservations[0].lifecycle.state === "released");
+      await world.crash({ whileDown: () => world.sql("DROP TRIGGER stop") });
+      await world.until("the reconciler", async () => (await world.hive("/pr-budgets")).reconciliation.value?.state === "succeeded");
+    },
+    today: { ...merged, work: ["acme/calc issue:7: dispatched"], outcomes: [] },
+  },
+];

@@ -76,6 +76,12 @@ The images run unchanged in these tests. `PATCHHIVE_TEST_GITHUB_API_URL` points 
 fake GitHub. It accepts only names that end in `.test`, which never exist on the internet, so
 a mistake cannot send a real token to another server. Any other value stops the start.
 
+`scripts/release-test/mandate-loop.mjs` follows mandates in the Tendwright image from discovery
+to the pull request's outcome, against a fake GitHub with real git repositories and a fake AI.
+It is a baseline: it records what the suite does now, including known faults with their issue
+numbers. A fix changes the recorded result, so update that scenario in `loop-scenarios.mjs` in
+the same pull request.
+
 ## Add a product image
 
 1. Copy the `mergekeeper` target in `docker/bake.hcl`. Use `base-git` only if the product
