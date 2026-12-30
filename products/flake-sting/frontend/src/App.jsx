@@ -8,6 +8,7 @@ import {
   IntegratedProductApp,
   ProductLoginScreen,
   ProductShell,
+  ScanWarnings,
   V3_TEXT,
 } from "@patchhivehq/ui";
 import { API } from "./config.js";
@@ -104,6 +105,10 @@ function buildScanMarkdown(scan) {
       .slice(0, 8)
       .forEach((signal) => lines.push(`- [${signal.status || "signal"}] ${signal.step_name || signal.job_name || signal.workflow_name} — ${signal.summary || signal.evidence?.[0] || "No summary available."}`));
   }
+  if (scan?.warnings?.length) {
+    lines.push("", "## Warnings", "");
+    scan.warnings.forEach((warning) => lines.push(`- ${warning}`));
+  }
   lines.push("", "*FlakeSting by [PatchHive](https://github.com/patchhive)*");
   return lines.join("\n");
 }
@@ -120,8 +125,10 @@ function WorkspaceDetails({ health, onError, onLoad, result }) {
           <div><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><Bug size={12} /> Workflow scan evidence</div><h2 className={`mt-2 font-display text-[27px] font-semibold ${V3_TEXT.strong}`}>{result.repo}</h2><p className={`mt-2 max-w-4xl text-[13px] leading-relaxed ${V3_TEXT.body}`}>{result.summary || "Saved CI instability scan."}</p></div>
           <CopyMarkdownButton content={buildScanMarkdown(result)} label="Copy scan Markdown" onError={() => onError("Could not copy the FlakeSting scan summary.")} />
         </div>
-        <div className="mt-5 flex flex-wrap gap-2"><Chip>{value(result.id).slice(0, 8)}</Chip><Chip tone="ok">read only</Chip><Chip tone={metrics.quarantine_candidates ? "hot" : metrics.flaky_signals ? "warn" : "ok"}>{metrics.quarantine_candidates ? "quarantine review" : metrics.flaky_signals ? "suspect queue" : "stable signal"}</Chip></div>
+        <div className="mt-5 flex flex-wrap gap-2"><Chip>{value(result.id).slice(0, 8)}</Chip><Chip tone="ok">read only</Chip><Chip tone={metrics.quarantine_candidates ? "hot" : metrics.flaky_signals || result.warnings?.length ? "warn" : "ok"}>{metrics.quarantine_candidates ? "quarantine review" : metrics.flaky_signals ? "suspect queue" : result.warnings?.length ? "partial scan" : "stable signal"}</Chip></div>
       </section>
+
+      <ScanWarnings warnings={result.warnings || []} />
 
       <section className="surface p-5 sm:p-6">
         <div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><Workflow size={12} /> Complete workflow metrics</div>
@@ -143,7 +150,7 @@ function ChecksDetails({ health }) {
 }
 
 function SourcesDetails({ health }) {
-  return <section className="surface mt-6 p-5 sm:p-6"><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><ShieldCheck size={12} /> Workflow-scan safety</div><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="surface-inset rounded-xl p-4"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>Read only</div><p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>FlakeSting reads workflow history. It does not rerun jobs, edit CI, suppress checks, or quarantine tests.</p></div><div className="surface-inset rounded-xl p-4"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>Test-like evidence</div><p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>Fail/pass swings are ranked only for test-like jobs and steps, with direct workflow evidence preserved.</p></div><div className="surface-inset rounded-xl p-4"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>Trend needs context</div><p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>Trend comparisons use the prior matching repository, branch, and workflow scope instead of unrelated scans.</p></div></div>{!health.github_ready ? <GitHubPermissionGuidance>{health.github?.token_configured ? "GitHub token verification failed. Review startup evidence before scanning." : "Add a GitHub token with repository metadata and Actions read access."}</GitHubPermissionGuidance> : null}</section>;
+  return <section className="surface mt-6 p-5 sm:p-6"><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><ShieldCheck size={12} /> Workflow-scan safety</div><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="surface-inset rounded-xl p-4"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>Read only</div><p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>FlakeSting reads workflow history. It does not rerun jobs, edit CI, suppress checks, or quarantine tests.</p></div><div className="surface-inset rounded-xl p-4"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>Test-like evidence</div><p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>Only test-like jobs and steps that both failed and passed on the same code are ranked, with direct workflow evidence preserved.</p></div><div className="surface-inset rounded-xl p-4"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>Trend needs context</div><p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>Trend comparisons use the prior matching repository, branch, and workflow scope instead of unrelated scans.</p></div></div>{!health.github_ready ? <GitHubPermissionGuidance>{health.github?.token_configured ? "GitHub token verification failed. Review startup evidence before scanning." : "Add a GitHub token with repository metadata and Actions read access."}</GitHubPermissionGuidance> : null}</section>;
 }
 
 const config = {
@@ -154,7 +161,7 @@ const config = {
   workspaceLabel: "Instability",
   eyebrow: "Workflow instability",
   queueLabel: "Flaky signal queue",
-  description: "Reads GitHub Actions history and explains fail/pass swings, rerun pressure, and likely quarantine candidates.",
+  description: "Reads GitHub Actions history and explains tests that fail and pass on the same code, rerun pressure, and likely quarantine candidates.",
   runLabel: "Run scan",
   runningLabel: "Scanning…",
   actionPath: "/scan/github/actions",
@@ -234,7 +241,7 @@ const config = {
     ];
   },
   hero: () => ({ lead: "Workflow instability", middle: "ranked by", highlight: "evidence." }),
-  status: (result) => ({ label: result?.metrics?.quarantine_candidates ? "quarantine" : result?.metrics?.flaky_signals ? "suspect" : result ? "stable" : "—", detail: result?.summary || "Scan workflow history to begin", progress: result ? "100%" : "8%" }),
+  status: (result) => ({ label: result?.metrics?.quarantine_candidates ? "quarantine" : result?.metrics?.flaky_signals ? "suspect" : result?.warnings?.length ? "partial" : result ? "stable" : "—", detail: result?.summary || "Scan workflow history to begin", progress: result ? "100%" : "8%" }),
   chips: (result, health) => [result?.repo || "No repository selected", result?.branch || "All branches", result?.workflow_name || "All workflows", health.github_ready ? "GitHub verified" : health.github?.token_configured ? "GitHub unverified" : "Token missing"],
   targetSubtitle: (result) => result ? `${result.branch || "all branches"} · ${result.workflow_name || "all workflows"}` : "Actions history",
   historyTitle: (entry) => `${entry.repo} · ${entry.workflow_name || entry.branch || "Actions"}`,

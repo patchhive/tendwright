@@ -1,14 +1,26 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashMap, HashSet},
+};
 
 use chrono::Utc;
 use uuid::Uuid;
 
 use crate::{
-    db, github,
+    github,
     github::{GitHubWorkflowJob, GitHubWorkflowRun},
-    models::{compute_trend, FlakeMetrics, FlakeScanResult, FlakeSignal},
+    models::{FlakeMetrics, FlakeScanResult, FlakeSignal},
     state::AppState,
 };
+
+struct Outcome {
+    failed: bool,
+    runner: String,
+    evidence: String,
+}
+
+/// What each run and attempt said about one piece of code, oldest first.
+type Outcomes = BTreeMap<(i64, u32), Outcome>;
 
 #[derive(Default)]
 struct SignalBucket {
@@ -16,18 +28,18 @@ struct SignalBucket {
     workflow_name: String,
     job_name: String,
     step_name: String,
+    outcomes: HashMap<String, Outcomes>,
     failure_count: u32,
     success_count: u32,
     rerun_hits: u32,
+    /// It passed again after failing, on the same code.
+    recovered: bool,
     fail_envs: BTreeMap<String, u32>,
     success_envs: BTreeMap<String, u32>,
     evidence: Vec<String>,
 }
 fn is_failure(conclusion: &str) -> bool {
-    matches!(
-        conclusion,
-        "failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure" | "stale"
-    )
+    matches!(conclusion, "failure" | "timed_out" | "startup_failure")
 }
 
 fn is_success(conclusion: &str) -> bool {
@@ -97,12 +109,18 @@ fn runner_label(job: &GitHubWorkflowJob) -> String {
         .unwrap_or_else(|| "unknown-runner".into())
 }
 
-fn push_evidence(items: &mut Vec<String>, value: String) {
-    if value.trim().is_empty() || items.iter().any(|item| item == &value) {
-        return;
-    }
-    if items.len() < 6 {
-        items.push(value);
+/// Runs with the same answer ran the same code. A pull request run tests a merge with
+/// whatever its base was at the time, and a run started by a comment or another workflow
+/// can check out anything, so only their own re-runs repeat the code.
+fn code_key(run: &GitHubWorkflowRun) -> String {
+    let by_commit = matches!(
+        run.event.as_str(),
+        "push" | "schedule" | "workflow_dispatch" | "merge_group"
+    );
+    if by_commit && !run.head_sha.is_empty() {
+        format!("{}:{}", run.workflow_id, run.head_sha)
+    } else {
+        format!("run {}", run.id)
     }
 }
 
@@ -113,6 +131,7 @@ struct BucketObservation<'a> {
     step_name: &'a str,
     conclusion: &'a str,
     run: &'a GitHubWorkflowRun,
+    attempt: u32,
     runner: &'a str,
     evidence_url: &'a str,
 }
@@ -130,38 +149,61 @@ fn record_bucket(buckets: &mut HashMap<String, SignalBucket>, item: BucketObserv
         bucket.step_name = item.step_name.into();
     }
 
-    if is_failure(item.conclusion) {
-        bucket.failure_count += 1;
-        *bucket.fail_envs.entry(item.runner.into()).or_default() += 1;
-    } else if is_success(item.conclusion) {
-        bucket.success_count += 1;
-        *bucket.success_envs.entry(item.runner.into()).or_default() += 1;
-    } else {
+    let failed = is_failure(item.conclusion);
+    if !failed && !is_success(item.conclusion) {
         return;
     }
-
-    if item.run.run_attempt > 1 {
-        bucket.rerun_hits += 1;
+    let outcome = Outcome {
+        failed,
+        runner: item.runner.into(),
+        evidence: format!(
+            "run #{} attempt {} → {} on {} · {}",
+            item.run.run_number, item.attempt, item.conclusion, item.runner, item.evidence_url,
+        ),
+    };
+    let outcomes = bucket.outcomes.entry(code_key(item.run)).or_default();
+    let attempt = (item.run.id, item.attempt);
+    // Jobs that share a name can't be told apart, so an attempt passes only if they all do.
+    if failed || !outcomes.contains_key(&attempt) {
+        outcomes.insert(attempt, outcome);
     }
+}
 
-    let line = format!(
-        "run #{} attempt {} → {} on {}{}{}",
-        item.run.run_number,
-        item.run.run_attempt.max(1),
-        if item.conclusion.trim().is_empty() {
-            "unknown"
-        } else {
-            item.conclusion
-        },
-        item.runner,
-        if item.run.html_url.trim().is_empty() {
-            ""
-        } else {
-            " · "
-        },
-        item.evidence_url,
-    );
-    push_evidence(&mut bucket.evidence, line);
+/// Count only the code on which the test both failed and passed. Anywhere else, a failure is
+/// a broken test and a pass is a working one.
+fn count_flips(mut bucket: SignalBucket) -> SignalBucket {
+    let mut flips = std::mem::take(&mut bucket.outcomes)
+        .into_values()
+        .filter(|outcomes| {
+            outcomes.values().any(|outcome| outcome.failed)
+                && outcomes.values().any(|outcome| !outcome.failed)
+        })
+        .collect::<Vec<_>>();
+    flips.sort_by_key(|outcomes| Reverse(outcomes.keys().next_back().copied()));
+
+    for outcomes in &flips {
+        let mut runs = HashSet::new();
+        for ((run, _), outcome) in outcomes {
+            let (count, envs) = if outcome.failed {
+                (&mut bucket.failure_count, &mut bucket.fail_envs)
+            } else {
+                (&mut bucket.success_count, &mut bucket.success_envs)
+            };
+            *count += 1;
+            *envs.entry(outcome.runner.clone()).or_default() += 1;
+            bucket.rerun_hits += u32::from(!runs.insert(run));
+        }
+        let mut since_failure = outcomes.values().skip_while(|outcome| !outcome.failed);
+        bucket.recovered |= since_failure.any(|outcome| !outcome.failed);
+        // A failure and a pass from each, so that a long history can't push out the flip.
+        for failed in [true, false] {
+            let example = outcomes.values().find(|outcome| outcome.failed == failed);
+            let example = example.map(|outcome| outcome.evidence.clone());
+            bucket.evidence.extend(example);
+        }
+    }
+    bucket.evidence.truncate(6);
+    bucket
 }
 
 fn strongest_env(map: &BTreeMap<String, u32>) -> Option<(String, u32)> {
@@ -211,7 +253,8 @@ fn build_signal(bucket: SignalBucket) -> Option<FlakeSignal> {
         return None;
     }
 
-    let status = if bucket.failure_count >= 2 && bucket.success_count >= 2 {
+    // Without a pass after the failure, something outside the code may have broken the test.
+    let status = if bucket.failure_count >= 2 && bucket.success_count >= 2 && bucket.recovered {
         "quarantine"
     } else {
         "suspect"
@@ -225,7 +268,7 @@ fn build_signal(bucket: SignalBucket) -> Option<FlakeSignal> {
         format!("step `{}` inside `{}`", bucket.step_name, bucket.job_name)
     };
     let summary = format!(
-        "{} in workflow `{}` failed {} time{} and passed {} time{} across recent runs.",
+        "{} in workflow `{}` failed {} time{} and passed {} time{} on unchanged code.",
         target_label,
         bucket.workflow_name,
         bucket.failure_count,
@@ -278,6 +321,8 @@ pub(super) async fn build_scan_result(
     let mut successful_runs = 0u32;
     let mut failed_runs = 0u32;
     let mut rerun_like_runs = 0u32;
+    let mut read_runs = 0u32;
+    let mut unread = Vec::new();
 
     for run in &filtered_runs {
         completed_runs += 1;
@@ -290,7 +335,29 @@ pub(super) async fn build_scan_result(
             rerun_like_runs += 1;
         }
 
-        let jobs = github::fetch_workflow_jobs(&state.http, &repo, run.id).await?;
+        if run.conclusion == "cancelled" {
+            continue;
+        }
+        let mut jobs = match github::fetch_workflow_jobs(&state.http, &repo, run.id).await {
+            Ok(jobs) => jobs,
+            Err(error) => {
+                unread.push((run.run_number, error));
+                continue;
+            }
+        };
+        read_runs += 1;
+        // Re-running one job copies the others into the new attempt. Count each once.
+        jobs.sort_by_key(|job| job.run_attempt);
+        let mut seen = HashMap::new();
+        jobs.retain(|job| {
+            let ran = (
+                job.name.clone(),
+                job.started_at.clone(),
+                job.runner_name.clone(),
+            );
+            job.started_at.is_empty()
+                || *seen.entry(ran).or_insert(job.run_attempt) == job.run_attempt
+        });
         for job in jobs {
             let runner = runner_label(&job);
             let job_testish = is_testish(&job.name) || is_testish(&run.name);
@@ -313,6 +380,7 @@ pub(super) async fn build_scan_result(
                         step_name: &step.name,
                         conclusion: &step.conclusion,
                         run,
+                        attempt: job.run_attempt,
                         runner: &runner,
                         evidence_url: &job.html_url,
                     },
@@ -332,6 +400,7 @@ pub(super) async fn build_scan_result(
                         step_name: "",
                         conclusion: &job.conclusion,
                         run,
+                        attempt: job.run_attempt,
                         runner: &runner,
                         evidence_url: &job.html_url,
                     },
@@ -340,8 +409,17 @@ pub(super) async fn build_scan_result(
         }
     }
 
+    if read_runs == 0 && !unread.is_empty() {
+        return Err(unread.swap_remove(0).1);
+    }
+    let warnings = unread
+        .iter()
+        .map(|(number, error)| format!("Could not read the jobs of run #{number}: {error}"))
+        .collect::<Vec<_>>();
+
     let mut signals = buckets
         .into_values()
+        .map(count_flips)
         .filter_map(build_signal)
         .collect::<Vec<_>>();
     signals.sort_by(|left, right| {
@@ -367,13 +445,13 @@ pub(super) async fn build_scan_result(
         flaky_signals: signals.len() as u32,
         quarantine_candidates,
     };
-    let summary = if metrics.workflow_runs == 0 {
+    let mut summary = if metrics.workflow_runs == 0 {
         format!(
             "FlakeSting did not find matching completed workflow runs for `{repo}`. No CI instability evidence was available to rank for this scan."
         )
     } else if signals.is_empty() {
         format!(
-            "FlakeSting did not find fail/pass swings in the last {} matching workflow run{} for `{}`.",
+            "FlakeSting did not find a test that both failed and passed on the same code in the last {} matching workflow run{} for `{}`.",
             metrics.workflow_runs,
             if metrics.workflow_runs == 1 { "" } else { "s" },
             repo
@@ -390,6 +468,14 @@ pub(super) async fn build_scan_result(
         )
     };
 
+    if !warnings.is_empty() {
+        summary.push_str(&format!(
+            " This is incomplete: the jobs of {} run{} could not be read.",
+            warnings.len(),
+            if warnings.len() == 1 { "" } else { "s" },
+        ));
+    }
+
     let branch_value = if branch.trim().is_empty() {
         filtered_runs
             .first()
@@ -399,7 +485,7 @@ pub(super) async fn build_scan_result(
         branch
     };
 
-    let mut result = FlakeScanResult {
+    Ok(FlakeScanResult {
         id: Uuid::new_v4().to_string(),
         created_at: Utc::now().to_rfc3339(),
         repo,
@@ -408,12 +494,10 @@ pub(super) async fn build_scan_result(
         summary,
         metrics,
         signals,
+        warnings,
+        same_code: true,
         trend: None,
-    };
-    result.trend = db::latest_comparable_scan(&result.repo, &result.branch, &result.workflow_name)
-        .and_then(|previous| compute_trend(&result, Some(&previous)));
-
-    Ok(result)
+    })
 }
 
 #[cfg(test)]
@@ -437,6 +521,7 @@ mod tests {
             failure_count: 2,
             success_count: 2,
             rerun_hits: 1,
+            recovered: true,
             ..SignalBucket::default()
         };
         bucket.fail_envs.insert("ubuntu-latest".into(), 2);

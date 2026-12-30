@@ -5,8 +5,8 @@
 </p>
 
 FlakeSting detects flaky CI behavior before teams normalize unreliable checks.
-It reads GitHub Actions history, looks for pass/fail swings and rerun pressure,
-and ranks likely flaky jobs or steps with evidence.
+It reads GitHub Actions history, looks for tests that both fail and pass on the
+same code, and ranks likely flaky jobs or steps with evidence.
 
 - **Product slug:** `flake-sting`
 - **Version:** `0.1.0`
@@ -27,7 +27,8 @@ signal with the right level of trust.
 ## Core Workflow
 
 1. **Read** recent GitHub Actions workflow runs and jobs for a target repository.
-2. **Detect** fail/pass swings in test-like jobs and steps (not every red build).
+2. **Detect** test-like jobs and steps that both failed and passed on the same
+   code. A test that one commit breaks and a later one fixes is not a flake.
 3. **Score** unstable jobs and steps into a practical flaky queue.
 4. **Surface** runner hints, rerun pressure, and direct evidence links.
 5. **Compare** each scan to the previous comparable run so teams can see whether
@@ -52,11 +53,12 @@ signal with the right level of trust.
 | Output | Description |
 |--------|-------------|
 | **Ranked flaky queue** | Signals sorted by score descending, then failure count descending, then workflow/job/step name. |
-| **Signal status** | `"quarantine"` (≥2 fails + ≥2 passes) or `"suspect"` (at least 1 fail + 1 pass, fewer than 2 of each). |
-| **Evidence links** | Up to six representative per-signal workflow/job URLs, labeled by run and outcome in the UI. Signal failure/pass totals still reflect the complete inspected sample. |
+| **Signal status** | `"quarantine"` (≥2 fails + ≥2 passes on unchanged code, and it passed again after a failure) or `"suspect"` (it failed and passed on unchanged code, with less evidence). |
+| **Evidence links** | Up to six representative per-signal workflow/job URLs, labeled by run and outcome in the UI. Failure/pass totals count every attempt on the code where the test did both, and leave out all other runs. |
 | **Runner/env hints** | Text hints when failures cluster on specific runners while passes appear elsewhere. |
-| **Rerun pressure** | Count of signal hits that came from workflow rerun attempts. |
-| **Flake trend** | Delta comparison against the previous scan for the same repo+branch+workflow — status is `"rising"`, `"improving"`, `"steady"`, or `"shifted"`. |
+| **Rerun pressure** | Count of those results that came from re-running a run. |
+| **Flake trend** | Delta comparison against the previous scan for the same repo+branch+workflow — status is `"rising"`, `"improving"`, `"steady"`, or `"shifted"`. Scans saved before flakes were matched by code are not compared with newer ones. |
+| **Warnings** | Runs whose jobs could not be read. The scan goes on without them, its summary says that it is incomplete, and it gets no trend. If no run could be read, the scan fails. |
 | **Scan history** | Persisted scan results with full payload for trend analysis. |
 
 ---
@@ -225,11 +227,12 @@ flake-sting/backend/src/
 │  │  2. Fetch workflow runs (patchhive-github-   │  │
 │  │     data, clamped lookback 5–40)             │  │
 │  │  3. Filter runs by workflow name (substring) │  │
-│  │  4. For each run, fetch jobs & steps          │  │
+│  │  4. For each run that was not cancelled,      │  │
+│  │     fetch jobs & steps of every attempt       │  │
 │  │  5. Classify jobs/steps as test-like         │  │
-│  │  6. Record fail/pass swings into buckets     │  │
-│  │  7. Build FlakeSignals (threshold: ≥1 fail   │  │
-│  │     + ≥1 pass, total ≥2)                     │  │
+│  │  6. Record each attempt under its code        │  │
+│  │  7. Build FlakeSignals (≥1 fail + ≥1 pass    │  │
+│  │     on the same code)                        │  │
 │  │  8. Score signals, sort descending            │  │
 │  │  9. Compute trend vs previous comparable scan │  │
 │  │ 10. Save to SQLite                            │  │
@@ -253,16 +256,23 @@ flake-sting/backend/src/
    `rspec`, `mvn test`, `gradle test` (case-insensitive).
 
 2. **Bucket recording** (`record_bucket`): For each test-like job/step that has
-   a conclusion of `success`, `failure`, `timed_out`, `cancelled`,
-   `action_required`, `startup_failure`, or `stale`, record whether it passed
-   or failed. If the run was a re-attempt (`run_attempt > 1`), increment rerun
-   counter. Collect evidence links.
+   a conclusion of `success`, `failure`, `timed_out`, or `startup_failure`,
+   record whether it passed or failed, by code, run, and attempt. Cancelled runs
+   are skipped, and any other conclusion counts as neither. Jobs that share a
+   name count as one, which passes only if they all do. A job that GitHub only
+   copied into a new attempt counts once.
+
+   Runs are of the same code (`code_key`) when they share a workflow and a
+   commit, for `push`, `schedule`, `workflow_dispatch`, and `merge_group`. A
+   pull request run tests a merge with a base that moves, so there, and for
+   every other event, only re-runs of the same run count.
 
 3. **Signal generation** (`build_signal`): A signal is emitted only when a
-   job/step has **both** failures and successes across the scanned runs, and
-   the total count is at least 2. The `status` field is:
-   - `"quarantine"` — ≥2 failures AND ≥2 successes
-   - `"suspect"` — at least 1 failure and 1 success, but fewer than 2 of each
+   job/step has **both** failures and successes on the same code. Only results
+   for that code are counted (`count_flips`). The `status` field is:
+   - `"quarantine"` — ≥2 failures AND ≥2 successes, with a success after a failure
+   - `"suspect"` — anything less. Nightly runs of one commit that pass, then only
+     fail, stay here: something outside the code may have broken the test.
 
 4. **Scoring** (`signal_score`): Score = `overlap × 22 + failures × 16 +
    rerun_hits × 10 + (12 if runner-clustering hint)`, capped at 100.
@@ -596,7 +606,7 @@ This is the main product action.
   "repo": "owner/repo-name",
   "branch": "main",
   "workflow_name": "CI",
-  "summary": "FlakeSting found 2 flaky signals across the last 25 matching workflow runs. Strongest suspect: step `Run tests` inside `test-linux` in workflow `CI` failed 3 times and passed 8 times across recent runs.",
+  "summary": "FlakeSting found 2 flaky signals across the last 25 matching workflow runs. Strongest suspect: step `Run tests` inside `test-linux` in workflow `CI` failed 3 times and passed 8 times on unchanged code.",
   "metrics": {
     "workflow_runs": 25,
     "completed_runs": 22,
@@ -615,7 +625,7 @@ This is the main product action.
       "workflow_name": "CI",
       "job_name": "test-linux",
       "step_name": "Run tests",
-      "summary": "step `Run tests` inside `test-linux` in workflow `CI` failed 3 times and passed 8 times across recent runs.",
+      "summary": "step `Run tests` inside `test-linux` in workflow `CI` failed 3 times and passed 8 times on unchanged code.",
       "failure_count": 3,
       "success_count": 8,
       "rerun_hits": 2,
@@ -624,11 +634,13 @@ This is the main product action.
         "2 signal hits came from rerun attempts, which is a classic flake smell."
       ],
       "evidence": [
-        "run #142 attempt 2 → failure on ubuntu-latest · https://github.com/owner/repo/actions/runs/142/job/1",
-        "run #143 attempt 1 → success on ubuntu-22.04 · https://github.com/owner/repo/actions/runs/143/job/2"
+        "run #142 attempt 1 → failure on ubuntu-latest · https://github.com/owner/repo/actions/runs/142/job/1",
+        "run #142 attempt 2 → success on ubuntu-22.04 · https://github.com/owner/repo/actions/runs/142/job/2"
       ]
     }
   ],
+  "warnings": [],
+  "same_code": true,
   "trend": {
     "status": "rising",
     "compared_to_scan_id": "uuid-previous-...",
@@ -734,7 +746,7 @@ is the only supported deployment method.
 | **Auth failures on API calls** | `401 Unauthorized` on protected routes. | Set `FLAKE_STING_API_KEY_HASH` or generate a key via `POST /auth/generate-key` from localhost. |
 | **GitHub API errors** | `502 Bad Gateway` on `/scan/github/actions`. | Check `PATCHHIVE_GITHUB_TOKEN_RO` has `Actions: read` and `Metadata: read` scopes. |
 | **Rate limiting** | Slow scans or GitHub errors for public repos. | Configure a GitHub token to get higher rate limits. |
-| **No signals found** | Summary says "did not find fail/pass swings". | Increase `lookback_runs` (max 40). Verify job/step names match test-like keywords. Try without `workflow_name` and `branch` filters. |
+| **No signals found** | Summary says "did not find a test that both failed and passed on the same code". | Often good news: a test that is simply broken is not a flake. Otherwise increase `lookback_runs` (max 40). Verify job/step names match test-like keywords. Try without `workflow_name` and `branch` filters. |
 | **Empty scan results** | `workflow_runs` is 0. | Repository may have no completed workflow runs. Check repo name format (`owner/name`). |
 | **Database issues** | Health endpoint shows `db_ok: false`. | Verify `FLAKE_STING_DB_PATH` is writable. Check disk space. |
 | **Auth bootstrap** | `POST /auth/generate-key` returns 403. | Must be called from `localhost` (bootstrap restriction). Use `curl http://localhost:8060/auth/generate-key`. |

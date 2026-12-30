@@ -230,6 +230,12 @@ pub struct GitHubActionsWorkflowRun {
     pub run_attempt: u32,
     #[serde(default)]
     pub run_number: u32,
+    #[serde(default, deserialize_with = "default_on_null")]
+    pub event: String,
+    #[serde(default, deserialize_with = "default_on_null")]
+    pub head_sha: String,
+    #[serde(default)]
+    pub workflow_id: i64,
 }
 
 fn default_run_attempt() -> u32 {
@@ -261,6 +267,13 @@ pub struct GitHubActionsWorkflowJob {
     pub html_url: String,
     #[serde(default, deserialize_with = "default_on_null")]
     pub runner_name: String,
+    #[serde(
+        default = "default_run_attempt",
+        deserialize_with = "run_attempt_on_null"
+    )]
+    pub run_attempt: u32,
+    #[serde(default, deserialize_with = "default_on_null")]
+    pub started_at: String,
     #[serde(default, deserialize_with = "default_on_null")]
     pub labels: Vec<String>,
     #[serde(default, deserialize_with = "default_on_null")]

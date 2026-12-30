@@ -1,5 +1,7 @@
 mod analysis;
 mod routes;
+#[cfg(test)]
+mod scan_tests;
 
 pub use routes::{
     auth_status, capabilities, gen_key, gen_service_token, health, history, history_detail, login,

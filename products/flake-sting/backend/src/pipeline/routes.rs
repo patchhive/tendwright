@@ -15,7 +15,7 @@ use crate::{
         verify_token,
     },
     db, github,
-    models::{FlakeScanResult, HistoryItem, OverviewPayload, ScanRequest},
+    models::{compute_trend, FlakeScanResult, HistoryItem, OverviewPayload, ScanRequest},
     state::AppState,
     STARTUP_CHECKS,
 };
@@ -217,7 +217,7 @@ pub async fn scan_github_actions(
     .await
     .map_err(|err| api_error(StatusCode::BAD_GATEWAY, err.to_string()))?;
 
-    let result = build_scan_result(
+    let mut result = build_scan_result(
         &state,
         repo.to_string(),
         branch,
@@ -228,6 +228,8 @@ pub async fn scan_github_actions(
     .await
     .map_err(|err| api_error(StatusCode::BAD_GATEWAY, err.to_string()))?;
 
+    result.trend = db::latest_comparable_scan(&result.repo, &result.branch, &result.workflow_name)
+        .and_then(|previous| compute_trend(&result, Some(&previous)));
     db::save_scan(&result)
         .map_err(|err| api_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
     Ok(Json(result))

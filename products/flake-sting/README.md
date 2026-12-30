@@ -1,10 +1,10 @@
 # FlakeSting by PatchHive
 
 FlakeSting spots flaky CI patterns before unreliable checks erode team trust.
-It reads recent GitHub Actions history, looks for fail or pass swings in
-test-like jobs and steps, and turns that churn into a ranked queue of likely
-flaky problems so teams can focus on the unstable parts of their delivery
-pipeline.
+It reads recent GitHub Actions history, looks for test-like jobs and steps
+that both fail and pass on the same code, and turns that churn into a ranked
+queue of likely flaky problems so teams can focus on the unstable parts of
+their delivery pipeline.
 
 The canonical specialist frontend lives in `frontend/` and targets the
 in-process unified-backend route at `/api/products/flake-sting`.
@@ -33,7 +33,7 @@ in-process unified-backend route at `/api/products/flake-sting`.
 ## Core Workflow
 
 - read recent workflow runs and jobs for a target repository
-- detect fail or pass swings instead of treating every red build the same
+- detect tests that fail and pass on the same code, instead of treating every red build the same
 - score unstable jobs and steps into a practical flaky queue
 - surface runner hints, rerun pressure, and direct evidence links
 - compare each scan to the previous comparable run so teams can see whether flake pressure is rising or improving
