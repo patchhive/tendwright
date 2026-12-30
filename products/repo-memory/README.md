@@ -58,6 +58,7 @@ RepoMemory owns the FailGuard review loop:
 - `POST /failguard/candidates/:id/interpret` retries the bounded review-only AI interpretation.
 - `POST /failguard/candidates/:id/promote` turns a reviewed candidate into a curated `failure_pattern` memory.
 - `POST /failguard/candidates/:id/dismiss` rejects noisy or unhelpful candidates.
+- `POST /failguard/guardrails/:id/retire` stops a promoted lesson, and `/restore` brings it back.
 - `POST /failguard/lessons` still captures an already-approved lesson directly.
 
 Promoted lessons carry path evidence, a prevention rule, and policy/pinned curation by default.

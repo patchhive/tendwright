@@ -33,20 +33,32 @@ pub async fn publish_failguard_candidate(client: &reqwest::Client, review: &Revi
 fn build_failguard_candidate_from_review(
     review: &ReviewResult,
 ) -> Option<FailGuardCandidateRequest> {
-    if !matches!(review.recommendation.as_str(), "warn" | "block") {
-        return None;
-    }
-
-    let top_findings = review
+    // An existing guardrail is not a new failure. Learning from it would make guardrails
+    // that create more guardrails.
+    let findings = review
         .findings
         .iter()
-        .filter(|f| f.severity == review.recommendation)
-        .chain(
-            review
-                .findings
-                .iter()
-                .filter(|f| f.severity != review.recommendation),
-        )
+        .filter(|f| {
+            !matches!(
+                f.key.as_str(),
+                "failguard_policy" | "repo_memory_unavailable"
+            )
+        })
+        .collect::<Vec<_>>();
+    let count = |severity: &str| findings.iter().filter(|f| f.severity == severity).count();
+    let (blockers, warnings) = (count("block"), count("warn"));
+    let severity = if blockers > 0 {
+        "block"
+    } else if warnings > 0 {
+        "warn"
+    } else {
+        return None;
+    };
+
+    let top_findings = findings
+        .iter()
+        .filter(|f| f.severity == severity)
+        .chain(findings.iter().filter(|f| f.severity != severity))
         .take(4)
         .collect::<Vec<_>>();
     let top_label = top_findings
@@ -96,13 +108,31 @@ fn build_failguard_candidate_from_review(
     evidence.sort();
     evidence.dedup();
 
-    let affected_paths = review
+    // The review's own summary also counts what was left out above.
+    let review_summary = if findings.len() == review.findings.len() {
+        format!("{} ", review.summary)
+    } else {
+        String::new()
+    };
+    let risky_paths = review
         .files
         .iter()
         .filter(|f| f.status == "warn" || f.status == "block")
         .map(|f| f.path.clone())
         .take(12)
         .collect::<Vec<_>>();
+    // Missing tests and size limits mark no single file. A lesson without paths would
+    // apply to every change, so name the files that were changed.
+    let affected_paths = if risky_paths.is_empty() {
+        review
+            .files
+            .iter()
+            .map(|f| f.path.clone())
+            .take(12)
+            .collect()
+    } else {
+        risky_paths
+    };
     let finding_labels = if top_findings.is_empty() {
         "the recorded TrustGate findings".into()
     } else {
@@ -115,15 +145,15 @@ fn build_failguard_candidate_from_review(
 
     Some(FailGuardCandidateRequest {
         repo: review.repo.clone(),
-        source_type: format!("trustgate-{}", review.recommendation),
+        source_type: format!("trustgate-{severity}"),
         source_ref,
-        title: short_text(&format!("TrustGate {}: {}", review.recommendation.to_uppercase(), top_label), 140),
+        title: short_text(&format!("TrustGate {}: {}", severity.to_uppercase(), top_label), 140),
         outcome: short_text(
-            &format!("{} TrustGate found {} blockers and {} warnings.", review.summary, review.metrics.blocked_findings, review.metrics.warning_findings),
+            &format!("{review_summary}TrustGate found {blockers} blockers and {warnings} warnings."),
             320,
         ),
         lesson: short_text(
-            &format!("A previous TrustGate {} showed this repo should preserve guardrails for {} before similar AI-generated diffs proceed.", review.recommendation, finding_labels),
+            &format!("A previous TrustGate {} showed this repo should preserve guardrails for {} before similar AI-generated diffs proceed.", severity, finding_labels),
             260,
         ),
         prevention: short_text(
@@ -132,6 +162,73 @@ fn build_failguard_candidate_from_review(
         ),
         affected_paths,
         evidence,
-        confidence: Some(if review.recommendation == "block" { 90.0 } else { 78.0 }),
+        confidence: Some(if severity == "block" { 90.0 } else { 78.0 }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{RepoRuleSet, ReviewFinding};
+    use crate::pipeline::review::review_diff;
+
+    const DIFF: &str = "diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-old\n+new\n";
+
+    fn finding(key: &str, severity: &str) -> ReviewFinding {
+        ReviewFinding {
+            key: key.into(),
+            label: format!("label {key}"),
+            severity: severity.into(),
+            detail: String::new(),
+            evidence: Vec::new(),
+        }
+    }
+
+    async fn review(findings: Vec<ReviewFinding>) -> ReviewResult {
+        let mut review = review_diff(
+            &reqwest::Client::new(),
+            "acme/app",
+            DIFF,
+            "test",
+            RepoRuleSet::default(),
+            "diff",
+            None,
+        )
+        .await;
+        review.recommendation = "block".into();
+        for file in &mut review.files {
+            file.status = "safe".into();
+        }
+        review.findings = findings;
+        review
+    }
+
+    #[tokio::test]
+    async fn a_guardrail_match_alone_is_not_a_new_failure() {
+        let review = review(vec![finding("failguard_policy", "block")]).await;
+        assert!(build_failguard_candidate_from_review(&review).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_candidate_describes_only_what_the_guardrail_did_not_cause() {
+        let review = review(vec![
+            finding("failguard_policy", "block"),
+            finding("missing_tests", "warn"),
+        ])
+        .await;
+        let candidate = build_failguard_candidate_from_review(&review).expect("a candidate");
+        assert_eq!(candidate.source_type, "trustgate-warn");
+        assert_eq!(candidate.title, "TrustGate WARN: label missing_tests");
+        assert_eq!(
+            candidate.outcome,
+            "TrustGate found 0 blockers and 1 warnings."
+        );
+    }
+
+    #[tokio::test]
+    async fn changed_files_are_named_when_no_file_is_marked() {
+        let review = review(vec![finding("missing_tests", "block")]).await;
+        let candidate = build_failguard_candidate_from_review(&review).expect("a candidate");
+        assert_eq!(candidate.affected_paths, ["docs/a.md"]);
+    }
 }

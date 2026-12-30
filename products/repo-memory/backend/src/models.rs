@@ -302,6 +302,9 @@ pub struct FailGuardLessonRequest {
     pub disposition: String,
     #[serde(default = "default_failguard_pinned")]
     pub pinned: bool,
+    /// Confirms that a lesson without paths is meant to cover every change.
+    #[serde(default)]
+    pub whole_repo: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -546,6 +549,16 @@ pub struct FailGuardCandidatePromoteRequest {
     pub disposition: String,
     #[serde(default = "default_failguard_pinned")]
     pub pinned: bool,
+    /// Confirms that a lesson without paths is meant to cover every change.
+    #[serde(default)]
+    pub whole_repo: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FailGuardGuardrailResponse {
+    pub ok: bool,
+    pub message: String,
+    pub guardrail: FailGuardGuardrail,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

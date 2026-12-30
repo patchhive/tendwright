@@ -160,6 +160,12 @@ RepoMemory failure_pattern   compiled guardrail
                        recorded matches
 ```
 
+## What TrustGate submits
+
+TrustGate submits a candidate for a `warn` or `block` review. A guardrail match is not a
+new failure, so it is left out, and a review with no other finding submits nothing. When
+no single file is marked, as with missing tests, the candidate names the changed files.
+
 ## Candidate correlation
 
 Candidates are correlated while they remain open. The correlation key is
@@ -201,9 +207,26 @@ Promotion creates both:
 - a durable RepoMemory `failure_pattern`; and
 - an active compiled guardrail keyed by that memory reference.
 
+Each promoted candidate gets a reference of its own, so two candidates with the same
+title keep separate guardrails. A promotion that names no paths is refused unless it
+sets `"whole_repo": true`, because such a guardrail applies to every change.
+
 Direct `POST /failguard/lessons` capture is reserved for a lesson that has
 already been reviewed elsewhere. It performs the same memory and guardrail
-compilation but bypasses the candidate record.
+compilation but bypasses the candidate record. Capturing the same title again for the
+same repository revises the saved lesson.
+
+## Retiring a guardrail
+
+A guardrail is `active` exactly while its memory is not suppressed. Retiring the
+guardrail suppresses the memory, suppressing the memory retires the guardrail, and
+restoring either brings both back. A retired guardrail matches nothing, and restarts
+leave it retired.
+
+At start, RepoMemory creates a guardrail only for a promoted candidate that has none.
+Older versions let one lesson replace another. The replaced lesson comes back from its
+candidate, without the edits made at promotion, because those were lost. It comes back
+retired when its candidate names no paths.
 
 ## Compiled consumer suggestions
 
@@ -231,10 +254,15 @@ Products already request RepoMemory context with their repository, consumer
 name, changed paths, task summary, and diff summary. RepoMemory matches active
 guardrails during that same request:
 
-- path-scoped guardrails match overlapping paths or path buckets;
-- strong textual overlap can match a guardrail when paths are incomplete;
+- path-scoped guardrails match only changes that touch their paths or path buckets;
+- textual overlap can match a path-scoped guardrail only when the request names no
+  changed paths;
 - guardrails without affected paths apply repository-wide; and
 - ReleaseSentry treats active repository guardrails as release-wide evidence.
+
+The `failure_pattern` memory behind a guardrail follows the same scope. When the
+guardrail does not apply to a change, the memory is left out of the context for
+every consumer that has a compiled suggestion. Other consumers still receive it.
 
 Each returned match receives a unique match ID and records:
 
@@ -263,6 +291,8 @@ authentication unless otherwise noted.
 | `POST` | `/failguard/candidates/:id/interpret` | Retry bounded AI interpretation for an open candidate. |
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
+| `POST` | `/failguard/guardrails/:id/retire` | Retire a guardrail and suppress its memory. |
+| `POST` | `/failguard/guardrails/:id/restore` | Make a retired guardrail and its memory active again. |
 | `GET` | `/failguard/matches` | List match records; supports `repo`, `consumer`, and bounded `limit`. |
 | `POST` | `/context` | Retrieve RepoMemory context, evaluate guardrails, and record matches. |
 
@@ -310,13 +340,41 @@ make that degraded integration visible.
 - Product behavior must describe whether enforcement is deterministic,
   advisory, or agent-contextual.
 
+## Planned: outcomes and simulation
+
+None of this is built. Today a match is recorded without what happened next.
+
+Each lesson keeps one record per change, however often the change is checked. The
+record holds one state:
+
+| State | Meaning | Decided by |
+| --- | --- | --- |
+| `matched` | The lesson may apply. Nothing else is known yet | FailGuard |
+| `compliant` | The change already follows the lesson | An exact check or a person |
+| `intervention` | The change needed correction | An exact check or a person |
+| `corrected` | The revised change passed | The same check, or a person |
+| `abandoned` | The change was dropped after an intervention | The pull request's result |
+| `overridden` | A person let the change through anyway | A person |
+| `false_positive` | The lesson did not belong here | A person |
+
+- A record stays `matched` until there is evidence. It never counts as a success.
+- AI may propose a state. It never sets one.
+- A repeat that no lesson matched is a miss. It is recorded from outcome evidence,
+  because there is no match to attach it to.
+
+Before a lesson is promoted, a simulation shows which earlier changes it would have
+matched. TrustGate already saves the diff of each review, so those reviews can be
+replayed. The result must say how many changes it covered, and "nothing to replay" is
+not "no effect".
+
 ## Remaining work
 
+- Build the outcomes and the simulation described above.
 - Add ReviewBee, reverted-PR, incident, and release-failure producers when their
   evidence contracts are mature.
 - Give HiveCore a suite view of candidates, guardrails, matches, recurrences,
   and guardrails that no longer appear useful.
 - Add machine-checkable predicates for guardrails that can safely become hard
   RepoReaper preflight validators or exact TrustGate rules.
-- Add explicit guardrail revision and retirement routes instead of editing
-  historical promoted candidates.
+- Add an explicit guardrail revision route instead of editing historical promoted
+  candidates.
