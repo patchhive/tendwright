@@ -19,14 +19,25 @@
    RepoReaper proves that it can review a patch before it spends anything on AI, then reviews
    the actual patch again before publishing.
 
+## What a separate product carries inside it
+
+Only three abilities move out of the product that owns them today. Everything else stays a
+separate product.
+
+| Ability | Where it goes | Why |
+| --- | --- | --- |
+| TrustGate's decision engine | RepoReaper, through the shared crate | It cannot safely publish a patch without a review |
+| Public opt-out reader | Shared product core | An owner who opts out expects every installation to respect it |
+| Limit on open pull requests | RepoReaper | Alone, it has no HiveCore to set one |
+
 ## HiveCore has no image of its own, on purpose
 
 There are twelve products and eleven product images. HiveCore is the twelfth. It controls the
 other products, so alone it has no main job to do. Tendwright is how HiveCore ships.
 
 Someone who runs several separate products and wants HiveCore moves to Tendwright. Revisit
-this if people ask for HiveCore to manage products that run on other machines. The build can
-already compile HiveCore alone, so the decision is cheap to reverse.
+this if HiveCore is ever to manage products installed on several machines, which may be worth
+building one day. The build can already compile HiveCore alone.
 
 ## The shared core stays one crate for now
 
@@ -69,7 +80,8 @@ Desktop, ARM servers and a Raspberry Pi with a 64-bit system. 32-bit ARM is not 
 ## What a product must do before its image is published
 
 `scripts/release-test/main-jobs.mjs` starts the image with one product enabled, asks for its
-main job against a fake GitHub, and checks the answer and that it was saved.
+main job against a fake GitHub, and checks the answer and that it was saved. The image runs
+unchanged: a test-only setting points it at the fake.
 
 | Product | Main job in the test | State |
 | --- | --- | --- |
@@ -87,7 +99,11 @@ main job against a fake GitHub, and checks the answer and that it was saved.
 | HiveCore | Starts one job in another product and records its real result | not written |
 
 The first run found a fault that the health check had missed: RefactorScout refused every scan
-in a container, because Docker makes each visitor look remote.
+in a container, because Docker makes each visitor look remote. The images now accept scans
+from anyone with its key, so where it may scan is a release requirement of its own.
+`scripts/release-test/scan-locations.mjs` checks 3 permitted and 13 prohibited locations in the
+container, including links, `..` paths, `/proc` and the folder with the keys. It also checks a
+wrong key, a saved schedule, and a container with nothing mounted.
 
 The test reads only. It does not cover posting to GitHub, cloning with git, or AI providers.
 Before the first release, each product also runs once against a real test repository.
@@ -101,7 +117,7 @@ Before the first release, each product also runs once against a real test reposi
 | No tested release path: versions, signatures, scheduled security rebuilds | all | open |
 | ARM64 not run on a real Raspberry Pi | the claim of Pi support | open |
 | MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | open |
-| Public opt-out list is read only by HiveCore | RepoReaper, SignalHive, RefactorScout | open |
+| Separate installs never read the public opt-out list, so they ignore owners who opted out | RepoReaper, SignalHive, RefactorScout | open, first in line |
 | RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | open |
 | RepoReaper has no limit of its own on open pull requests | RepoReaper | open |
 | RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | open |
@@ -115,11 +131,11 @@ Each step can ship alone. Nothing is published before step 4.
 | Step | Work | Done when |
 | --- | --- | --- |
 | 1. First two images | The build, first-key fix, main-job test and both processor types | Tendwright and MergeKeeper pass on x86-64 and ARM64 |
-| 2. Small repairs | MergeKeeper's own status, the old fork copy, shared finding ids, and the npm lockfile per page | Each has a test that failed before the repair |
-| 3. Remaining nine read-only images | Add targets and main jobs. Move the opt-out reader into the shared core first, for SignalHive and RefactorScout | Every image passes its main job, and an opted-out repository is refused |
+| 2. Opt-outs and small repairs | The opt-out reader in the shared core, then MergeKeeper's own status, the old fork copy, shared finding ids, and the npm lockfile per page | An opted-out repository is refused by RepoReaper, SignalHive and RefactorScout alone, and each repair has a test that failed before it |
+| 3. Remaining nine read-only images | Add targets, main jobs and an opt-out check | Every image passes its main job, and SignalHive's and RefactorScout's images refuse an opted-out repository |
 | 4. Release path | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
 | 5. Publish MergeKeeper | Jeremy approves the first publication | A new user gets a real answer by following only the install page |
-| 6. RepoReaper | Shared TrustGate engine, checks before AI spending, a local pull request limit | Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
+| 6. RepoReaper | Shared TrustGate engine, checks before AI spending, a local pull request limit | The shared engine gives the same verdicts as TrustGate on a set with many safe and warning cases. Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
 | 7. Publish Tendwright | True results for work that HiveCore starts, plus a main-job test for HiveCore | Finished, failed and refused jobs each show as themselves |
 | 8. Review older packaging | Measure real installs and updates of both forms | Jeremy decides what, if anything, to remove |
 

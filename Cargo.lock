@@ -1308,6 +1308,7 @@ dependencies = [
  "hex",
  "hmac",
  "http",
+ "patchhive-product-core",
  "reqwest",
  "serde",
  "serde_json",

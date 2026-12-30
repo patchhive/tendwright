@@ -1,4 +1,5 @@
 use anyhow::{anyhow, Context, Result};
+use patchhive_product_core::github_api::github_api_base;
 use reqwest::{
     header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, USER_AGENT},
     Client,
@@ -12,8 +13,6 @@ use crate::models::{
     GitHubPullRequestDetail, GitHubPullReview, GitHubPullReviewThread,
     GitHubPullReviewThreadComment, GitHubStatusContext,
 };
-
-const GH_API: &str = "https://api.github.com";
 
 #[derive(Clone)]
 pub struct GitHubPrClient {
@@ -83,7 +82,7 @@ impl GitHubPrClient {
     async fn get_json_with_query(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
         let response = self
             .client
-            .get(format!("{GH_API}{path}"))
+            .get(format!("{}{path}", github_api_base()))
             .headers(self.headers("application/vnd.github+json", false)?)
             .query(query)
             .send()
@@ -143,7 +142,7 @@ impl GitHubPrClient {
     async fn get_text(&self, path: &str, accept: &str) -> Result<String> {
         let response = self
             .client
-            .get(format!("{GH_API}{path}"))
+            .get(format!("{}{path}", github_api_base()))
             .headers(self.headers(accept, false)?)
             .send()
             .await
@@ -164,7 +163,7 @@ impl GitHubPrClient {
     async fn post_json(&self, path: &str, body: &Value) -> Result<Value> {
         let response = self
             .client
-            .post(format!("{GH_API}{path}"))
+            .post(format!("{}{path}", github_api_base()))
             .headers(self.headers("application/vnd.github+json", true)?)
             .json(body)
             .send()
@@ -195,7 +194,7 @@ impl GitHubPrClient {
     ) -> Result<Value> {
         let response = self
             .client
-            .post(format!("{GH_API}{path}"))
+            .post(format!("{}{path}", github_api_base()))
             .headers(self.headers(accept, true)?)
             .json(body)
             .send()
@@ -217,7 +216,7 @@ impl GitHubPrClient {
     async fn patch_json(&self, path: &str, body: &Value) -> Result<Value> {
         let response = self
             .client
-            .patch(format!("{GH_API}{path}"))
+            .patch(format!("{}{path}", github_api_base()))
             .headers(self.headers("application/vnd.github+json", true)?)
             .json(body)
             .send()

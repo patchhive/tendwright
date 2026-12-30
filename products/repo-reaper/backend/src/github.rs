@@ -1,5 +1,6 @@
 use anyhow::{anyhow, Result};
 use patchhive_github_pr::GitHubPrClient;
+use patchhive_product_core::github_api::github_api_base;
 use patchhive_product_core::github_auth::{github_write_token, REPO_REAPER_GITHUB_TOKEN_RW};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, USER_AGENT};
 use reqwest::Client;
@@ -7,8 +8,6 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio::time::sleep;
-
-const GH_API: &str = "https://api.github.com";
 
 pub fn repo_reaper_github_token() -> Option<String> {
     github_write_token(REPO_REAPER_GITHUB_TOKEN_RW)
@@ -72,7 +71,7 @@ pub async fn gh_get(
     token: Option<&str>,
 ) -> Result<Value> {
     let resp = http
-        .get(format!("{GH_API}{path}"))
+        .get(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
         .query(params)
         .send()
@@ -91,7 +90,7 @@ pub async fn gh_post(
     token: Option<&str>,
 ) -> Result<Value> {
     let resp = http
-        .post(format!("{GH_API}{path}"))
+        .post(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
         .json(body)
         .send()
@@ -128,7 +127,7 @@ pub async fn gh_patch(
     token: Option<&str>,
 ) -> Result<Value> {
     let resp = http
-        .patch(format!("{GH_API}{path}"))
+        .patch(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
         .json(body)
         .send()
@@ -160,7 +159,7 @@ pub async fn gh_patch(
 
 pub async fn gh_delete(http: &Client, path: &str, token: Option<&str>) -> Result<()> {
     let resp = http
-        .delete(format!("{GH_API}{path}"))
+        .delete(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
         .send()
         .await?;

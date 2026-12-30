@@ -4,21 +4,14 @@
 //   scripts/release-test/main-jobs.mjs <image> <product> [<product> ...]
 //   scripts/release-test/main-jobs.mjs ghcr.io/patchhive/mergekeeper:local merge-keeper
 //
-// The image's own program runs with one change: a copy of it has the GitHub address
-// swapped for one of the same length. A setting for that would let a mistake send a real
-// token to another server, so there is none.
-import { execFile, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { promisify } from "node:util";
+// The image runs unchanged. PATCHHIVE_TEST_GITHUB_API_URL points it at the fake, and
+// accepts only names under .test, which do not exist on the internet.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { docker, startProduct } from "./container.mjs";
 
 const NODE_IMAGE = readFileSync("docker/tendwright.Dockerfile", "utf8").match(/^ARG NODE_IMAGE=(.+)$/m)[1];
-const REAL = "https://api.github.com";
-const FAKE = "http://api.github.test";
-const KEY = "release-test-key";
-const KEY_HASH = { "signal-hive": "SIGNAL_API_KEY_HASH", "trust-gate": "TRUST_API_KEY_HASH" };
+const FAKE_HOST = "github.test";
 const repo = "acme/calc";
 const pr = { repo, pr_number: 7 };
 
@@ -87,66 +80,35 @@ const unknown = products.filter(product => !JOBS[product]);
 if (unknown.length) throw new Error(`No main job is defined for ${unknown.join(", ")}`);
 
 const id = `patchhive-jobs-${process.pid}`;
-const work = mkdtempSync(join(tmpdir(), "main-jobs-"));
-const program = join(work, "patchhive-backend");
-const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
-const dockerAsync = async (...args) => (await promisify(execFile)("docker", args)).stdout.trim();
 const started = [];
-
-function redirectedProgram() {
-  const box = docker("create", image);
-  docker("cp", "--quiet", `${box}:/usr/local/bin/patchhive-backend`, program);
-  docker("rm", box);
-  const bytes = readFileSync(program);
-  let count = 0;
-  for (let at = bytes.indexOf(REAL); at >= 0; at = bytes.indexOf(REAL, at)) {
-    bytes.write(FAKE, at);
-    count += 1;
-  }
-  if (!count) throw new Error("The GitHub address was not found in the program");
-  writeFileSync(program, bytes);
-  chmodSync(program, 0o755);
-}
-
-async function request(url, options) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(60_000) });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`${url} answered ${response.status}: ${text.slice(0, 400)}`);
-  return JSON.parse(text);
-}
 
 async function run(product) {
   const name = `${id}-${product}`;
-  const prefix = product.replaceAll("-", "_").toUpperCase();
   const { path, body, found } = JOBS[product];
   started.push(name);
-  await dockerAsync("run", "--detach", "--name", name, "--network", id, "--publish", "127.0.0.1::8100",
-    "--cap-drop", "ALL", "--read-only", "--tmpfs", "/tmp", "--security-opt", "no-new-privileges",
-    "--volume", `${program}:/usr/local/bin/patchhive-backend:ro`,
-    "--volume", `${resolve("crates")}:/checkouts:ro`,
-    "--env", `PATCHHIVE_PRODUCTS=${product}`,
-    "--env", `${KEY_HASH[product] ?? `${prefix}_API_KEY_HASH`}=${createHash("sha256").update(KEY).digest("hex")}`,
-    "--env", "PATCHHIVE_GITHUB_TOKEN_RO=release-test",
-    image);
-  const base = `http://${await dockerAsync("port", name, "8100/tcp")}/api/products/${product}`;
-  for (let tries = 0; ; tries += 1) {
-    if ((await fetch(`${base}/health`).catch(() => null))?.ok) break;
-    if (tries === 60) throw new Error("never became healthy");
-    await new Promise(done => setTimeout(done, 500));
+  const ask = await startProduct({
+    image,
+    product,
+    name,
+    options: [
+      "--network", id,
+      "--env", `PATCHHIVE_TEST_GITHUB_API_URL=http://${FAKE_HOST}`,
+      "--env", "PATCHHIVE_GITHUB_TOKEN_RO=release-test",
+      "--volume", `${resolve("crates")}:/checkouts:ro`,
+    ],
+  });
+  const answer = await ask(path, body);
+  if (answer.status !== 200 || !found(answer.body)) {
+    throw new Error(`wrong answer: ${answer.status} ${JSON.stringify(answer.body).slice(0, 2500)}`);
   }
-  const headers = { "content-type": "application/json", "x-api-key": KEY };
-  const result = await request(base + path, { method: "POST", headers, body: JSON.stringify(body) });
-  if (!found(result)) throw new Error(`wrong answer: ${JSON.stringify(result).slice(0, 2500)}`);
-  const { runs } = await request(`${base}/runs`, { headers });
-  if (!runs?.length) throw new Error("the result was not saved");
+  if (!(await ask("/runs")).body.runs?.length) throw new Error("the result was not saved");
 }
 
 let failed = 0;
 try {
-  redirectedProgram();
   docker("network", "create", id);
   started.push(`${id}-github`);
-  docker("run", "--detach", "--name", `${id}-github`, "--network", id, "--network-alias", new URL(FAKE).hostname,
+  docker("run", "--detach", "--name", `${id}-github`, "--network", id, "--network-alias", FAKE_HOST,
     "--volume", `${resolve("scripts/release-test/fake-github.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
   await Promise.all(products.map(async product => {
     try {
@@ -161,6 +123,5 @@ try {
 } finally {
   for (const name of started) docker("rm", "--force", "--volumes", name);
   docker("network", "rm", id);
-  rmSync(work, { recursive: true, force: true });
 }
 process.exitCode = failed ? 1 : 0;

@@ -415,7 +415,10 @@ pub(super) async fn validate_github_token(
 
     let response = state
         .client
-        .get("https://api.github.com/user")
+        .get(format!(
+            "{}/user",
+            patchhive_product_core::github_api::github_api_base()
+        ))
         .header("Authorization", format!("Bearer {token}"))
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")

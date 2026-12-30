@@ -61,7 +61,12 @@ and shared page libraries affect every image that uses them.
 
 The Images workflow builds the affected images on x86-64 and ARM64 machines. It starts each
 one with `scripts/smoke-image.sh`, then `scripts/release-test/main-jobs.mjs` has each product
-do its main job alone against a fake GitHub.
+do its main job alone against a fake GitHub. For an image with RefactorScout,
+`scripts/release-test/scan-locations.mjs` checks where it may and may not scan.
+
+The images run unchanged in these tests. `PATCHHIVE_TEST_GITHUB_API_URL` points them at the
+fake GitHub. It accepts only names that end in `.test`, which never exist on the internet, so
+a mistake cannot send a real token to another server. Any other value stops the start.
 
 ## Add a product image
 

@@ -154,7 +154,7 @@ function answer(path, query) {
 }
 
 createServer((request, response) => {
-  const url = new URL(request.url, "http://api.github.test");
+  const url = new URL(request.url, "http://github.test");
   console.log(request.method, request.url);
   const send = (status, body) => {
     response.writeHead(status, { "content-type": typeof body === "string" ? "text/plain" : "application/json" });

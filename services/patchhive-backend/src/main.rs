@@ -63,6 +63,7 @@ async fn main() -> Result<()> {
     init_tracing();
 
     let config = Config::from_env()?;
+    patchhive_product_core::github_api::check_github_api_setting()?;
     let bind_addr = config.bind_addr;
     let mut ai_gateway = ai_gateway_process::LocalAiGatewayProcess::start().await?;
     products::init_enabled_products(&config).await?;

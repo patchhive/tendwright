@@ -11,7 +11,6 @@ use std::{
 };
 use tokio::sync::Mutex;
 
-const GITHUB_API_USER: &str = "https://api.github.com/user";
 pub const PATCHHIVE_GITHUB_TOKEN_RO: &str = "PATCHHIVE_GITHUB_TOKEN_RO";
 pub const REPO_REAPER_GITHUB_TOKEN_RW: &str = "REPO_REAPER_GITHUB_TOKEN_RW";
 const LEGACY_BOT_GITHUB_TOKEN: &str = "BOT_GITHUB_TOKEN";
@@ -152,7 +151,7 @@ async fn shared_answer<F: Future<Output = Result<GitHubIdentity>>>(
 
 pub async fn verify_github_token_value(client: &Client, token: &str) -> Result<GitHubIdentity> {
     let response = client
-        .get(GITHUB_API_USER)
+        .get(format!("{}/user", crate::github_api::github_api_base()))
         .headers(github_headers(token)?)
         .timeout(Duration::from_secs(15))
         .send()

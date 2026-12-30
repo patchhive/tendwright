@@ -189,7 +189,10 @@ pub(crate) async fn observe_github_rate(
     };
     let response = match state
         .client
-        .get("https://api.github.com/rate_limit")
+        .get(format!(
+            "{}/rate_limit",
+            patchhive_product_core::github_api::github_api_base()
+        ))
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .bearer_auth(token)

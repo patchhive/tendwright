@@ -78,5 +78,8 @@ jobs:
             scripts/smoke-image.sh "ghcr.io/patchhive/$image:local" "$api"
             read -ra jobs <<<"$products"
             node scripts/release-test/main-jobs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
+            if [[ " $products " == *" refactor-scout "* ]]; then
+              node scripts/release-test/scan-locations.mjs "ghcr.io/patchhive/$image:local"
+            fi
           done
           docker images 'ghcr.io/patchhive/*'
