@@ -1,9 +1,11 @@
 // orchestrate.rs — Main fix_one orchestrator
 
 use crate::github::repo_reaper_github_token;
+use patchhive_product_core::github_auth::verify_github_token_value;
 use patchhive_product_core::hivecore_policy::{
     check_repository_policy, PrReservationRequest, RepositoryPolicyDecisionRequest,
 };
+use patchhive_product_core::trust_gate::PublicationBlocked;
 use patchhive_product_core::write_authorization::{request_pr_budget, PrBudget, ValidatedChange};
 use serde_json::json;
 use uuid::Uuid;
@@ -14,6 +16,7 @@ use crate::db::{
     IssueAttemptFinish, IssueAttemptStart, IssueAttemptStatus, RejectedPatchRecord,
     RunArtifactInput,
 };
+use crate::failed_issues::issue_version;
 use crate::github::{
     gh_check_duplicate, gh_find_open_linked_pr, gh_upsert_repo_reaper_issue_comment, OpenLinkedPr,
 };
@@ -130,6 +133,7 @@ fn public_hold_reason(reason: &str) -> String {
         "no_changes" => "RepoReaper did not end with a commit-ready diff, so it did not open an empty pull request.".to_string(),
         "no_patch" => "RepoReaper could not produce a concrete patch for this issue from the available context.".to_string(),
         "patch_error" => "RepoReaper generated a candidate patch, but it could not apply cleanly enough to open a pull request.".to_string(),
+        "smith_patch_error" => "The review corrected the candidate patch, but the corrected patch could not be applied.".to_string(),
         "suite_policy_blocked" => "HiveCore repository policy blocked automation for this repository.".to_string(),
         "repository_policy_blocked" => "The owner opted out, this install's policy blocks the repository, or there is no recent opt-out list.".to_string(),
         "suite_policy_unavailable" => "HiveCore policy was configured but unavailable, so RepoReaper failed closed before repository automation.".to_string(),
@@ -228,14 +232,9 @@ async fn update_issue_status_comment(
         );
         return;
     }
-    if let Err(error) = gh_upsert_repo_reaper_issue_comment(
-        http,
-        &scope.repo,
-        scope.issue_num,
-        &body,
-        Some(bot_token),
-    )
-    .await
+    if let Err(error) =
+        gh_upsert_repo_reaper_issue_comment(http, &scope.repo, scope.issue_num, &body, bot_token)
+            .await
     {
         tracing::warn!(
             "RepoReaper managed issue comment update failed for {}/{}: {error:#}",
@@ -307,12 +306,13 @@ pub async fn fix_one(job: FixIssueJob) {
     let attempt_target = build_attempt_target(&issue);
     let attempt_id = Uuid::new_v4().to_string()[..12].to_string();
     let t_start = std::time::Instant::now();
-    let attempt_finisher = AttemptFinisher {
+    let mut attempt_finisher = AttemptFinisher {
         tx: &tx,
         issue: &issue,
         attempt_id: &attempt_id,
         started_at: &t_start,
         work_path: &scope.work_path,
+        issue_version: None,
     };
     let mut cost = 0.0f64;
 
@@ -322,7 +322,9 @@ pub async fn fix_one(job: FixIssueJob) {
         .clone()
         .filter(|value| !value.trim().is_empty())
         .or_else(repo_reaper_github_token)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     let bot_user = agents
         .reaper
         .bot_user
@@ -568,6 +570,14 @@ pub async fn fix_one(job: FixIssueJob) {
         issue_comment_attempting(&issue, &params.run_id, &attempt_id),
     )
     .await;
+    // Before the AI reads the comments, so that anything said after this counts as a change.
+    attempt_finisher.issue_version = async {
+        let bot = verify_github_token_value(&http, &bot_token).await?.login;
+        issue_version(&http, &issue, &bot, Some(&bot_token)).await
+    }
+    .await
+    .inspect_err(|error| tracing::warn!("could not read what {} says: {error:#}", scope.repo))
+    .ok();
 
     let issue_ctx = match clone_issue_repo(
         &http,
@@ -1045,6 +1055,7 @@ pub async fn fix_one(job: FixIssueJob) {
                         duration_seconds: Some(t_start.elapsed().as_secs_f64()),
                         confidence: sconf,
                     });
+                    attempt_finisher.remember_failure(&skip_reason);
                     let _ = tx.send(astatus(&smith.id, "idle", "")).await;
                     cleanup_work_path(&scope.work_path).await;
                     return;
@@ -1056,6 +1067,19 @@ pub async fn fix_one(job: FixIssueJob) {
                         crate::git_ops::apply_patch(&scope.work_path, &smith_review.final_patch)
                             .await;
                     if !applied {
+                        update_issue_status_comment(
+                            &http,
+                            &issue,
+                            &scope,
+                            &bot_token,
+                            issue_comment_held(
+                                &issue,
+                                &params.run_id,
+                                &attempt_id,
+                                "smith_patch_error",
+                            ),
+                        )
+                        .await;
                         attempt_finisher
                             .skipped_with_error(
                                 "smith_patch_error",
@@ -1406,6 +1430,11 @@ pub async fn fix_one(job: FixIssueJob) {
     {
         Ok(review) => review,
         Err(error) => {
+            let reason = if error.is::<PublicationBlocked>() {
+                "trust_gate_blocked"
+            } else {
+                "trust_gate_unavailable"
+            };
             let detail = format!("TrustGate blocked publication: {error:#}");
             artifact(
                 &params.run_id,
@@ -1421,12 +1450,12 @@ pub async fn fix_one(job: FixIssueJob) {
                 &issue,
                 &scope,
                 &bot_token,
-                issue_comment_held(&issue, &params.run_id, &attempt_id, "trust_gate_blocked"),
+                issue_comment_held(&issue, &params.run_id, &attempt_id, reason),
             )
             .await;
             attempt_finisher
                 .skipped_with_error(
-                    "trust_gate_blocked",
+                    reason,
                     Some(&detail),
                     cost,
                     Some(&smith_review.final_patch),

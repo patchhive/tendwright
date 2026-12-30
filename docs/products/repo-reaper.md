@@ -82,7 +82,7 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
   1. **Fork** the upstream repo via GitHub API, and bring an existing fork up to date. The attempt stops if that fails, or if the fork's default branch has commits of its own
   2. **Clone** (depth=10) using `GIT_ASKPASS` with the bot token and no ambient Git credential helper
   3. **Branch** (`reaper/issue-{N}`)
-  4. **Comment** on the issue announcing the hunt
+  4. **Comment** on the issue announcing the hunt, or update the comment from an earlier one
   5. **Judge** selects relevant files by analysing the repo structure
   6. **Reaper** generates a unified diff patch via AI
   7. **Self-heal**: if `git apply --check` fails, the Reaper retries with the error context
@@ -338,9 +338,18 @@ patch attempt, or other repository write. If Scout scoring is unavailable, the
 write pipeline fails closed regardless of the configured threshold. Dry Stalk
 continues to retain and analyze the complete bounded candidate set.
 
-For an eligible issue, RepoReaper maintains one status comment per attempt. The
-same comment moves from `attempting fix` to the final held, error, or pull-request
-outcome; progress and outcome must not create separate timeline comments.
+RepoReaper keeps one status comment per issue, and every later attempt updates it.
+The comment moves from `attempting fix` to the held, error, or pull-request outcome.
+It is recognized by its hidden marker and by its author, which must be the bot's own
+account. If GitHub cannot say whether the comment exists, nothing is posted. Older
+versions left one comment per attempt; the newest of those is updated and the others
+stay as they are.
+
+A hunt skips an issue that RepoReaper could not fix in the last 7 days, before Scout
+scoring, unless somebody has edited the issue or commented since. The candidate shows
+as `held` with the reason, and the run history records it. An outage, a spent budget
+or a policy refusal is not such a failure. The rule holds for every schedule and for
+discovery. A run that an operator or HiveCore aims at one repository tries again.
 
 OpenRouter patch and review calls request low-effort, excluded reasoning, while
 small deterministic Scout-scoring and connectivity contracts disable optional

@@ -40,6 +40,7 @@ patchhive_product_core::define_api_key_auth_module! {
 }
 
 pub mod db;
+pub mod failed_issues;
 pub mod fix_worker;
 pub mod git_ops;
 pub mod github;

@@ -503,6 +503,7 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         "title": issue["title"], "body": issue["body"].as_str().unwrap_or("").chars().take(500).collect::<String>(),
         "labels": ["bug"], "comments": 0, "created": issue.get("created_at"),
         "url": issue.get("html_url"), "repo": repo, "repo_url": "",
+        "text_version": crate::failed_issues::text_version(&issue),
         "status": "queued", "fixability_score": 0, "fixability_reason": "awaiting Scout scoring",
     });
 
