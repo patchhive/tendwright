@@ -126,7 +126,7 @@ they are not hidden to improve a score.
 The hosted-service MVP currently implements install registration,
 per-install update credentials, authenticated heartbeat and smoke ingestion,
 sanitized public-demo reads, GitHub-verified repository-owner opt-out
-assertions/revocations, and the typed HiveCore opt-out feed.
+assertions/revocations, the public opt-out list, and the keyed opt-out feed.
 
 It does not yet implement HiveCore publishing, contribution ingestion and
 GitHub reconciliation, verified PR statistics, unlisted profiles, credential
@@ -497,8 +497,8 @@ Current non-HiveCore implementation:
 - Hosted-service MVP exists in `services/patchhive-registry/` with install
   registration, authenticated heartbeat and smoke ingestion, SQLite storage,
   shared PatchHive rate limiting, public-demo read endpoints, GitHub-verified
-  repository-owner opt-out assertions/revocations, and an authenticated typed
-  lifecycle feed for HiveCore.
+  repository-owner opt-out assertions/revocations, a public opt-out list that
+  every product reads, and an authenticated typed feed for older installs.
 - HiveCore is not required for either piece yet; Phase 1 and Phase 4 remain the
   HiveCore-specific work.
 

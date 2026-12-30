@@ -131,6 +131,7 @@ fn public_hold_reason(reason: &str) -> String {
         "no_patch" => "RepoReaper could not produce a concrete patch for this issue from the available context.".to_string(),
         "patch_error" => "RepoReaper generated a candidate patch, but it could not apply cleanly enough to open a pull request.".to_string(),
         "suite_policy_blocked" => "HiveCore repository policy blocked automation for this repository.".to_string(),
+        "repository_policy_blocked" => "The owner opted out, this install's policy blocks the repository, or there is no recent opt-out list.".to_string(),
         "suite_policy_unavailable" => "HiveCore policy was configured but unavailable, so RepoReaper failed closed before repository automation.".to_string(),
         "pr_budget_denied" => "HiveCore denied PR capacity because a product or suite budget is full.".to_string(),
         "pr_budget_unavailable" => "HiveCore PR budgeting was configured but unavailable, so RepoReaper did not open an unbudgeted pull request.".to_string(),
@@ -327,6 +328,30 @@ pub async fn fix_one(job: FixIssueJob) {
         .bot_user
         .clone()
         .unwrap_or_else(|| cfg("BOT_GITHUB_USER"));
+
+    if let Some(reason) = crate::db::github_write_refusal(&scope.repo) {
+        let _ = start_attempt(IssueAttemptStart {
+            attempt_id: &attempt_id,
+            run_id: &params.run_id,
+            target: &attempt_target,
+            reaper_agent: &agents.reaper.name,
+            smith_agent: agents.smith.as_ref().map(|smith| smith.name.as_str()),
+            gatekeeper_agent: &agents.gatekeeper.name,
+        });
+        artifact(
+            &params.run_id,
+            &attempt_id,
+            "policy",
+            "repository.write_refused",
+            "blocked",
+            &reason,
+            json!({"repo": scope.repo}),
+        );
+        attempt_finisher
+            .skipped_with_error("repository_policy_blocked", Some(&reason), cost, None, 0)
+            .await;
+        return;
+    }
 
     let repository_policy = match check_repository_policy(
         &http,

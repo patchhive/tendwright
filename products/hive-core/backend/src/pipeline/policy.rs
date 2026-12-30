@@ -82,11 +82,11 @@ pub(super) async fn save_repository_policies(
 }
 
 fn repository_policies_response() -> RepositoryPoliciesResponse {
-    let public_opt_out_sync = match db::public_opt_out_sync_state() {
+    let public_opt_out_sync = match db::public_opt_out_list_status() {
         Ok(Some(state)) => Observation::observed(state),
-        Ok(None) => Observation::not_observed("Public opt-out synchronization has not run yet."),
+        Ok(None) => Observation::not_observed("The public opt-out list has not been read yet."),
         Err(error) => Observation::failed(format!(
-            "Could not read public opt-out synchronization state: {error}"
+            "Could not read the state of the public opt-out list: {error:#}"
         )),
     };
     RepositoryPoliciesResponse {
@@ -162,9 +162,11 @@ pub(super) fn evaluate_repository_policy(
         reason: decision.reason,
         trusted: decision.trusted,
         operator_excluded: listed.operator_excluded,
-        // The store is consulted every time now, so this is genuinely checked
-        // rather than a field that was always false.
-        public_opt_out_checked: true,
+        // Only a recent list can show that nobody opted out.
+        public_opt_out_checked: db::public_opt_out_list_status()
+            .ok()
+            .flatten()
+            .is_some_and(|status| status.current),
         public_opted_out: listed.public_opt_out,
         chain: decision.chain,
         policy_version: decision.policy_version.to_string(),

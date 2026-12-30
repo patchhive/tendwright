@@ -1067,6 +1067,26 @@ pub fn repository_is_excluded(repo: &str) -> Result<bool> {
     )
 }
 
+/// Why RepoReaper may not write to this repository now, if so.
+///
+/// An unreadable answer is a refusal.
+pub fn github_write_refusal(repo: &str) -> Option<String> {
+    opt_out_list_refusal().or_else(|| match repository_is_excluded(repo) {
+        Ok(false) => None,
+        Ok(true) => Some(format!(
+            "{repo} opted out or is on this install's denylist. Nothing is written there."
+        )),
+        Err(error) => Some(format!("Could not read the repository policy: {error:#}")),
+    })
+}
+
+/// Why RepoReaper may not write to any repository now, if so.
+pub fn opt_out_list_refusal() -> Option<String> {
+    get_conn()
+        .and_then(|conn| patchhive_product_core::opt_out_list::write_refusal(&conn))
+        .unwrap_or_else(|error| Some(format!("Could not read the public opt-out list: {error:#}")))
+}
+
 /// Count a follow-up attempt against the pull request's cap.
 ///
 /// Recorded when the attempt starts, so a crashed or failed follow-up still

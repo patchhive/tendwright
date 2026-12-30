@@ -1035,6 +1035,12 @@ pub async fn execute_run(
     let http = state.http.clone();
     let agents_arc = state.agents.clone();
     let _active = claim_active_run(state.run_active.clone(), &tx).await?;
+    if let Some(reason) = crate::db::opt_out_list_refusal() {
+        let _ = tx
+            .send(sse("error", json!({ "msg": reason.clone() })))
+            .await;
+        return Err(reason);
+    }
 
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let run_cost = Arc::new(AtomicI64::new(0));

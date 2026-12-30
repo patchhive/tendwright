@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiFetch } from "./http";
 import {
+  describeOptOutList,
   fetchDiagnostics,
   saveRepositoryPolicies,
   saveSettings,
@@ -109,7 +110,7 @@ describe("control-plane writes", () => {
           updated_at: "2026-08-03T00:00:00Z",
         },
       ],
-      public_opt_out_sync: { state: "observed", value: {} },
+      public_opt_out_sync: { state: "not_observed", reason: "not read yet" },
     } satisfies RepositoryPoliciesResponse;
     mockedFetch.mockResolvedValue(response({ data: policies }));
 
@@ -175,5 +176,25 @@ describe("launcher and diagnostics wiring", () => {
     expect(diagnostics.suite.status).toBe("ok");
     expect(diagnostics.hiveCore.status).toBe("degraded");
     expect(diagnostics.startup).toEqual([{ level: "warn", msg: "token missing" }]);
+  });
+});
+
+describe("describeOptOutList", () => {
+  const checked_at = "2026-12-30T10:00:00Z";
+  const list = { list_from: checked_at, current: true, checked_at };
+
+  it("is calm only about a recent list without broken entries", () => {
+    const read = { ...list, state: "read" as const, active: 2, revoked: 1, rejected: 0 };
+    expect(describeOptOutList({ state: "observed", value: read })).toMatchObject({ warn: false });
+    expect(describeOptOutList({ state: "observed", value: { ...read, rejected: 1 } }).warn).toBe(true);
+    expect(describeOptOutList({ state: "observed", value: { ...read, current: false } }).text).toContain("writes nothing");
+  });
+
+  it("shows a failure and the switch that turns the list off", () => {
+    const failed = { ...list, state: "failed" as const, reason: "no answer", list_from: null, current: false };
+    const text = describeOptOutList({ state: "observed", value: failed }).text;
+    expect(text).toContain("no answer");
+    expect(text).toContain("writes nothing");
+    expect(describeOptOutList({ state: "observed", value: { ...list, state: "off" } }).text).toContain("Turned off");
   });
 });

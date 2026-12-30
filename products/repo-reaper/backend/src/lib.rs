@@ -101,7 +101,8 @@ pub async fn init_runtime() -> Result<()> {
     let state = AppState::new();
     restore_runtime_state(&state).await;
 
-    let checks = startup::validate_config(&state.http).await;
+    let mut checks = startup::validate_config(&state.http).await;
+    checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
     let _ = STARTUP_CHECKS.set(checks);
 
@@ -353,7 +354,12 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
 }
 
 async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(
+        json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
+            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            crate::db::db_path().as_ref(),
+        )}),
+    )
 }
 
 /// Advertised capabilities, callable in-process.

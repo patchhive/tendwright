@@ -971,8 +971,8 @@ Important env vars:
   enforcing client and fails closed when a configured HiveCore policy service
   is unavailable. The suite ceiling always wins. The Registry verifies GitHub
   repository-owner/admin authority for public opt-out assertions and revocations;
-  HiveCore ingests its authenticated typed lifecycle feed atomically and reports
-  not-configured, running, succeeded, failed, and unknown sync states explicitly.
+  every product reads its public list through `patchhive_product_core::opt_out_list`,
+  and RepoReaper writes nothing to GitHub without a list from the last 24 hours.
   The public website form and adoption by other future write-capable products
   remain incomplete. See
   `docs/hivecore-repository-safety-and-pr-budgets.md`.

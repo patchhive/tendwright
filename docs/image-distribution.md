@@ -63,6 +63,8 @@ The Images workflow builds the affected images on x86-64 and ARM64 machines. It 
 one with `scripts/smoke-image.sh`, then `scripts/release-test/main-jobs.mjs` has each product
 do its main job alone against a fake GitHub. For an image with RefactorScout,
 `scripts/release-test/scan-locations.mjs` checks where it may and may not scan.
+`scripts/release-test/opt-outs.mjs` checks that RepoReaper, SignalHive and RefactorScout, each
+alone, leave a repository on the public opt-out list alone.
 
 The images run unchanged in these tests. `PATCHHIVE_TEST_GITHUB_API_URL` points them at the
 fake GitHub. It accepts only names that end in `.test`, which never exist on the internet, so

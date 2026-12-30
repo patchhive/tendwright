@@ -93,6 +93,7 @@ async function run(product) {
     options: [
       "--network", id,
       "--env", `PATCHHIVE_TEST_GITHUB_API_URL=http://${FAKE_HOST}`,
+      "--env", `PATCHHIVE_OPT_OUT_FEED_URL=http://${FAKE_HOST}/opt-outs`,
       "--env", "PATCHHIVE_GITHUB_TOKEN_RO=release-test",
       "--volume", `${resolve("crates")}:/checkouts:ro`,
     ],

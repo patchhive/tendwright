@@ -69,7 +69,8 @@ pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
     let state = AppState::new();
-    let checks = startup::validate_config(&state.http).await;
+    let mut checks = startup::validate_config(&state.http).await;
+    checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
     let _ = STARTUP_CHECKS.set(checks);
     pipeline::start_scheduler(state);
@@ -245,7 +246,12 @@ async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
 }
 
 async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(
+        json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
+            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            crate::db::db_path().as_ref(),
+        )}),
+    )
 }
 
 async fn repo_lists() -> Json<serde_json::Value> {

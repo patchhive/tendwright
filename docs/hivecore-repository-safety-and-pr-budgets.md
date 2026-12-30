@@ -33,38 +33,33 @@ Repository owners should be able to opt out of all PatchHive automation from
 
 ### Implemented service surface
 
-The first version remains intentionally small:
-
-- one `repository_opt_outs` table;
-- two owner mutation endpoints; and
-- one authenticated HiveCore synchronization feed.
-
-Suggested table:
-
-```text
-repository_opt_outs
-  repository          TEXT PRIMARY KEY  -- normalized owner/repo
-  opted_out            INTEGER NOT NULL
-  github_actor         TEXT NOT NULL
-  verified_permission  TEXT NOT NULL
-  reason               TEXT NOT NULL DEFAULT ''
-  created_at           TEXT NOT NULL
-  updated_at           TEXT NOT NULL
-```
-
-Service endpoints:
+The registry (`services/patchhive-registry/`) keeps one record per repository, with GitHub's
+repository id and the full history. It has these endpoints:
 
 ```text
 POST   /v1/repository-opt-outs
 DELETE /v1/repository-opt-outs/:owner/:repo
+GET    /v1/public/repository-opt-outs
 GET    /v1/sync/repository-opt-outs
 ```
 
-The mutation endpoints verify the presented GitHub identity and current
-administrator access before asserting or revoking. The feed is protected by a
-separate machine secret and carries active, revoked, and unknown lifecycle
-evidence. HiveCore applies a valid feed transactionally; an unknown lifecycle
-or unsupported schema rolls the whole synchronization back.
+The first two verify the presented GitHub identity and current administrator access. A
+private repository is refused, because the list is public.
+
+Every product, alone or in Tendwright, reads the public list itself
+(`crates/patchhive-product-core/src/opt_out_list.rs`):
+
+- The list gives the repository, its state and the time. It names no person and gives no reason.
+- Withdrawn opt-outs stay on the list, so an install that missed the withdrawal still learns it.
+- Each entry counts by itself. A broken one is counted as rejected and does not stop the
+  others, and an unknown state counts as an opt-out.
+- RepoReaper writes nothing to GitHub without a list from the last 24 hours. Before its first
+  successful read it therefore writes nothing at all. Products that only read go on, with a
+  warning in their startup checks.
+- `PATCHHIVE_OPT_OUT_LIST=off` turns this off, and the startup checks say so.
+
+The keyed `/v1/sync` feed holds the full record. It remains for installs older than the
+public list.
 
 A future public form page should:
 

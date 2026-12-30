@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 
 const KEY = "release-test-key";
-const KEY_HASH = { "signal-hive": "SIGNAL_API_KEY_HASH", "trust-gate": "TRUST_API_KEY_HASH" };
+const KEY_HASH = { "repo-reaper": "REAPER_API_KEY_HASH", "signal-hive": "SIGNAL_API_KEY_HASH", "trust-gate": "TRUST_API_KEY_HASH" };
 
 export const docker = (...args) =>
   execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();

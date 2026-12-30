@@ -212,9 +212,56 @@ pub struct RepositoryOptOutFeed {
     pub assertions: Vec<RepositoryOptOutAssertion>,
 }
 
+/// The list every PatchHive install reads. It is public, so it holds no person and no reason.
+#[derive(Clone, Debug, Serialize)]
+pub struct PublicOptOutList {
+    pub schema_version: &'static str,
+    pub generated_at: String,
+    pub entries: Vec<PublicOptOutEntry>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PublicOptOutEntry {
+    pub repository: String,
+    pub state: String,
+    pub updated_at: String,
+}
+
+impl From<RepositoryOptOutAssertion> for PublicOptOutEntry {
+    fn from(assertion: RepositoryOptOutAssertion) -> Self {
+        Self {
+            state: assertion.lifecycle.kind().to_string(),
+            repository: assertion.repository,
+            updated_at: assertion.updated_at,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::RegistryMode;
+    use super::*;
+
+    #[test]
+    fn the_public_list_names_no_person_and_gives_no_reason() {
+        let entry = PublicOptOutEntry::from(RepositoryOptOutAssertion {
+            repository: "owner/repo".into(),
+            actor_login: "someone".into(),
+            reason: "private words".into(),
+            lifecycle: RepositoryOptOutState::Active {
+                asserted_at: "2026-12-30T10:00:00Z".into(),
+            },
+            verified_at: "2026-12-30T10:00:00Z".into(),
+            updated_at: "2026-12-30T10:00:00Z".into(),
+        });
+        assert_eq!(
+            serde_json::to_value(entry).unwrap(),
+            serde_json::json!({
+                "repository": "owner/repo",
+                "state": "active",
+                "updated_at": "2026-12-30T10:00:00Z",
+            })
+        );
+    }
 
     #[test]
     fn registry_mode_defaults_to_anonymous() {

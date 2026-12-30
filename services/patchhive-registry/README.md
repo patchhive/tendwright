@@ -29,8 +29,8 @@ PATCHHIVE_REGISTRY_DB_PATH=/tmp/patchhive-registry.db cargo run
 ```
 
 Set `PATCHHIVE_REGISTRY_OPT_OUT_SYNC_KEY` to a machine-random secret before
-exposing the repository-owner opt-out feed. HiveCore uses the same value as
-`PATCHHIVE_OPT_OUT_SYNC_KEY`.
+exposing the keyed opt-out feed. An install that reads it uses the same value as
+`PATCHHIVE_OPT_OUT_SYNC_KEY`. The public list needs no key.
 
 ## API
 
@@ -42,12 +42,16 @@ exposing the repository-owner opt-out feed. HiveCore uses the same value as
 - `GET /v1/public/installs/:public_slug`
 - `POST /v1/repository-opt-outs` — assert an opt-out after GitHub administrator verification
 - `DELETE /v1/repository-opt-outs/:owner/:repo` — revoke an assertion after the same verification
-- `GET /v1/sync/repository-opt-outs` — authenticated full lifecycle feed for HiveCore
+- `GET /v1/public/repository-opt-outs` — the list every PatchHive product reads: repository, state and time, with no person and no reason
+- `GET /v1/sync/repository-opt-outs` — keyed feed with the full record, for installs older than the public list
 
 The assert and revoke routes require the repository administrator's GitHub
 token as `Authorization: Bearer <github_token>`. The sync route requires
 `X-PatchHive-Opt-Out-Sync-Key` instead. Active and revoked assertions are both
 durable so an interrupted or stale consumer cannot invent the current state.
+
+The registry keeps GitHub's repository id, so an owner can withdraw an opt-out that was made
+before a rename. It refuses an opt-out for a private repository, because the list is public.
 
 Registration returns a one-time registry token. Send it on update endpoints as:
 
