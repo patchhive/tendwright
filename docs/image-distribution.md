@@ -5,7 +5,10 @@ Tendwright ships in two forms from one codebase and one build:
 - **Tendwright**: every product, with HiveCore at `/` and each other product at
   `/apps/<slug>/`.
 - **One image per product**: that product only, for someone who has no interest in the
-  rest.
+  rest. HiveCore has no image of its own, because it controls the others.
+
+[Decision 1](decisions/0001-hybrid-distribution.md) records why, what blocks publication and
+the plan.
 
 Both are the unified backend. Each product is a Cargo feature of
 `services/patchhive-backend`, so a product image contains only that product's code. The
@@ -36,6 +39,10 @@ product. Data from two separate products needs `consolidate-databases`.
 
 A folder mounted in place of the volume must be writable by user 10001.
 
+RefactorScout can scan only what is mounted under `/checkouts`, for example
+`--volume "$HOME/code:/checkouts:ro"`, or a GitHub repository. Anyone with its key can start
+a scan there.
+
 ## The setup code
 
 Creating the first key is normally allowed only from the same machine. Inside a
@@ -52,14 +59,15 @@ products still have a key each.
 A product's own code affects its image and Tendwright. The shared core, the backend host
 and shared page libraries affect every image that uses them.
 
-The Images workflow builds the affected images and starts each one with
-`scripts/smoke-image.sh`.
+The Images workflow builds the affected images on x86-64 and ARM64 machines. It starts each
+one with `scripts/smoke-image.sh`, then `scripts/release-test/main-jobs.mjs` has each product
+do its main job alone against a fake GitHub.
 
 ## Add a product image
 
 1. Copy the `mergekeeper` target in `docker/bake.hcl`. Use `base-git` only if the product
    runs `git`.
-2. Add its API path to the last step of `.github/workflows/images.yml`.
+2. Add its API path and main job to the last step of `.github/workflows/images.yml`.
 3. Add it to the fallback list in the same workflow.
 
 RepoReaper waits for the shared TrustGate engine. Without it, a RepoReaper-only install

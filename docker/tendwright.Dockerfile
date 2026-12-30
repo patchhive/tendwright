@@ -53,6 +53,8 @@ RUN apt-get update \
 
 FROM ${BASE} AS image
 ARG PRODUCTS
+# RefactorScout normally scans only for callers on the same machine, and in a container
+# nobody is. Keep both of its settings: without /checkouts it would read the data folder.
 COPY --from=web /web /web
 COPY --from=engine --chown=10001:10001 /out/data /var/lib/patchhive
 COPY --from=engine /out/patchhive-backend /usr/local/bin/patchhive-backend
@@ -62,7 +64,9 @@ ENV PATCHHIVE_BIND_ADDR=0.0.0.0:8100 \
     PATCHHIVE_ENV_FILE_CREATE=true \
     PATCHHIVE_SETUP_CODE_IN_LOG=true \
     PATCHHIVE_WEB_DIR=/web \
-    PATCHHIVE_PRODUCTS=${PRODUCTS}
+    PATCHHIVE_PRODUCTS=${PRODUCTS} \
+    REFACTOR_SCOUT_ALLOWED_ROOTS=/checkouts \
+    REFACTOR_SCOUT_ALLOW_REMOTE_FS=true
 WORKDIR /var/lib/patchhive
 USER 10001:10001
 VOLUME ["/var/lib/patchhive"]

@@ -1,0 +1,133 @@
+# Decision 1: Ship Tendwright and separate product images from one build
+
+- **Status:** accepted. Publication is on hold until the blockers below are cleared.
+- **Decided by:** Jeremy, 2026-12-30
+- **How it works in practice:** [Image distribution](../image-distribution.md)
+
+## Decision
+
+1. Tendwright ships as one suite image and as one image for each of eleven products. Both
+   come from one codebase, one Dockerfile and one target list. The products are compiled
+   into the unified backend as Cargo features.
+2. Someone who installs only RepoReaper never has to know that Tendwright exists. Moving up
+   means changing the image name and keeping the data volume.
+3. A change rebuilds only the images it affects.
+4. No older packaging is removed permanently until both forms have shipped and been measured.
+5. An image is published only after every product in it has done its main job inside that
+   image. A healthy container is not enough.
+6. TrustGate becomes a shared engine crate. TrustGate, RepoReaper and the suite all use it.
+   RepoReaper proves that it can review a patch before it spends anything on AI, then reviews
+   the actual patch again before publishing.
+
+## HiveCore has no image of its own, on purpose
+
+There are twelve products and eleven product images. HiveCore is the twelfth. It controls the
+other products, so alone it has no main job to do. Tendwright is how HiveCore ships.
+
+Someone who runs several separate products and wants HiveCore moves to Tendwright. Revisit
+this if people ask for HiveCore to manage products that run on other machines. The build can
+already compile HiveCore alone, so the decision is cheap to reverse.
+
+## The shared core stays one crate for now
+
+In the last 41 changes to `main` before commit `0897f90`, 21 would have rebuilt all twelve
+images. We replayed those changes against other ways of dividing the shared code:
+
+| Approach | Images built, of 492 | Changes that rebuild all 12 |
+| --- | --- | --- |
+| Today | 279 | 21 |
+| Shared core split into one crate per module | 272 | 20 |
+| `package-lock.json` read separately for each page | 246 | 18 |
+| Both | 239 | 17 |
+
+One crate for each of the 25 modules is the best that any split along today's module lines
+could do, and it saves 7 builds in 279. Eight changes touched the core. Seven of them changed
+modules that every product uses, such as sign-in, SQLite and repository policy. The other causes
+are dependency updates and the shared page libraries.
+
+So we do not split the core to save builds. We read the npm lockfile per page first, which
+saves more and touches only the selector. A split may still be right for clearer ownership.
+Measure again after 40 more changes to `main`, or when a full rebuild takes over 15 minutes.
+It took under 8 minutes on 4 cores.
+
+The count assumes every changed module matters to each product that uses it, directly or
+through another module. It does not try to divide a module.
+
+## ARM64 is a supported target
+
+Every image is built for x86-64 and 64-bit ARM, which covers Apple Silicon under Docker
+Desktop, ARM servers and a Raspberry Pi with a 64-bit system. 32-bit ARM is not supported.
+
+- All four pinned base images already include 64-bit ARM.
+- GitHub's ARM runners are free for public repositories and have the same 4 cores and 16 GB,
+  so each kind builds and is tested on its own hardware, without emulation.
+- Publishing joins the two builds under one tag.
+- Raspberry Pi 5 systems can use 16 KB memory pages, which break programs that include some
+  builds of jemalloc. Ours uses the system allocator. A run on a real Pi is still required
+  before we claim support for it.
+
+## What a product must do before its image is published
+
+`scripts/release-test/main-jobs.mjs` starts the image with one product enabled, asks for its
+main job against a fake GitHub, and checks the answer and that it was saved.
+
+| Product | Main job in the test | State |
+| --- | --- | --- |
+| DepTriage | Ranks a vulnerable dependency as "update now" | passes |
+| FlakeSting | Finds the step that fails in 3 of 10 runs | passes |
+| MergeKeeper | Holds a pull request with an open review thread | passes |
+| RefactorScout | Finds refactoring work in a mounted folder | passes, after a fix |
+| ReleaseSentry | Judges a release from its CI and changelog | passes |
+| RepoMemory | Learns from review feedback that repeats | passes |
+| ReviewBee | Turns an open thread into a checklist item | passes |
+| SignalHive | Finds a repository with stale bugs | passes |
+| TrustGate | Reviews a pull request's diff | passes |
+| VulnTriage | Ranks a vulnerability as "fix now" | passes |
+| RepoReaper | Opens a reviewed draft pull request | **blocked**, see below |
+| HiveCore | Starts one job in another product and records its real result | not written |
+
+The first run found a fault that the health check had missed: RefactorScout refused every scan
+in a container, because Docker makes each visitor look remote.
+
+The test reads only. It does not cover posting to GitHub, cloning with git, or AI providers.
+Before the first release, each product also runs once against a real test repository.
+
+## Publication blockers
+
+| Blocker | Holds back | State |
+| --- | --- | --- |
+| First key refused in containers, and lost on update | all | fixed with this record |
+| RefactorScout refuses every scan in containers | RefactorScout, Tendwright | fixed with this record |
+| No tested release path: versions, signatures, scheduled security rebuilds | all | open |
+| ARM64 not run on a real Raspberry Pi | the claim of Pi support | open |
+| MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | open |
+| Public opt-out list is read only by HiveCore | RepoReaper, SignalHive, RefactorScout | open |
+| RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | open |
+| RepoReaper has no limit of its own on open pull requests | RepoReaper | open |
+| RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | open |
+| HiveCore can record a refused or failed run as finished, and the approved issue may not be the one fixed | Tendwright | open |
+| A two-repository scan can fail when findings share an id | Tendwright | open |
+
+## Remediation plan
+
+Each step can ship alone. Nothing is published before step 4.
+
+| Step | Work | Done when |
+| --- | --- | --- |
+| 1. First two images | The build, first-key fix, main-job test and both processor types | Tendwright and MergeKeeper pass on x86-64 and ARM64 |
+| 2. Small repairs | MergeKeeper's own status, the old fork copy, shared finding ids, and the npm lockfile per page | Each has a test that failed before the repair |
+| 3. Remaining nine read-only images | Add targets and main jobs. Move the opt-out reader into the shared core first, for SignalHive and RefactorScout | Every image passes its main job, and an opted-out repository is refused |
+| 4. Release path | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
+| 5. Publish MergeKeeper | Jeremy approves the first publication | A new user gets a real answer by following only the install page |
+| 6. RepoReaper | Shared TrustGate engine, checks before AI spending, a local pull request limit | Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
+| 7. Publish Tendwright | True results for work that HiveCore starts, plus a main-job test for HiveCore | Finished, failed and refused jobs each show as themselves |
+| 8. Review older packaging | Measure real installs and updates of both forms | Jeremy decides what, if anything, to remove |
+
+The other products can be published after step 5 as each one clears its own blockers.
+
+## What this costs
+
+- Every image waits for the slowest check that covers it, on two kinds of processor.
+- Shared code changes still rebuild most images.
+- Each product needs a main-job test that is kept up to date.
+- Until step 8 there are two packaging systems to keep working.

@@ -1,6 +1,7 @@
 name: Images
 
-# Builds and starts the images a change affects. It does not publish them.
+# Builds the images a change affects, starts them, and has each product do its main job.
+# It does not publish them.
 
 on:
   push:
@@ -17,7 +18,11 @@ concurrency:
 
 jobs:
   images:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
 
     steps:
@@ -56,17 +61,22 @@ jobs:
           read -ra targets <<<"$IMAGES"
           docker buildx bake --file docker/bake.hcl --load "${targets[@]}"
 
-      - name: Start and check
+      - name: Start, and do each main job
         if: steps.select.outputs.images != ''
         env:
           IMAGES: ${{ steps.select.outputs.images }}
         run: |
           for image in $IMAGES; do
             case "$image" in
-              tendwright) api=/api ;;
-              mergekeeper) api=/api/products/merge-keeper ;;
-              *) echo "No smoke path for $image" >&2; exit 1 ;;
+              tendwright)
+                api=/api
+                products="dep-triage flake-sting merge-keeper refactor-scout release-sentry repo-memory review-bee signal-hive trust-gate vuln-triage"
+                ;;
+              mergekeeper) api=/api/products/merge-keeper products=merge-keeper ;;
+              *) echo "No checks are defined for $image" >&2; exit 1 ;;
             esac
             scripts/smoke-image.sh "ghcr.io/patchhive/$image:local" "$api"
+            read -ra jobs <<<"$products"
+            node scripts/release-test/main-jobs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
           done
           docker images 'ghcr.io/patchhive/*'
