@@ -21,28 +21,33 @@ function affected(path, change = file => appendFileSync(file, "\n")) {
   return JSON.parse(run("node", "scripts/affected-images.mjs", base, "HEAD"));
 }
 
-const both = ["tendwright", "mergekeeper"];
+const all = JSON.parse(run("node", "scripts/affected-images.mjs", "--all"));
+const suite = "tendwright";
+const both = [suite, "mergekeeper"];
 for (const [path, expected] of [
   ["products/merge-keeper/backend/src/lib.rs", both],
   ["products/merge-keeper/frontend/src/App.jsx", both],
-  ["products/signal-hive/backend/src/lib.rs", ["tendwright"]],
-  ["products/signal-hive/frontend/src/App.jsx", ["tendwright"]],
-  ["crates/patchhive-product-core/src/auth.rs", both],
-  ["crates/patchhive-github-pr/src/client.rs", both],
-  ["crates/patchhive-github-security/src/lib.rs", ["tendwright"]],
-  ["packages/ui/src/index.js", both],
-  ["packages/ai-models/src/index.js", ["tendwright"]],
-  ["services/patchhive-backend/src/routes.rs", both],
+  ["products/signal-hive/backend/src/lib.rs", [suite, "signalhive"]],
+  ["products/signal-hive/frontend/src/App.jsx", [suite, "signalhive"]],
+  // These two have no image of their own.
+  ["products/hive-core/backend/src/lib.rs", [suite]],
+  ["products/repo-reaper/backend/src/lib.rs", [suite]],
+  ["crates/patchhive-product-core/src/auth.rs", all],
+  ["crates/patchhive-github-pr/src/client.rs", [suite, "mergekeeper", "reviewbee", "trustgate"]],
+  ["crates/patchhive-github-security/src/lib.rs", [suite, "deptriage", "vulntriage"]],
+  ["packages/ui/src/index.js", all],
+  ["packages/ai-models/src/index.js", [suite]],
+  ["services/patchhive-backend/src/routes.rs", all],
   ["services/patchhive-launcher/src/main.rs", []],
-  ["docker/tendwright.Dockerfile", both],
-  ["scripts/release-test/main-jobs.mjs", both],
-  ["scripts/smoke-image.sh", both],
-  [".github/workflows/images.yml", both],
+  ["docker/tendwright.Dockerfile", all],
+  ["scripts/release-test/main-jobs.mjs", all],
+  ["scripts/smoke-image.sh", all],
+  [".github/workflows/images.yml", all],
   ["scripts/tag-release.sh", []],
   ["docs/README.md", []],
   ["products/merge-keeper/README.md", []],
 ]) {
-  test(`${path} -> ${expected.join(", ") || "nothing"}`, () => {
+  test(`${path} -> ${expected === all ? "every image" : expected.join(", ") || "nothing"}`, () => {
     assert.deepEqual(affected(path), expected);
   });
 }
@@ -50,8 +55,8 @@ for (const [path, expected] of [
 test("a locked version matters only to the images that use it", () => {
   const lock = readLock => file => writeFileSync(file, readLock(readFileSync(file, "utf8")));
   const bump = name => lock(text => text.replace(new RegExp(`(name = "${name}"\\nversion = )"[^"]+"`), '$1"99.0.0"'));
-  assert.deepEqual(affected("Cargo.lock", bump("glob")), ["tendwright"]);
-  assert.deepEqual(affected("Cargo.lock", bump("rusqlite")), both);
+  assert.deepEqual(affected("Cargo.lock", bump("glob")), [suite, "trustgate"]);
+  assert.deepEqual(affected("Cargo.lock", bump("rusqlite")), all);
 });
 
 test("a locked npm version matters only to the pages that use it", () => {
@@ -62,9 +67,9 @@ test("a locked npm version matters only to the pages that use it", () => {
     writeFileSync(file, `${JSON.stringify(lock, null, 2)}\n`);
   };
   // Only HiveCore's page uses it.
-  assert.deepEqual(affected("package-lock.json", bump("node_modules/@radix-ui/react-alert-dialog")), ["tendwright"]);
-  assert.deepEqual(affected("package-lock.json", bump("products/signal-hive/frontend/node_modules/react")), ["tendwright"]);
+  assert.deepEqual(affected("package-lock.json", bump("node_modules/@radix-ui/react-alert-dialog")), [suite]);
+  assert.deepEqual(affected("package-lock.json", bump("products/signal-hive/frontend/node_modules/react")), [suite, "signalhive"]);
   assert.deepEqual(affected("package-lock.json", bump("products/merge-keeper/frontend/node_modules/react")), both);
   // Vite's own dependency, so it takes two steps to find.
-  assert.deepEqual(affected("package-lock.json", bump("node_modules/rolldown")), both);
+  assert.deepEqual(affected("package-lock.json", bump("node_modules/rolldown")), all);
 });

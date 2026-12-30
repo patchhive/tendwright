@@ -23,6 +23,7 @@ use crate::db::{
     finish_run, get_conn, get_lifetime_cost, record_run_artifact, save_dry_stalk_run, start_run,
     RunArtifactInput, RunStart, RunStatus,
 };
+use crate::failed_issues::{hold_unchanged, text_version};
 use crate::fix_worker::{
     alog, astatus, fix_one, sse, FixAgentPools, FixIssueJob, FixParams, FixRunContext,
 };
@@ -60,6 +61,9 @@ pub struct RunRequest {
     /// owner limits themselves are always resolved by HiveCore.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hivecore_mandate_id: Option<String>,
+    /// Try issues again that just failed. Not part of a request: `run` sets it.
+    #[serde(skip)]
+    pub retry_failed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,7 +153,7 @@ fn effective_cost_budget(requested: f64, configured_ceiling: f64) -> f64 {
     }
 }
 
-fn persist_run_phase(run_id: &str, phase: &str, message: &str) {
+pub(crate) fn persist_run_phase(run_id: &str, phase: &str, message: &str) {
     if let Err(error) = record_run_artifact(RunArtifactInput {
         run_id,
         attempt_id: None,
@@ -315,10 +319,17 @@ async fn collect_targets(
     filters: &RepoScopePolicy,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
     run_cost: Option<&Arc<AtomicI64>>,
+    hunt: Option<&str>,
 ) -> (Vec<Value>, Vec<Value>, Vec<Value>, bool) {
     let (repos, mut issues) = discover(http, req, scout, filters, tx).await;
 
+    // Before scoring, which costs money too.
+    let held = match hunt {
+        Some(run_id) if !req.retry_failed => hold_unchanged(http, &mut issues, run_id).await,
+        _ => Vec::new(),
+    };
     let scoring_available = score_discovered_issues(http, &mut issues, scout, tx, run_cost).await;
+    issues.extend(held);
     let fixable = issues
         .iter()
         .take(req.max_issues)
@@ -335,7 +346,7 @@ pub(crate) fn classify_write_eligibility(
     max_issues: usize,
 ) -> Vec<Value> {
     let threshold = min_fixability_score.clamp(0, 100);
-    for issue in issues.iter_mut() {
+    for issue in issues.iter_mut().filter(|issue| issue["status"] != "held") {
         let score = issue["fixability_score"].as_i64().unwrap_or(0);
         let (status, reason) = if !scoring_available {
             (
@@ -657,6 +668,7 @@ async fn discover_repositories(
                         "labels": iss["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect::<Vec<_>>(),
                         "comments": iss["comments"], "created": iss["created_at"],
                         "url": iss["html_url"], "repo": full_name, "repo_url": repo["html_url"],
+                        "text_version": text_version(iss),
                         "status": "queued", "fixability_score": null, "fixability_reason": "",
                     }));
                 }
@@ -817,6 +829,7 @@ async fn discover_target_repo(
                     "labels": iss["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect::<Vec<_>>(),
                     "comments": iss["comments"], "created": iss["created_at"],
                     "url": iss["html_url"], "repo": target_repo, "repo_url": repo["html_url"],
+                    "text_version": text_version(iss),
                     "status": "queued", "fixability_score": null, "fixability_reason": "",
                 }));
             }
@@ -884,6 +897,7 @@ pub async fn execute_dry_run(
         &filters,
         &tx,
         Some(&run_cost),
+        None,
     )
     .await;
     let eligible = classify_write_eligibility(
@@ -1018,8 +1032,11 @@ pub async fn execute_dry_run(
 
 pub async fn run(
     State(state): State<AppState>,
-    axum::Json(req): axum::Json<RunRequest>,
+    axum::Json(mut req): axum::Json<RunRequest>,
 ) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    // An operator, or HiveCore with an approval, aimed this run at one repository.
+    req.retry_failed = req.target_selection_mode != Some(TargetSelectionMode::Discovery)
+        && normalized_target_repo(&req).is_some();
     let (tx, rx) = mpsc::channel(256);
     tokio::spawn(execute_run(state, req, tx.clone()));
 
@@ -1080,7 +1097,7 @@ pub async fn execute_run(
 
     let (repos, mut all_issues, _ranked, scoring_available) = with_cost_budget(
         ai_budget.clone(),
-        collect_targets(&http, &req, &team.scout, &filters, &tx, None),
+        collect_targets(&http, &req, &team.scout, &filters, &tx, None, Some(&run_id)),
     )
     .await;
     let fixable = classify_write_eligibility(
@@ -1210,6 +1227,7 @@ mod tests {
             cost_budget_usd: 0.5,
             retry_count: 3,
             hivecore_mandate_id: None,
+            retry_failed: false,
         };
 
         assert_eq!(

@@ -3,6 +3,7 @@
 // opt-out list alone.
 //
 //   scripts/release-test/opt-outs.mjs <image> <product> [<product> ...]
+//   scripts/release-test/opt-outs.mjs <image> all
 //
 // Every check also runs with an empty list, where the product must do its job. So a
 // product that is broken cannot pass as one that respects the list.
@@ -54,7 +55,8 @@ async function reaperRun(ask) {
   return run.body;
 }
 
-const [image, ...products] = process.argv.slice(2);
+const [image, ...names] = process.argv.slice(2);
+const products = names[0] === "all" ? Object.keys(CHECKS) : names;
 if (!image || !products.length || products.some(product => !CHECKS[product])) {
   console.error(`usage: scripts/release-test/opt-outs.mjs <image> <${Object.keys(CHECKS).join(" | ")}> ...`);
   process.exit(2);

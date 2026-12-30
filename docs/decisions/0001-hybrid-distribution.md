@@ -131,9 +131,9 @@ Each step can ship alone. Nothing is published before step 4.
 
 | Step | Work | Done when |
 | --- | --- | --- |
-| 1. First two images | The build, first-key fix, main-job test and both processor types | Tendwright and MergeKeeper pass on x86-64 and ARM64 |
-| 2. Opt-outs and small repairs | The opt-out reader in the shared core, then MergeKeeper's own status, the old fork copy, shared finding ids, and the npm lockfile per page | An opted-out repository is refused by RepoReaper, SignalHive and RefactorScout alone, and each repair has a test that failed before it |
-| 3. Remaining nine read-only images | Add targets, main jobs and an opt-out check | Every image passes its main job, and SignalHive's and RefactorScout's images refuse an opted-out repository |
+| 1. First two images (done) | The build, first-key fix, main-job test and both processor types | Tendwright and MergeKeeper pass on x86-64 and ARM64 |
+| 2. Opt-outs and small repairs (done) | The opt-out reader in the shared core, then MergeKeeper's own status, the old fork copy, shared finding ids, and the npm lockfile per page | An opted-out repository is refused by RepoReaper, SignalHive and RefactorScout alone, and each repair has a test that failed before it |
+| 3. Remaining nine read-only images (done) | Add targets, main jobs and an opt-out check | Every image passes its main job, and SignalHive's and RefactorScout's images refuse an opted-out repository |
 | 4. Release path | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
 | 5. Publish MergeKeeper | Jeremy approves the first publication | A new user gets a real answer by following only the install page |
 | 6. RepoReaper | Shared TrustGate engine, checks before AI spending, a local pull request limit | The shared engine gives the same verdicts as TrustGate on a set with many safe and warning cases. Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
