@@ -44,77 +44,6 @@ pub async fn failguard_candidates(
     Ok(JsonResponse(FailGuardCandidateListResponse { candidates }))
 }
 
-pub async fn create_failguard_candidate(
-    State(state): State<AppState>,
-    Json(mut request): Json<FailGuardCandidateRequest>,
-) -> JsonResult<FailGuardCandidateResponse> {
-    request.repo = request.repo.trim().to_string();
-    request.title = request.title.trim().to_string();
-    request.outcome = request.outcome.trim().to_string();
-    request.lesson = request.lesson.trim().to_string();
-    request.prevention = request.prevention.trim().to_string();
-    request.source_type = normalize_source_type(&request.source_type);
-    request.source_ref = request.source_ref.trim().to_string();
-
-    if !valid_repo(&request.repo) {
-        return Err(bad_request(
-            "RepoMemory expects repos in owner/repo format.",
-        ));
-    }
-    if request.title.is_empty() {
-        return Err(bad_request("FailGuard candidates need a short title."));
-    }
-    if request.outcome.is_empty() {
-        return Err(bad_request(
-            "FailGuard candidates need the bad outcome they came from.",
-        ));
-    }
-
-    let mut candidate = build_failguard_candidate(request);
-    if let Some(guardrail_id) =
-        db::find_promoted_failguard_guardrail(&candidate.repo, &candidate.correlation_key)
-            .map_err(internal_error)?
-    {
-        candidate.recurrence_of = guardrail_id;
-        candidate.resolution_note =
-            "Possible recurrence of a previously promoted FailGuard lesson.".into();
-    }
-    let (candidate, correlated) = if let Some(existing) =
-        db::find_open_failguard_candidate(&candidate.repo, &candidate.correlation_key)
-            .map_err(internal_error)?
-    {
-        let merged = merge_failguard_candidate(existing, candidate);
-        db::update_failguard_candidate(&merged).map_err(internal_error)?;
-        (merged, true)
-    } else {
-        db::save_failguard_candidate(&candidate).map_err(internal_error)?;
-        (candidate, false)
-    };
-    if !candidate.recurrence_of.is_empty() {
-        db::record_failguard_recurrence(&candidate.recurrence_of, &candidate.last_seen_at)
-            .map_err(internal_error)?;
-    }
-
-    let mut candidate = candidate;
-    candidate.interpretation = super::failguard_ai::interpret_candidate(&state.http, &candidate)
-        .await
-        .map_err(internal_error)?;
-    db::update_failguard_candidate(&candidate).map_err(internal_error)?;
-
-    Ok(JsonResponse(FailGuardCandidateResponse {
-        ok: true,
-        message: if correlated {
-            format!(
-                "FailGuard correlated this outcome with an open candidate now seen {} times.",
-                candidate.occurrence_count
-            )
-        } else {
-            "FailGuard candidate queued for review.".into()
-        },
-        candidate,
-    }))
-}
-
 pub async fn retry_failguard_interpretation(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -134,7 +63,7 @@ pub async fn retry_failguard_interpretation(
     candidate.interpretation = super::failguard_ai::interpret_candidate(&state.http, &candidate)
         .await
         .map_err(internal_error)?;
-    db::update_failguard_candidate(&candidate).map_err(internal_error)?;
+    db::save_failguard_interpretation(&candidate).map_err(internal_error)?;
 
     Ok(JsonResponse(FailGuardCandidateResponse {
         ok: true,
@@ -229,6 +158,30 @@ pub async fn dismiss_failguard_candidate(
     Ok(JsonResponse(FailGuardCandidateResponse {
         ok: true,
         message: "FailGuard candidate dismissed.".into(),
+        candidate: updated,
+    }))
+}
+
+pub async fn reopen_failguard_candidate(
+    Path(id): Path<String>,
+) -> JsonResult<FailGuardCandidateResponse> {
+    let candidate = db::get_failguard_candidate(id.trim())
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found("FailGuard candidate not found."))?;
+    if candidate.status != "dismissed" {
+        return Err(bad_request(
+            "FailGuard can only reopen dismissed candidates.",
+        ));
+    }
+    db::update_failguard_candidate_status(&candidate.id, "open", None, "Reopened by operator.")
+        .map_err(internal_error)?;
+    let updated = db::get_failguard_candidate(&candidate.id)
+        .map_err(internal_error)?
+        .unwrap_or(candidate);
+
+    Ok(JsonResponse(FailGuardCandidateResponse {
+        ok: true,
+        message: "FailGuard candidate reopened for review.".into(),
         candidate: updated,
     }))
 }
@@ -417,25 +370,6 @@ pub(super) fn candidate_correlation_key(
         &normalize_source_type(source_type),
         &format!("{} {scope}", title.trim()),
     )
-}
-
-fn merge_failguard_candidate(
-    mut existing: FailGuardCandidate,
-    incoming: FailGuardCandidate,
-) -> FailGuardCandidate {
-    existing.occurrence_count = existing.occurrence_count.saturating_add(1);
-    existing.confidence = existing.confidence.max(incoming.confidence).min(96.0);
-    existing.last_seen_at = incoming.last_seen_at;
-    existing.updated_at = incoming.updated_at;
-    if !incoming.source_ref.is_empty() {
-        existing.source_ref = incoming.source_ref;
-    }
-    existing.affected_paths.extend(incoming.affected_paths);
-    existing.affected_paths = clean_failguard_items(existing.affected_paths, 12);
-    existing.evidence.extend(incoming.evidence);
-    existing.evidence = clean_failguard_items(existing.evidence, 10);
-    existing.interpretation = FailGuardInterpretation::pending();
-    existing
 }
 
 pub(crate) fn compile_failguard_guardrail(

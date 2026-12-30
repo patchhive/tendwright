@@ -173,14 +173,22 @@ repository-scoped and derives from the normalized producer type, outcome title,
 and first affected path bucket. When a matching outcome arrives again,
 FailGuard:
 
-- increments `occurrence_count`;
+- increments `occurrence_count`, once for each `incident_ref`;
 - updates `last_seen_at`;
 - keeps the higher confidence;
 - merges affected paths and evidence within bounded limits; and
 - preserves the same review item.
 
-Promoted and dismissed candidates remain immutable decision records. A later
-matching bad outcome after promotion creates a new reviewable candidate linked
+`incident_ref` says what counts as one failure, and defaults to `source_ref`. TrustGate
+uses the pull request, or the diff itself when it was pasted. RepoReaper uses the issue
+and the run. A report that carries neither always counts.
+
+A dismissed candidate stays dismissed. The same outcome is counted on it and does not
+open a new one, until an operator reopens it. Because correlation uses the title and the
+first path bucket, a dismissal also covers similar outcomes in that part of the
+repository.
+
+A later matching bad outcome after promotion, from another incident, creates a new reviewable candidate linked
 through `recurrence_of`, increments the guardrail's `recurrence_count`, and
 updates `last_recurred_at`. The operator can then decide whether the existing
 guardrail worked, was bypassed, or needs revision.
@@ -288,6 +296,7 @@ authentication unless otherwise noted.
 | `GET` | `/failguard/candidates` | List candidates; supports `repo` and `status`. |
 | `POST` | `/failguard/candidates/:id/promote` | Edit, promote, and compile an open candidate. |
 | `POST` | `/failguard/candidates/:id/dismiss` | Dismiss an open candidate with a resolution note. |
+| `POST` | `/failguard/candidates/:id/reopen` | Put a dismissed candidate back in the review queue. |
 | `POST` | `/failguard/candidates/:id/interpret` | Retry bounded AI interpretation for an open candidate. |
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |

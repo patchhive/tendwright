@@ -173,6 +173,11 @@ description = "Dismiss a FailGuard candidate."
 
 [[routes]]
 method = "POST"
+path = "/api/products/repo-memory/failguard/candidates/{id}/reopen"
+description = "Put a dismissed FailGuard candidate back in the review queue."
+
+[[routes]]
+method = "POST"
 path = "/api/products/repo-memory/failguard/candidates/{id}/interpret"
 description = "Retry bounded AI interpretation for an open FailGuard candidate."
 

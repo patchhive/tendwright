@@ -8,6 +8,11 @@ use crate::models::{
     FailGuardMatchRecord, HistoryItem, IngestRecord, KnownRepo, MemoryEntry, OverviewCounts,
 };
 
+mod candidates;
+pub use candidates::{
+    failguard_incident_seen, record_failguard_incident, related_failguard_candidates,
+    save_failguard_interpretation,
+};
 mod guardrails;
 pub use guardrails::{get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails};
 
@@ -212,6 +217,7 @@ pub fn init_db() -> rusqlite::Result<()> {
         [],
     )?;
     backfill_memory_refs(&conn)?;
+    candidates::init_incidents(&conn)?;
     conn.execute(
         r#"
         INSERT INTO product_meta (key, value)
@@ -771,28 +777,6 @@ pub fn complete_failguard_ai_call(
 fn serialize_interpretation(candidate: &FailGuardCandidate) -> rusqlite::Result<String> {
     serde_json::to_string(&candidate.interpretation)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
-}
-
-pub fn find_open_failguard_candidate(
-    repo: &str,
-    correlation_key: &str,
-) -> rusqlite::Result<Option<FailGuardCandidate>> {
-    let conn = connect()?;
-    let mut stmt = conn.prepare(
-        r#"
-        SELECT
-          id, repo, source_type, source_ref, title, outcome, lesson, prevention,
-          affected_paths_json, evidence_json, confidence, correlation_key, occurrence_count,
-          status, memory_ref, resolution_note, created_at, updated_at, last_seen_at,
-          recurrence_of, interpretation_json
-        FROM failguard_candidates
-        WHERE repo = ?1 AND correlation_key = ?2 AND status = 'open'
-        ORDER BY updated_at DESC
-        LIMIT 1
-        "#,
-    )?;
-    stmt.query_row(params![repo, correlation_key], decode_failguard_candidate)
-        .optional()
 }
 
 pub fn update_failguard_candidate(candidate: &FailGuardCandidate) -> rusqlite::Result<()> {

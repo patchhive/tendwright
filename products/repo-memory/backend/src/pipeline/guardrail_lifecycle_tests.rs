@@ -18,7 +18,7 @@ use crate::{
 const BLOCKED_PATHS: &str = "TrustGate BLOCK: Blocked file paths";
 
 /// Every test shares one database file, so each uses repositories of its own.
-fn database() {
+pub(super) fn database() {
     static READY: Once = Once::new();
     READY.call_once(|| {
         let path = std::env::temp_dir().join(format!("repo-memory-{}.db", uuid::Uuid::new_v4()));

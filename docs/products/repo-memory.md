@@ -373,6 +373,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | POST | `/failguard/candidates` | `pipeline::create_failguard_candidate` | Queue a bad outcome for review. Body: `FailGuardCandidateRequest`. Returns `{ ok, message, candidate }`. |
 | POST | `/failguard/candidates/:id/promote` | `pipeline::promote_failguard_candidate` | Promote candidate → curated `failure_pattern` memory. Body: `FailGuardCandidatePromoteRequest`. Returns `{ ok, message, candidate, run, entry }`. |
 | POST | `/failguard/candidates/:id/dismiss` | `pipeline::dismiss_failguard_candidate` | Dismiss candidate. Body: `FailGuardCandidateDismissRequest { reason }`. Returns `{ ok, message, candidate }`. |
+| POST | `/failguard/candidates/:id/reopen` | `pipeline::reopen_failguard_candidate` | Put a dismissed candidate back in the review queue. Returns `{ ok, message, candidate }`. |
 | POST | `/failguard/guardrails/:id/retire` | `pipeline::retire_failguard_guardrail` | Retire a guardrail and suppress its memory. Returns `{ ok, message, guardrail }`. |
 | POST | `/failguard/guardrails/:id/restore` | `pipeline::restore_failguard_guardrail` | Make a retired guardrail and its memory active again. Returns `{ ok, message, guardrail }`. |
 | POST | `/failguard/lessons` | `pipeline::capture_failguard_lesson` | Capture an already-approved FailGuard lesson directly (skips candidate queue). Body: `FailGuardLessonRequest`. Returns `{ ok, message, run, entry }`. |

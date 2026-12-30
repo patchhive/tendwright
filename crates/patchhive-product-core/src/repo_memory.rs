@@ -126,6 +126,10 @@ pub struct FailGuardCandidateRequest {
     pub source_type: String,
     #[serde(default)]
     pub source_ref: String,
+    /// What counts as one failure. Reports that share it are counted once. Defaults to
+    /// `source_ref`.
+    #[serde(default)]
+    pub incident_ref: String,
     pub title: String,
     pub outcome: String,
     #[serde(default)]
