@@ -61,6 +61,10 @@ jobs:
           read -ra targets <<<"$IMAGES"
           docker buildx bake --file docker/bake.hcl --load "${targets[@]}"
 
+      - name: Start with every selection, stop, kill and update
+        if: contains(steps.select.outputs.images, 'tendwright')
+        run: node scripts/release-test/startup.mjs ghcr.io/patchhive/tendwright:local
+
       - name: Start, and do each main job
         if: steps.select.outputs.images != ''
         env:

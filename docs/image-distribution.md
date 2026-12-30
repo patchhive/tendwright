@@ -66,6 +66,11 @@ do its main job alone against a fake GitHub. For an image with RefactorScout,
 `scripts/release-test/opt-outs.mjs` checks that RepoReaper, SignalHive and RefactorScout, each
 alone, leave a repository on the public opt-out list alone.
 
+`scripts/release-test/startup.mjs` starts the Tendwright image with every product, with each
+product alone, and with two mixed selections. Each one must serve only what was selected, and
+keep its keys and data when it is stopped, killed and replaced. The Frontend Build workflow
+runs every `npm test` in the workspaces.
+
 The images run unchanged in these tests. `PATCHHIVE_TEST_GITHUB_API_URL` points them at the
 fake GitHub. It accepts only names that end in `.test`, which never exist on the internet, so
 a mistake cannot send a real token to another server. Any other value stops the start.
