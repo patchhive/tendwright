@@ -47,7 +47,7 @@ jobs:
           if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             images="$(node scripts/affected-images.mjs "$(git merge-base "$BASE" HEAD)" HEAD)"
           else
-            images='["tendwright","mergekeeper"]'
+            images="$(node scripts/affected-images.mjs --all)"
           fi
           echo "Affected images: $images"
           echo "images=$(jq -r 'join(" ")' <<<"$images")" >> "$GITHUB_OUTPUT"
@@ -70,29 +70,23 @@ jobs:
         env:
           IMAGES: ${{ steps.select.outputs.images }}
         run: |
-          for image in $IMAGES; do
-            case "$image" in
-              tendwright)
-                api=/api
-                products="dep-triage flake-sting merge-keeper refactor-scout release-sentry repo-memory review-bee signal-hive trust-gate vuln-triage"
-                opt_outs="refactor-scout repo-reaper signal-hive"
-                ;;
-              mergekeeper) api=/api/products/merge-keeper products=merge-keeper opt_outs="" ;;
-              *) echo "No checks are defined for $image" >&2; exit 1 ;;
+          for name in $IMAGES; do
+            image="ghcr.io/patchhive/$name:local"
+            # The image itself says which product it holds. Tendwright says "all".
+            product="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^PATCHHIVE_PRODUCTS=//p')"
+            api="/api/products/$product"
+            if [ "$product" = all ]; then api=/api; fi
+            scripts/smoke-image.sh "$image" "$api"
+            node scripts/release-test/main-jobs.mjs "$image" "$product"
+            case "$product" in
+              all | refactor-scout | repo-reaper | signal-hive) node scripts/release-test/opt-outs.mjs "$image" "$product" ;;
             esac
-            scripts/smoke-image.sh "ghcr.io/patchhive/$image:local" "$api"
-            read -ra jobs <<<"$products"
-            node scripts/release-test/main-jobs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
-            if [ -n "$opt_outs" ]; then
-              read -ra jobs <<<"$opt_outs"
-              node scripts/release-test/opt-outs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
-            fi
-            if [[ " $opt_outs " == *" repo-reaper "* ]]; then
-              node scripts/release-test/forks.mjs "ghcr.io/patchhive/$image:local"
-            fi
-            if [[ " $products " == *" refactor-scout "* ]]; then
-              node scripts/release-test/scan-locations.mjs "ghcr.io/patchhive/$image:local"
-            fi
+            case "$product" in
+              all | repo-reaper) node scripts/release-test/forks.mjs "$image" ;;
+            esac
+            case "$product" in
+              all | refactor-scout) node scripts/release-test/scan-locations.mjs "$image" ;;
+            esac
           done
           docker images 'ghcr.io/patchhive/*'
 

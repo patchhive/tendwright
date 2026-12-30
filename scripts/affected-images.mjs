@@ -2,6 +2,7 @@
 // Print, as JSON, the docker/bake.hcl targets that differ between two commits.
 //
 //   scripts/affected-images.mjs <base> <head>
+//   scripts/affected-images.mjs --all
 //
 // Which crates and packages a product uses comes from Cargo.lock, package-lock.json and the
 // frontends' package.json, so no list here can go stale.
@@ -143,8 +144,12 @@ function images() {
 }
 
 const [base, head] = process.argv.slice(2);
+if (base === "--all") {
+  console.log(JSON.stringify(images().map(image => image.target)));
+  process.exit();
+}
 if (!base || !head) {
-  console.error("usage: scripts/affected-images.mjs <base> <head>");
+  console.error("usage: scripts/affected-images.mjs <base> <head> | --all");
   process.exit(2);
 }
 const files = lines(git("diff", "--name-only", "--no-renames", base, head));
