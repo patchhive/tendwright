@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::agents::{agent_pr_comment_fix, agent_smith_patch};
 use crate::db::{
-    finish_run, record_pr_follow_up, record_run_artifact, start_run, tracked_pull_request,
+    finish_run, record_pr_follow_up, record_run_artifact, save, start_run, tracked_pull_request,
     RunArtifactInput, RunStart, RunStatus, MAX_PR_FOLLOW_UPS,
 };
 use crate::git_ops::{
@@ -137,11 +137,14 @@ pub async fn run_follow_up(
         "pr_number": request.pr_number,
         "comment_author": request.comment_author,
     });
-    let _ = start_run(RunStart {
-        run_id: &run_id,
-        config_json: &config.to_string(),
-        dry_run: false,
-    });
+    let _ = save(&format!("the start of follow-up {run_id}"), || {
+        start_run(RunStart {
+            run_id: &run_id,
+            config_json: &config.to_string(),
+            dry_run: false,
+        })
+    })
+    .await;
 
     let outcome = execute(&state, &request, &run_id).await;
     let status = match &outcome {
@@ -157,7 +160,10 @@ pub async fn run_follow_up(
             RunStatus::Skipped
         }
     };
-    let _ = finish_run(&run_id, 0, 1, 0.0, status);
+    let _ = save(&format!("the result of follow-up {run_id}"), || {
+        finish_run(&run_id, 0, 1, 0.0, status)
+    })
+    .await;
     outcome
 }
 
@@ -168,6 +174,7 @@ async fn execute(
 ) -> Result<(), FollowUpRefusal> {
     // RepoReaper answers its own review threads only.
     let tracked = tracked_pull_request(&request.repo, request.pr_number)
+        .await
         .ok()
         .flatten()
         .ok_or(FollowUpRefusal::NotOurPullRequest)?;
@@ -177,7 +184,7 @@ async fn execute(
     if !tracked.accepts_follow_up() {
         return Err(FollowUpRefusal::FollowUpCapReached);
     }
-    refuse_unwanted_write(&request.repo)?;
+    refuse_unwanted_write(&request.repo).await?;
 
     let policy = check_repository_policy(
         &state.http,
@@ -212,7 +219,8 @@ async fn execute(
 
     // The cap is consumed as soon as the attempt is real, so a crash or a
     // failure cannot be retried indefinitely by re-commenting.
-    let attempt = record_pr_follow_up(&request.repo, request.pr_number).unwrap_or_default();
+    let count = || record_pr_follow_up(&request.repo, request.pr_number);
+    let attempt = save("a follow-up's count", count).await.unwrap_or_default();
     artifact(
         run_id,
         "discover",
@@ -303,11 +311,11 @@ struct DeliveryInput<'a> {
     pr_client: &'a GitHubPrClient,
 }
 
-fn refuse_unwanted_write(repo: &str) -> Result<(), FollowUpRefusal> {
-    if crate::db::opt_out_list_refusal().is_some() {
+async fn refuse_unwanted_write(repo: &str) -> Result<(), FollowUpRefusal> {
+    if crate::db::opt_out_list_refusal().await.is_some() {
         return Err(FollowUpRefusal::OptOutListOutdated);
     }
-    match crate::db::repository_is_excluded(repo) {
+    match crate::db::repository_is_excluded(repo).await {
         Ok(false) => Ok(()),
         Ok(true) | Err(_) => Err(FollowUpRefusal::RepositoryBlocked),
     }
@@ -516,7 +524,7 @@ async fn deliver(
         ),
     );
 
-    refuse_unwanted_write(&request.repo)?;
+    refuse_unwanted_write(&request.repo).await?;
     let commit_message = format!(
         "fix: follow-up based on maintainer feedback (re #{})",
         request.pr_number

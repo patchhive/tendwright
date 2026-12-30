@@ -1,8 +1,8 @@
 use crate::agents::{agent_score_issues, with_cost_budget, AiCostBudget};
 use crate::db::{
-    delete_product_schedule, finish_run, get_conn, get_product_schedule, list_product_schedules,
-    record_product_schedule_result, save_product_schedule, start_run, RunStart, RunStatus,
-    DRY_RUN_SCHEDULE_ACTION, RUN_SCHEDULE_ACTION,
+    delete_product_schedule, finish_run, get_product_schedule, list_product_schedules,
+    record_product_schedule_result, save, save_product_schedule, start_run, wait_for_conn,
+    RunStart, RunStatus, DRY_RUN_SCHEDULE_ACTION, RUN_SCHEDULE_ACTION,
 };
 use crate::fix_worker::FollowUpRequest;
 use crate::pipeline::{
@@ -447,13 +447,13 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         );
         return;
     };
-    let filters = crate::pipeline::load_filters();
+    let filters = crate::pipeline::load_filters().await;
     let scope_decision = filters.decision(repo);
     if !scope_decision.is_allowed() {
         tracing::warn!(repo, reason = %scope_decision.message(repo), "RepoReaper webhook issue blocked by repository policy");
         return;
     }
-    if let Some(reason) = crate::db::github_write_refusal(repo) {
+    if let Some(reason) = crate::db::github_write_refusal(repo).await {
         tracing::warn!(repo, reason, "RepoReaper webhook issue held");
         return;
     }
@@ -546,11 +546,17 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
     };
     let run_config_json =
         json!({"source":"webhook","repo":repo,"issue":issue["number"]}).to_string();
-    let _ = start_run(RunStart {
+    let start = RunStart {
         run_id: &run_id,
         config_json: &run_config_json,
         dry_run: false,
-    });
+    };
+    if save("a webhook run, so it did not start", || start_run(start))
+        .await
+        .is_err()
+    {
+        return;
+    }
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
     let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
@@ -587,7 +593,13 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
     .await;
     let _ = drain.await;
 
-    let Ok(conn) = get_conn() else { return };
+    let Ok(conn) = wait_for_conn().await else {
+        tracing::error!(
+            run_id,
+            "could not count the attempts, so this run stays `running`"
+        );
+        return;
+    };
     let total_fixed: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM repo_reaper_issue_attempts WHERE run_id=?1 AND status='fixed'",
@@ -603,7 +615,9 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         )
         .unwrap_or(0);
     let rc = run_cost.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_000_000.0;
-    let _ = finish_run(&run_id, total_fixed, total_attempted, rc, RunStatus::Done);
+    drop(conn);
+    let finish = || finish_run(&run_id, total_fixed, total_attempted, rc, RunStatus::Done);
+    let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), finish).await;
 }
 
 // ── Background scheduler ───────────────────────────────────────────────────────

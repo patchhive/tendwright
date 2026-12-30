@@ -477,6 +477,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `REAPER_SERVICE_TOKEN_HASH` | ❌ | — | Service-token hash for HiveCore |
 | `REAPER_ENCRYPTION_KEY` | ❌ | — | Encrypt active-team API keys and bot token overrides in SQLite |
 | `PATCHHIVE_ENCRYPTION_KEY` | ❌ | — | Suite-wide fallback encryption key used when `REAPER_ENCRYPTION_KEY` is unset |
+| `REAPER_DB_POOL_SIZE` | ❌ | Worker cap + 4 | SQLite connection pool size. A smaller pool makes saves wait, up to 10 seconds. After that the log says what was lost |
 | `REAPER_DB_PATH` | ❌ | `./reaper.db` | SQLite database path |
 | `REAPER_WORK_DIR` | ❌ | `/tmp/repo-reaper` | Clone workspace |
 | `REAPER_PORT` | ❌ | `8000` | HTTP listen port |

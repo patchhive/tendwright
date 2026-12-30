@@ -5,6 +5,7 @@ use std::{
     path::PathBuf,
     process::Command,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
@@ -13,13 +14,13 @@ use axum::{
     response::IntoResponse,
     Json, Router,
 };
+use patchhive_product_core::sqlite::PooledSqliteConnection;
 use repo_reaper::{
     db,
     pipeline::{self, execute_run, RunRequest},
     state::{AgentConfig, AppState},
 };
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
 
 const BOT: &str = "bot";
 
@@ -47,9 +48,40 @@ struct World {
     /// Attempts to change a comment that is not the bot's.
     trespasses: usize,
     clone_url: String,
+    /// Database connections that RepoReaper can't get.
+    held: Vec<PooledSqliteConnection<'static>>,
 }
 
 type Shared = Arc<Mutex<World>>;
+
+/// All that the program logs.
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct Log;
+
+impl std::io::Write for Log {
+    fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().write(text)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn all_free_connections() -> Vec<PooledSqliteConnection<'static>> {
+    std::iter::from_fn(|| db::get_conn().ok()).collect()
+}
+
+async fn until(done: impl Fn() -> bool) {
+    let wait = async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), wait)
+        .await
+        .unwrap();
+}
 
 impl World {
     fn comment(&mut self, issue: &str, author: &str, text: &str) {
@@ -125,12 +157,12 @@ fn ai(world: &mut World, body: &Value) -> Result<Value, StatusCode> {
 }
 
 async fn answer(
-    State(world): State<Shared>,
+    State(shared): State<Shared>,
     method: Method,
     uri: Uri,
     body: String,
 ) -> Result<Json<Value>, StatusCode> {
-    let world = &mut *world.lock().unwrap();
+    let world = &mut *shared.lock().unwrap();
     let body: Value = serde_json::from_str(&body).unwrap_or_default();
     let path = uri.path();
     match path {
@@ -145,8 +177,13 @@ async fn answer(
             if diff.contains("gate-down") {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
+            let verdict = if diff.contains("+fixable") {
+                "safe"
+            } else {
+                "block"
+            };
             let review =
-                json!({ "id": "1", "recommendation": "block", "risk_score": 90, "summary": "no" });
+                json!({ "id": "1", "recommendation": verdict, "risk_score": 90, "summary": "no" });
             return Ok(Json(review));
         }
         _ => {}
@@ -174,6 +211,11 @@ async fn answer(
                 "number": 42, "title": "human fix", "state": "open",
                 "html_url": "https://github.com/acme/app/pull/42", "pull_request": {},
             } } }]),
+            // The last question before the start of the attempt is saved.
+            ("timeline", _) if title == "full-at-start" => {
+                world.held = all_free_connections();
+                json!([])
+            }
             ("timeline", _) => json!([]),
             (_, true) => {
                 world.comment(&issue, BOT, body["body"].as_str().unwrap());
@@ -210,6 +252,16 @@ async fn answer(
         "" | "forks" => json!({
             "full_name": repo.replace("acme/", "bot/"), "default_branch": "main", "clone_url": world.clone_url,
         }),
+        "pulls" if method == Method::POST => {
+            world.held = all_free_connections();
+            assert!(!world.held.is_empty());
+            let world = shared.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                world.lock().unwrap().held.clear();
+            });
+            json!({ "number": 7, "html_url": format!("https://github.com/{repo}/pull/7") })
+        }
         "pulls" | "branches" => json!([]),
         "merge-upstream" => json!({}),
         _ if rest.starts_with("compare/") => json!({ "ahead_by": 0 }),
@@ -220,6 +272,7 @@ async fn answer(
 fn request(mode: &str, repo: &str) -> RunRequest {
     let request = json!({
         "target_repo": repo, "target_selection_mode": mode, "retry_count": 0, "concurrency": 9,
+        "max_issues": 30,
     });
     serde_json::from_value(request).unwrap()
 }
@@ -293,6 +346,12 @@ async fn start() -> Night {
                 "acme/quiet".into(),
                 vec![(1, "unfixable".into(), "x".repeat(600))],
             ),
+            (
+                "acme/many".into(),
+                ["unfixable"; 30].iter().enumerate().map(issue).collect(),
+            ),
+            ("acme/full".into(), vec![issue((0, &"full-at-start"))]),
+            ("acme/open".into(), vec![issue((0, &"fixable"))]),
         ]),
         clone_url: format!("file://{}/app", folder.display()),
         ..World::default()
@@ -312,20 +371,20 @@ async fn start() -> Night {
         ("BOT_GITHUB_EMAIL", "bot@example.com"),
         ("REAPER_DB_PATH", folder.join("test.db").to_str().unwrap()),
         ("REAPER_WORK_DIR", folder.join("work").to_str().unwrap()),
-        // Nine issues at once. With the usual 4 connections and a wait of 250 ms, a busy
-        // database refuses some writes, and RepoReaper goes on without them.
-        ("REAPER_DB_POOL_SIZE", "32"),
-        ("PATCHHIVE_DB_BUSY_TIMEOUT_MS", "30000"),
+        ("REAPER_MAX_ACTIVE_WORKERS", "9"),
     ] {
         std::env::set_var(name, value);
     }
+    tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(|| Log)
+        .init();
     db::init_db().unwrap();
     let mut state = AppState::new();
     let http = reqwest::Client::builder()
         .no_proxy()
         .resolve("github.test", socket);
     state.http = http.build().unwrap();
-    state.process_worker_semaphore = Arc::new(Semaphore::new(9));
     let team =
         ["scout", "judge", "reaper", "smith", "gatekeeper"].map(|role| agent(role, &address));
     state.agents.write().await.extend(team);
@@ -337,10 +396,15 @@ async fn start() -> Night {
 }
 
 /// One test, because the settings are read once per process.
-#[tokio::test(flavor = "multi_thread")]
-async fn nightly_hunts_do_not_repeat_themselves() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 12)]
+async fn hunts() {
     let night = start().await;
+    nightly_hunts_do_not_repeat_themselves(&night).await;
+    a_busy_database_loses_nothing(&night).await;
+    std::fs::remove_dir_all(night.folder).unwrap();
+}
 
+async fn nightly_hunts_do_not_repeat_themselves(night: &Night) {
     // An issue from before: a long discussion, a stranger who copied our marker, and the comments
     // that two older versions left behind.
     let unfixable = "acme/app#1";
@@ -461,5 +525,73 @@ async fn nightly_hunts_do_not_repeat_themselves() {
         assert_eq!(patches(), so_far, "change {index}");
     }
     assert_eq!(night.world().by_bot("acme/quiet#1").len(), 1);
-    std::fs::remove_dir_all(night.folder).unwrap();
+}
+
+async fn a_busy_database_loses_nothing(night: &Night) {
+    let count = |sql: &str| -> i64 {
+        let conn = db::get_conn().unwrap();
+        conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+
+    // One connection for nine workers: 120 attempts are paid for, and each is saved once.
+    let paid = night.world().patches_asked("unfixable");
+    let mut held = all_free_connections();
+    held.pop();
+    for _ in 0..4 {
+        night.press_run("direct", "acme/many").await;
+    }
+    drop(held);
+    let attempts = "SELECT COUNT(*) FROM repo_reaper_issue_attempts WHERE repo='acme/many'";
+    assert_eq!(night.world().patches_asked("unfixable") - paid, 120);
+    assert_eq!(count(attempts), 120);
+    assert_eq!(count(&format!("{attempts} AND status='running'")), 0);
+    for kind in ["attempt.started", "attempt.finished"] {
+        let events = format!(
+            "SELECT COUNT(*) FROM repo_reaper_run_artifacts AS event JOIN repo_reaper_issue_attempts
+             ON attempt_id=repo_reaper_issue_attempts.id WHERE repo='acme/many' AND kind='{kind}'"
+        );
+        assert_eq!(count(&events), 120, "{kind}");
+    }
+
+    // No connection becomes free: no attempt, no comment and no AI, and an unreadable policy
+    // still refuses.
+    let ((), shown) = tokio::join!(
+        async {
+            until(|| !night.world().held.is_empty()).await;
+            let refusal = db::github_write_refusal("acme/full").await.unwrap();
+            assert!(refusal.contains("Could not read"), "{refusal}");
+            let lost = "could not save an attempt on acme/full#1, so it is not made";
+            until(|| String::from_utf8_lossy(&LOG.lock().unwrap()).contains(lost)).await;
+            night.world().held.clear();
+        },
+        night.press_run("direct", "acme/full"),
+    );
+    assert!(shown.contains("so it is not made"), "{shown}");
+    let asked = night.world().asked.clone();
+    let about = asked.iter().filter(|(_, about)| about == "full-at-start");
+    assert_eq!(about.map(|(role, _)| *role).collect::<Vec<_>>(), ["scout"]);
+    assert!(night.world().by_bot("acme/full#1").is_empty());
+    let attempts = "SELECT COUNT(*) FROM repo_reaper_issue_attempts WHERE repo='acme/full'";
+    assert_eq!(count(attempts), 0);
+
+    // All connections are in use when the pull request opens.
+    night.press_run("direct", "acme/open").await;
+    let pull = db::tracked_pull_request("acme/open", 7).await.unwrap();
+    assert!(pull.is_some_and(|pull| pull.accepts_follow_up()));
+    let fixed = "SELECT COUNT(*) FROM repo_reaper_issue_attempts
+        WHERE repo='acme/open' AND status='fixed' AND pr_number=7";
+    assert_eq!(count(fixed), 1);
+
+    // Another program is writing for longer than SQLite waits. A cost is still counted once.
+    let writer = db::get_conn().unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let work = || db::update_perf("busy", "", "", "", "fixed", 1.0);
+    let release = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        writer.execute_batch("COMMIT").unwrap();
+    };
+    let (saved, ()) = tokio::join!(db::save("a cost", work), release);
+    saved.unwrap();
+    let cost = "SELECT CAST(total_cost_usd AS INTEGER) FROM repo_reaper_agent_performance WHERE agent_name='busy'";
+    assert_eq!(count(cost), 1);
 }

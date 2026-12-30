@@ -48,7 +48,7 @@ pub async fn issue_version(
 
 /// Remember an attempt that failed on the issue itself. After an outage, a spent budget or a
 /// refusal by a policy, the next hunt may well do better.
-pub fn remember(attempt_id: &str, version: Option<&str>, reason: &str) {
+pub async fn remember(attempt_id: &str, version: Option<&str>, reason: &str) {
     let failed = matches!(
         reason,
         "no_patch"
@@ -62,9 +62,8 @@ pub fn remember(attempt_id: &str, version: Option<&str>, reason: &str) {
     let Some(version) = version.filter(|_| failed && !ai_was_unavailable()) else {
         return;
     };
-    if let Err(error) = db::remember_failed_issue(attempt_id, version) {
-        tracing::warn!(attempt_id, "could not remember the failed issue: {error:#}");
-    }
+    let what = format!("what the issue said at attempt {attempt_id}");
+    let _ = db::save(&what, || db::remember_failed_issue(attempt_id, version)).await;
 }
 
 /// Take the issues that failed lately and have not changed out of `issues`, and say why, also
@@ -93,6 +92,7 @@ pub async fn hold_unchanged(
 async fn reason_to_wait(http: &reqwest::Client, issue: &Value) -> Option<String> {
     let repo = issue["repo"].as_str()?;
     let (version, failed_at) = db::last_failed_issue(repo, issue["number"].as_i64()?)
+        .await
         .unwrap_or_else(|error| {
             tracing::warn!(repo, "could not read earlier failures: {error:#}");
             None
