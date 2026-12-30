@@ -66,10 +66,9 @@ pub fn mergeability_posture(mergeable: Option<bool>, mergeable_state: &str) -> M
     if state == "blocked" {
         return MergeabilityPosture::PolicyHold;
     }
-    if matches!(
-        state.as_str(),
-        "unknown" | "unstable" | "behind" | "has_hooks"
-    ) {
+    // "unstable" only says that some status is not passing, which can be MergeKeeper's own.
+    // The statuses of others are counted one by one, so it adds nothing.
+    if matches!(state.as_str(), "unknown" | "behind" | "has_hooks") {
         return MergeabilityPosture::Unsettled;
     }
     MergeabilityPosture::Clear

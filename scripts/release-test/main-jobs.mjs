@@ -31,7 +31,7 @@ const JOBS = {
     path: "/assess/github/pr",
     body: pr,
     found: result => result.readiness === "hold" && result.warnings.some(warning => warning.key === "open-review-threads")
-      && !result.warnings.some(warning => warning.key === "checks-pending"),
+      && !result.warnings.some(warning => ["checks-pending", "merge-state-uncertain"].includes(warning.key)),
   },
   "refactor-scout": {
     path: "/scan/local",

@@ -28,7 +28,9 @@ function pull(number, title, { author = "dev", merged = false, branch = "fix" } 
   return {
     id: number, number, title, body: "Fixes #1", state: merged ? "closed" : "open", draft: false,
     html_url: `${web}/pull/${number}`, user: user(author), created_at: daysAgo(20), updated_at: daysAgo(2),
-    closed_at: done, merged_at: done, merged, mergeable: true, mergeable_state: "clean",
+    closed_at: done, merged_at: done, merged, mergeable: true,
+    // What GitHub says while a status is pending, such as MergeKeeper's own below.
+    mergeable_state: "unstable",
     labels: author === "dev" ? [] : [{ id: 1, name: "dependencies", color: "f" }],
     head: { ref: branch, sha: headSha, label: `dev:${branch}`, repo: repository },
     base: { ref: "main", sha: baseSha, label: "acme:main", repo: repository },
