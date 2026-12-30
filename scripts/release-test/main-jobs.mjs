@@ -20,7 +20,8 @@ const JOBS = {
   "dep-triage": {
     path: "/scan/github/dependencies",
     body: { repo, include_alerts: true },
-    found: result => result.items.some(item => item.package_name === "serde" && item.recommendation === "update_now"),
+    found: result => result.items.some(item => item.package_name === "serde" && item.recommendation === "update_now"
+      && item.source === "pull request + alert"),
   },
   "flake-sting": {
     path: "/scan/github/actions",

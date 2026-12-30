@@ -152,7 +152,7 @@ DepTriage Backend
 |---|---|---|
 | `update_now` | Critical/high severity alert, OR score ≥ 55 | High urgency — update ASAP |
 | `watch` | Score ≥ 36 OR (major update AND runtime/mixed impact) | Monitor — needs attention soon |
-| `ignore_for_now` | Below thresholds | Safe to defer |
+| `ignore_for_now` | Below thresholds | Can wait. The summary says "safe defer" only when the package was checked against Dependabot alerts |
 
 ### Score Calculation
 
@@ -555,12 +555,16 @@ DepTriage detects dependency ecosystems by inspecting changed file paths. Suppor
 | python | `requirements.txt`, `requirements-dev.txt`, `requirements-test.txt`, `pyproject.toml`, `poetry.lock`, `Pipfile`, `Pipfile.lock`, `uv.lock`, `setup.py`, `setup.cfg` | runtime |
 | ruby | `Gemfile`, `Gemfile.lock` | runtime |
 | gomod | `go.mod`, `go.sum` | runtime |
-| maven | `pom.xml` | runtime |
-| gradle | `build.gradle`, `build.gradle.kts`, `gradle.properties`, `gradle.lockfile` | runtime |
+| maven | `pom.xml`, `build.gradle`, `build.gradle.kts`, `gradle.properties`, `gradle.lockfile` | runtime |
 | composer | `composer.json`, `composer.lock` | runtime |
 | hex | `mix.exs`, `mix.lock` | runtime |
 | nuget | `Directory.Packages.props`, `packages.config` | runtime |
 | github-actions | `.github/workflows/*` | ci |
+
+GitHub uses other names on alerts, such as `pip`, `rust`, `go` and `rubygems`. DepTriage
+translates them to the names above, so an alert joins the pull request that fixes it.
+Package names are compared the way each registry compares them: PyPI treats `-`, `_` and
+`.` as the same, and npm does not.
 
 ### Package Name Inference
 
@@ -732,7 +736,7 @@ For production deployment:
 |---|---|
 | GitHub dependency PR scan | ✅ Implemented — fetch PRs, filter dependency PRs, analyze, group, score, recommend |
 | Dependabot alert integration | ✅ Implemented — optional, with clear warnings when permissions are missing |
-| Ecosystem detection | ✅ Implemented — 11 ecosystems via manifest detection with title/body fallback |
+| Ecosystem detection | ✅ Implemented — 10 ecosystems via manifest detection with title/body fallback |
 | Scoring engine | ✅ Implemented — severity, update kind, runtime impact, staleness, multiplicity |
 | Recommendation buckets | ✅ Implemented — update_now, watch, ignore_for_now |
 | Persistence & history | ✅ Implemented — full scan persistence, history listing, detail retrieval |

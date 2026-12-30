@@ -1,5 +1,7 @@
 pub mod analysis;
 pub mod routes;
+#[cfg(test)]
+mod scan_tests;
 pub mod scoring;
 pub mod utils;
 

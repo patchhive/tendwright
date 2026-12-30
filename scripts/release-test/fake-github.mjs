@@ -50,9 +50,9 @@ const mergedPulls = [6, 5, 4].map(number => pull(number, `Fix parser crash ${num
 const changed = ["lib/a.rs", "tests/a.rs"];
 const diff = changed.map(path =>
   `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,2 @@\n-a\n+b\n+c\n`).join("");
-const files = changed.map(filename => ({
+const changedFile = filename => ({
   sha: "d", filename, status: "modified", additions: 2, deletions: 1, changes: 3, patch: "@@ -1 +1,2 @@\n-a\n+b\n+c",
-}));
+});
 
 const comment = {
   id: 5, body: "Please add a test for the empty input case.", user: user("reviewer"), path: "lib/a.rs", line: 3,
@@ -89,7 +89,7 @@ const job = run => ({
   runner_name: "runner", labels: ["ubuntu"],
 });
 
-const serde = { ecosystem: "cargo", name: "serde" };
+const serde = { ecosystem: "rust", name: "serde" };
 const dependabotAlert = {
   number: 3, state: "open", html_url: `${web}/security/dependabot/3`, created_at: daysAgo(9), updated_at: daysAgo(5),
   dependency: { package: serde, manifest_path: "Cargo.toml", scope: "runtime" },
@@ -130,7 +130,8 @@ function answer(path, query) {
   if (number) {
     if (!part) return [...openPulls, ...mergedPulls].find(item => item.number === Number(number));
     return {
-      "/files": files, "/reviews": [review], "/comments": [comment],
+      "/files": (number === "8" ? ["Cargo.toml", "Cargo.lock"] : changed).map(changedFile),
+      "/reviews": [review], "/comments": [comment],
       "/commits": [{ sha: headSha, commit: { message: "fix", author: { name: "dev", date: daysAgo(3) } } }],
     }[part];
   }

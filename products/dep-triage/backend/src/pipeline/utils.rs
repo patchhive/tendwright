@@ -22,27 +22,39 @@ pub fn valid_repo(repo: &str) -> bool {
     )
 }
 
-pub fn triage_key(ecosystem: &str, package_name: &str, fallback: Option<u32>) -> String {
-    let eco = sanitize_key_part(ecosystem);
-    let pkg = sanitize_key_part(package_name);
-    if !eco.is_empty() && !pkg.is_empty() {
-        format!("{eco}:{pkg}")
-    } else if let Some(fallback) = fallback {
-        format!("unknown:{fallback}")
-    } else {
-        "unknown".into()
+/// DepTriage's name for the ecosystem on an alert. GitHub uses its own names there, and
+/// an alert only meets the pull request that fixes it when both say the same.
+pub fn alert_ecosystem(name: &str) -> String {
+    let name = name.trim().to_ascii_lowercase();
+    match name.as_str() {
+        "" => "unknown",
+        "actions" => "github-actions",
+        "erlang" => "hex",
+        "go" => "gomod",
+        "pip" => "python",
+        "rubygems" => "ruby",
+        "rust" => "cargo",
+        same => same,
     }
+    .into()
 }
 
-pub fn sanitize_key_part(value: &str) -> String {
-    value
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string()
+/// The ecosystem and the package name as its registry compares names. Packages that share
+/// a key are ranked as one, so only spellings of the same package may share it.
+pub fn triage_key(ecosystem: &str, package_name: &str) -> (String, String) {
+    let lower = package_name.to_ascii_lowercase();
+    let name = match ecosystem {
+        // Two packages can differ only in case here.
+        "npm" | "ruby" => package_name.into(),
+        "cargo" => lower.replace('_', "-"),
+        "python" => lower
+            .split(['-', '_', '.'])
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("-"),
+        _ => lower,
+    };
+    (ecosystem.into(), name)
 }
 
 pub fn stale_days(updated_at: &str) -> u32 {
@@ -236,10 +248,9 @@ pub fn dependency_manifest(path: &str) -> Option<(&'static str, &'static str)> {
         | "setup.cfg" => Some(("python", "runtime")),
         "Gemfile" | "Gemfile.lock" => Some(("ruby", "runtime")),
         "go.mod" | "go.sum" => Some(("gomod", "runtime")),
-        "pom.xml" => Some(("maven", "runtime")),
-        "build.gradle" | "build.gradle.kts" | "gradle.properties" | "gradle.lockfile" => {
-            Some(("gradle", "runtime"))
-        }
+        // Gradle packages come from Maven repositories, and GitHub's alerts call them maven.
+        "pom.xml" | "build.gradle" | "build.gradle.kts" | "gradle.properties"
+        | "gradle.lockfile" => Some(("maven", "runtime")),
         "composer.json" | "composer.lock" => Some(("composer", "runtime")),
         "mix.exs" | "mix.lock" => Some(("hex", "runtime")),
         "Directory.Packages.props" | "packages.config" => Some(("nuget", "runtime")),

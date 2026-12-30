@@ -146,7 +146,7 @@ function WorkspaceDetails({ health, onError, result }) {
           </div>
           <CopyMarkdownButton content={buildScanMarkdown(result)} label="Copy scan Markdown" onError={() => onError("Could not copy the DepTriage scan summary.")} />
         </div>
-        <div className="mt-5 flex flex-wrap gap-2"><Chip>{value(result.id).slice(0, 8)}</Chip><Chip tone="ok">read only</Chip><Chip tone={metrics.update_now ? "hot" : metrics.watch ? "warn" : "ok"}>{metrics.update_now ? "action needed" : metrics.watch ? "watch queue" : "safe defer"}</Chip></div>
+        <div className="mt-5 flex flex-wrap gap-2"><Chip>{value(result.id).slice(0, 8)}</Chip><Chip tone="ok">read only</Chip><Chip tone={metrics.update_now ? "hot" : metrics.watch ? "warn" : "ok"}>{metrics.update_now ? "action needed" : metrics.watch ? "watch queue" : "defer"}</Chip></div>
       </section>
 
       <section className="surface p-5 sm:p-6">
@@ -217,7 +217,7 @@ const config = {
   workspaceLabel: "Triage",
   eyebrow: "Dependency decisions",
   queueLabel: "Update queue",
-  description: "Turns dependency pull requests and Dependabot alerts into update-now, watch, and safe-defer decisions.",
+  description: "Turns dependency pull requests and Dependabot alerts into update-now, watch, and ignore-for-now decisions.",
   runLabel: "Run scan",
   runningLabel: "Scanning…",
   actionPath: "/scan/github/dependencies",
@@ -297,13 +297,13 @@ const config = {
     return result ? [
       { label: "Update now", value: metrics.update_now || 0, footerLeft: "urgent", footerRight: `${metrics.major_updates || 0} major`, tone: "from-orange-700/70 to-red-900/60" },
       { label: "Watch", value: metrics.watch || 0, footerLeft: "monitor", footerRight: "batch later", tone: "from-amber-600/70 to-yellow-800/50" },
-      { label: "Safe defers", value: metrics.ignore_for_now || 0, footerLeft: "ignore", footerRight: "low churn", tone: "from-emerald-700/70 to-teal-900/60" },
+      { label: "Deferred", value: metrics.ignore_for_now || 0, footerLeft: "ignore", footerRight: "low churn", tone: "from-emerald-700/70 to-teal-900/60" },
       { label: "Runtime", value: metrics.runtime_updates || 0, footerLeft: countLabel(metrics.dependency_pull_requests, "dep PR"), footerRight: countLabel(metrics.open_alerts, "alert"), tone: "from-slate-500/70 to-slate-800/60" },
     ] : [
       { label: "Scans", value: counts.scans || health.scan_count || 0, footerLeft: "saved", footerRight: countLabel(counts.repos || health.repo_count, "repo"), tone: "from-slate-500/70 to-slate-800/60" },
       { label: "Update now", value: counts.update_now || health.update_now_count || 0, footerLeft: "saved", footerRight: "urgent", tone: "from-orange-700/70 to-red-900/60" },
       { label: "Watch", value: counts.watch || health.watch_count || 0, footerLeft: "saved", footerRight: "monitor", tone: "from-amber-600/70 to-yellow-800/50" },
-      { label: "Safe defers", value: counts.ignore_for_now || health.ignore_count || 0, footerLeft: "saved", footerRight: "ignore", tone: "from-emerald-700/70 to-teal-900/60" },
+      { label: "Deferred", value: counts.ignore_for_now || health.ignore_count || 0, footerLeft: "saved", footerRight: "ignore", tone: "from-emerald-700/70 to-teal-900/60" },
     ];
   },
   hero: () => ({ lead: "Dependency work", middle: "ranked by", highlight: "urgency." }),
@@ -324,7 +324,7 @@ const config = {
     initialCount: 6,
     searchPlaceholder: "Search repository, summary, pressure…",
     filters: (entries, view) => [
-      { key: "pressure", label: "Pressure", value: view.pressure, options: [{ value: "all", label: "All" }, { value: "now", label: "Update now" }, { value: "watch", label: "Watch" }, { value: "defer", label: "Safe defer" }] },
+      { key: "pressure", label: "Pressure", value: view.pressure, options: [{ value: "all", label: "All" }, { value: "now", label: "Update now" }, { value: "watch", label: "Watch" }, { value: "defer", label: "Defer" }] },
       { key: "repo", label: "Repository", value: view.repo, options: [{ value: "all", label: "All" }, ...[...new Set(entries.map((entry) => entry.repo).filter(Boolean))].sort().map((repo) => ({ value: repo, label: repo }))] },
     ],
     filterEntry: (entry, view) => {
