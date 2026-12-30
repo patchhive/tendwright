@@ -66,7 +66,7 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
 ### Phase 1 — Scan (Scout)
 - If `target_repo` is supplied, reads that exact `owner/repo` and collects matching open issues there
 - If autonomous discovery is selected, queries GitHub search API (`GET /search/repositories`) with language, star minimum, and an optional explicit search query; a blank override does not inject a hidden topic
-- Applies allowlist / denylist / opt-out filters from the `repo_lists` table
+- Applies allowlist / denylist / opt-out filters from the shared `patchhive_repo_policy` table
 - Treats `max_repos` as an output cap, not a search-effort cap: it may inspect a bounded oversample of repository results to find work in at most that many repositories
 - Collects matching open issues until the repository or issue cap is filled, or the bounded search is exhausted
 - AI-scores each issue (0–100) for fixability
@@ -172,7 +172,7 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 
 ### Repo Filters (via API)
 
-Three list types, stored in the `repo_lists` SQLite table:
+Three list types, stored in the shared `patchhive_repo_policy` SQLite table:
 
 - **allowlist** — only scan these repos (overrides search)
 - **denylist** / **blocklist** — exclude specific repos
@@ -222,6 +222,7 @@ Run history keeps these modes visible:
 - **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
 - **TrustGate release review**: every generated diff requires an explicit `safe` TrustGate recommendation immediately before PR reservation and publication. Missing, unreachable, malformed, `warn`, or `block` evidence holds the attempt closed.
+- **Public opt-out list**: RepoReaper writes nothing to GitHub without a list from the last 24 hours, and nothing to a repository on it. It checks before a run, before each fix, and before each GitHub write.
 - **Existing PR guard**: before starting patch generation, RepoReaper checks the
   GitHub issue timeline for open pull requests already linked to the issue. If
   one exists, RepoReaper records a held attempt and does not open a competing PR.
@@ -473,6 +474,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `RETRY_COUNT` | ❌ | `2` | Patch/test retries per issue |
 | `REAPER_MAX_ACTIVE_WORKERS` | ❌ | `3` | Process-wide cap shared by manual, scheduled, webhook, patch, and test workers |
 | `WEBHOOK_SECRET` | ❌ | — | GitHub webhook secret |
+| `PATCHHIVE_OPT_OUT_LIST` | ❌ | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. Shown as a warning in the startup checks |
 | `REAPER_API_KEY_HASH` | ❌ | — | Pre-seeded auth hash (else UI generates) |
 | `REAPER_SERVICE_TOKEN_HASH` | ❌ | — | Service-token hash for HiveCore |
 | `REAPER_ENCRYPTION_KEY` | ❌ | — | Encrypt active-team API keys and bot token overrides in SQLite |
@@ -599,9 +601,9 @@ The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` wi
 | `runs` | Run metadata (id, started_at, finished_at, total_fixed, total_attempted, total_cost_usd, status, config_json) |
 | `issue_attempts` | Per-issue attempt tracking (run_id, issue_number, status, skip_reason, pr_url, pr_number, agent assignments, cost, confidence, patch_diff) |
 | `pr_tracking` | PR lifecycle (pr_number, repo, state, merged, review_state, last_checked) |
-| `scheduled_runs` | Cron-based run schedules (cron_expr, config_json, enabled, last_run, next_run) |
+| `patchhive_product_schedules` | Run schedules, shared with every product in the same database |
 | `team_presets` | Saved agent team configurations |
-| `repo_lists` | Allowlist/denylist/opt-out entries |
+| `patchhive_repo_policy` | Allowlist/denylist/opt-out entries, shared with every product in the same database |
 | `perf` | Agent performance metrics (agent_name, provider, model, role, outcome, cost) |
 | `settings` | Key-value settings (watch_mode) |
 
@@ -726,6 +728,7 @@ every one of these holds:
 | The pull request is open and unmerged | `pull_request_closed` |
 | Fewer than three follow-ups already attempted on it | `follow_up_cap_reached` |
 | Repository policy permits automated writes | `repository_blocked` |
+| The public opt-out list is from the last 24 hours, or turned off | `opt_out_list_outdated` |
 | A Reaper agent is configured | `no_reaper_agent` |
 | The corrected patch reaches `MIN_REVIEW_CONFIDENCE` | `confidence_below_floor` |
 
@@ -738,7 +741,7 @@ state change.
 
 ### Scheduled Runs
 
-Schedules are stored in the `scheduled_runs` table with a cron expression and JSON config. The scheduler runs on a 60-second tick. Three preset cron expressions are available:
+Schedules are stored in the shared `patchhive_product_schedules` table with a cron expression and JSON config. The scheduler runs on a 60-second tick. Three preset cron expressions are available:
 
 | Preset | Expression |
 |--------|-----------|

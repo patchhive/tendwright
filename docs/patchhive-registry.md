@@ -16,8 +16,10 @@ Repository-owner controls --------^
 Products should not each phone home independently. HiveCore is the suite brain,
 so HiveCore should collect local state, sanitize it, and publish only the
 allowed registry snapshot. The Registry is not the brain. It is the public
-evidence and policy relay. A local Tendwright installation remains fully useful
-when the Registry is unavailable or disabled.
+evidence and policy relay. A local Tendwright installation keeps working when the
+Registry is unavailable, with one exception: RepoReaper writes nothing to GitHub
+without a public opt-out list from the last 24 hours, unless
+`PATCHHIVE_OPT_OUT_LIST=off`.
 
 ## Why This Fits PatchHive
 
@@ -52,7 +54,8 @@ The registry should not become:
 - A replacement for HiveCore.
 - A hidden telemetry system.
 
-Local PatchHive must continue to work with the registry completely disabled.
+Local PatchHive must continue to work with the registry completely disabled. For
+RepoReaper's writes, that takes `PATCHHIVE_OPT_OUT_LIST=off`.
 
 ## Canonical Community And Contribution Model
 
@@ -498,7 +501,7 @@ Current non-HiveCore implementation:
   registration, authenticated heartbeat and smoke ingestion, SQLite storage,
   shared PatchHive rate limiting, public-demo read endpoints, GitHub-verified
   repository-owner opt-out assertions/revocations, a public opt-out list that
-  every product reads, and an authenticated typed feed for older installs.
+  every product except RepoMemory reads, and an authenticated typed feed for older installs.
 - HiveCore is not required for either piece yet; Phase 1 and Phase 4 remain the
   HiveCore-specific work.
 

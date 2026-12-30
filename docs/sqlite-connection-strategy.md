@@ -27,6 +27,9 @@ larger. What must not get lost goes through `save` in its `db.rs`: on a busy err
 tries again for up to 10 seconds, sleeping in between, and then logs what it could not
 save. An attempt whose start can't be saved is not made.
 
+The unified backend's own tables, such as `suite_events`, wait 5 seconds for a lock,
+because products write to the same file while the suite starts.
+
 Products still keep schema creation and migrations in their own `db.rs` modules.
 That keeps product data models local while making the connection behavior suite
 wide.
