@@ -1,0 +1,154 @@
+// A GitHub stand-in that accepts writes, and an AI that always proposes the same small fix.
+// loop-world.mjs runs it in a container and reads what happened from /_test.
+//
+// Repositories are real bare git repositories on a volume that the suite also mounts:
+//   /forge/<owner>/<name>.git  the project itself
+//   /forge/bot/<name>.git      PatchHive's fork of it, where branches are pushed
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+
+const BOT = "bot";
+const world = {
+  repos: {}, // "acme/calc": [{ number, title, age }]
+  best: null, // the issue number the AI scores highest
+  fix: "TWO", // what the AI replaces the file's second line with
+  onPull: "answer", // "lose": create the pull request, then fail the reply. "hang": never reply
+  aiDelay: 0,
+  ...JSON.parse(process.env.WORLD ?? "{}"),
+};
+const pulls = [];
+const comments = [];
+const requests = [];
+const missing = [];
+
+const daysAgo = days => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+const user = login => ({ login, id: 1, type: "User", html_url: `https://github.com/${login}` });
+const found = items => ({ total_count: items.length, incomplete_results: false, items });
+const repository = full => ({
+  id: Object.keys(world.repos).indexOf(full) + 1, full_name: full, name: full.split("/")[1], owner: user(full.split("/")[0]),
+  html_url: `https://github.com/${full}`, clone_url: `file:///forge/${full}.git`, description: "", language: "Rust",
+  stargazers_count: 500, forks_count: 1, open_issues_count: world.repos[full]?.length ?? 0, default_branch: "main",
+  private: false, archived: false, fork: full.startsWith(`${BOT}/`), topics: [], license: null, has_issues: true,
+  pushed_at: daysAgo(1), updated_at: daysAgo(1), created_at: daysAgo(900),
+});
+const issue = (full, { number, title, age }) => ({
+  id: repository(full).id * 1000 + number, number, title, body: "calc.txt has the wrong second line", state: "open",
+  html_url: `https://github.com/${full}/issues/${number}`, user: user("reporter"), labels: [{ id: 1, name: "bug", color: "f" }],
+  comments: 0, created_at: daysAgo(age + 1), updated_at: daysAgo(age), closed_at: null, assignees: [], author_association: "NONE",
+});
+
+/** The branches git really has, loose or packed. */
+function branches(full) {
+  const refs = `/forge/${full}.git/refs/heads`;
+  const loose = existsSync(refs) ? readdirSync(refs, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile()).map(entry => `${entry.parentPath}/${entry.name}`.slice(refs.length + 1)) : [];
+  const packed = `/forge/${full}.git/packed-refs`;
+  const names = existsSync(packed) ? [...readFileSync(packed, "utf8").matchAll(/refs\/heads\/(.+)/g)].map(match => match[1]) : [];
+  return [...new Set([...loose, ...names])];
+}
+
+function createPull(full, body) {
+  const [owner, branch] = body.head.split(":");
+  // GitHub refuses a pull request for a branch that was never pushed, or that has one already.
+  if (!branches(`${owner}/${full.split("/")[1]}`).includes(branch)) return [422, { message: "head is invalid" }];
+  if (pulls.some(pull => pull.repo === full && pull.head.ref === branch && pull.state === "open")) {
+    return [422, { message: "A pull request already exists" }];
+  }
+  const number = 100 + pulls.length;
+  const url = `https://github.com/${full}/pull/${number}`;
+  const pull = {
+    id: number, number, repo: full, title: body.title, body: body.body, state: "open", draft: body.draft, merged: false,
+    merged_at: null, closed_at: null, html_url: url, user: user(BOT), created_at: daysAgo(0), updated_at: daysAgo(0),
+    head: { ref: branch, sha: "a".repeat(40) }, base: { ref: body.base, sha: "b".repeat(40) },
+  };
+  pulls.push(pull);
+  return world.onPull === "lose" ? [502, { message: "Bad gateway" }] : [201, pull];
+}
+
+function github(method, path, query, body) {
+  if (path === "/user") return [200, user(BOT)];
+  if (path === "/rate_limit") {
+    const core = { limit: 5000, remaining: 4999, reset: 9_999_999_999, used: 1 };
+    return [200, { resources: { core }, rate: core }];
+  }
+  if (path === "/search/repositories") return [200, found(Object.keys(world.repos).map(repository))];
+  if (path.startsWith("/search/")) return [200, found([])];
+  const [, full, rest] = path.match(/^\/repos\/([^/]+\/[^/]+)(\/.*)?$/) ?? [];
+  if (!full || !existsSync(`/forge/${full}.git`)) return [404, { message: "Not Found" }];
+  const [, number] = rest?.match(/^\/pulls\/(\d+)$/) ?? [];
+  if (number) {
+    const pull = pulls.find(item => item.repo === full && item.number === Number(number));
+    return pull ? [200, pull] : [404, { message: "Not Found" }];
+  }
+  const thread = rest?.match(/^\/issues\/(\d+)\/comments$/)?.[1];
+  if (thread) {
+    const mine = comments.filter(comment => comment.repo === full && comment.issue === Number(thread));
+    if (method === "GET") return [200, mine];
+    comments.push({ id: comments.length + 1, repo: full, issue: Number(thread), body: body.body, user: user(BOT) });
+    return [201, comments.at(-1)];
+  }
+  const edited = rest?.match(/^\/issues\/comments\/(\d+)$/)?.[1];
+  if (edited && method === "PATCH") return [200, Object.assign(comments[edited - 1], { body: body.body })];
+  if (method === "POST" && rest === "/forks") return [202, repository(`${BOT}/${full.split("/")[1]}`)];
+  if (method === "POST" && rest === "/pulls") return createPull(full, body);
+  if (method !== "GET") return [403, { message: "not a write this test expects" }];
+  if (!rest) return [200, repository(full)];
+  if (rest === "/issues") return [200, (world.repos[full] ?? []).map(item => issue(full, item))];
+  if (rest === "/branches") return [200, branches(full).map(name => ({ name }))];
+  if (rest === "/pulls") {
+    const head = query.get("head")?.split(":")[1];
+    return [200, pulls.filter(pull => pull.repo === full && pull.state === "open" && (!head || pull.head.ref === head))];
+  }
+  if (/^\/issues\/\d+\/timeline$/.test(rest)) return [200, []];
+  return [404, { message: "Not Found" }];
+}
+
+/** Each role is recognized by what its instructions ask for. */
+async function model({ messages }) {
+  const [{ content: role }, { content: prompt }] = messages;
+  if (role.includes("triaging")) {
+    return JSON.parse(prompt.slice(prompt.indexOf("["))).map(({ id, number }) => ({ id, score: number === world.best ? 99 : 90, reason: "small" }));
+  }
+  if (role.includes("Software architect")) return ["calc.txt"];
+  if (role.includes("code reviewer")) return { approved: true, confidence: 95, feedback: "good", improved_patch: null };
+  if (role.includes("Fix the bug")) {
+    requests.push("AI writes the patch");
+    await new Promise(done => setTimeout(done, world.aiDelay));
+    const patch = `diff --git a/calc.txt b/calc.txt\n--- a/calc.txt\n+++ b/calc.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+${world.fix}\n three\n`;
+    return { explanation: "Correct the second line", files_changed: ["calc.txt"], patch, confidence: 95 };
+  }
+  return { summary: "nothing to add" };
+}
+
+createServer(async (request, response) => {
+  const url = new URL(request.url, "http://github.test");
+  const chunks = await Array.fromAsync(request);
+  const text = Buffer.concat(chunks).toString();
+  const body = text ? JSON.parse(text) : undefined;
+  const send = (status, answer) => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(answer));
+  };
+  if (url.pathname === "/_test") {
+    if (body?.world) Object.assign(world, body.world);
+    if (body?.close) {
+      const closed = { state: "closed", closed_at: daysAgo(0), merged: body.merged, merged_at: body.merged ? daysAgo(0) : null };
+      Object.assign(pulls.find(pull => pull.number === body.close), closed);
+    }
+    return send(200, { pulls, comments, requests, missing });
+  }
+  if (url.pathname === "/opt-outs") {
+    return send(200, { schema_version: "patchhive.repository-opt-outs.v2", generated_at: new Date().toISOString(), entries: [] });
+  }
+  requests.push(`${request.method} ${url.pathname}`);
+  if (request.headers.authorization !== "Bearer release-test") return send(401, { message: "Bad credentials" });
+  if (url.pathname === "/v1/chat/completions") {
+    const content = JSON.stringify(await model(body));
+    return send(200, { choices: [{ finish_reason: "stop", message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 100 } });
+  }
+  const [status, answer] = github(request.method, decodeURIComponent(url.pathname), url.searchParams, body);
+  if (status === 404) missing.push(`${request.method} ${url.pathname}`);
+  if (world.onPull === "hang" && request.method === "POST" && url.pathname.endsWith("/pulls")) return;
+  const past = Number(url.searchParams.get("page") ?? 1) > 1;
+  send(status, past && Array.isArray(answer) ? [] : answer);
+}).listen(80);

@@ -35,6 +35,10 @@ for (const [path, expected] of [
   ["services/patchhive-backend/src/routes.rs", both],
   ["services/patchhive-launcher/src/main.rs", []],
   ["docker/tendwright.Dockerfile", both],
+  ["scripts/release-test/main-jobs.mjs", both],
+  ["scripts/smoke-image.sh", both],
+  [".github/workflows/images.yml", both],
+  ["scripts/tag-release.sh", []],
   ["docs/README.md", []],
   ["products/merge-keeper/README.md", []],
 ]) {

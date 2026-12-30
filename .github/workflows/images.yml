@@ -88,3 +88,7 @@ jobs:
             fi
           done
           docker images 'ghcr.io/patchhive/*'
+
+      - name: Follow mandates on a fake GitHub
+        if: contains(steps.select.outputs.images, 'tendwright')
+        run: node scripts/release-test/mandate-loop.mjs ghcr.io/patchhive/tendwright:local
