@@ -19,6 +19,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     Json(contract::capabilities(
         "signal-hive",
         "SignalHive",
+        env!("CARGO_PKG_VERSION"),
         vec![
             contract::action(
                 "smoke_check",

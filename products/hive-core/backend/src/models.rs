@@ -16,7 +16,7 @@ use uuid::Uuid;
 pub const PRODUCT_SLUG: &str = "hive-core";
 pub const PRODUCT_TITLE: &str = "HiveCore";
 pub const PRODUCT_TAGLINE: &str = "Control the PatchHive suite from one clear surface.";
-pub const PRODUCT_VERSION: &str = "0.1.0";
+pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ApiMeta {

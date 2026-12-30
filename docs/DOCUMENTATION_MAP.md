@@ -63,6 +63,7 @@ open rather than written as settled architecture.
 | [Suite stabilization plan](suite-stabilization-plan.md) | Current stabilization priorities and tracking. |
 | [Suite backend direction](suite-backend-direction.md) | The shared-backend runtime direction (Option A) for the suite. |
 | [Image distribution](image-distribution.md) | How one build makes the Tendwright image and an image per product. |
+| [Releasing images](releasing.md) | Versions, tags, signatures, security rebuilds and rollback for the images. |
 | [Product API contract v1](product-api-contract-v1.md) | First shared contract target for product backends. |
 | [GitHub token scopes](github-token-scopes.md) | Narrowest token scopes per product. |
 | [SQLite connection strategy](sqlite-connection-strategy.md) | Shared `SqlitePool` usage across backends. |

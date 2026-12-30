@@ -199,7 +199,7 @@ async fn health() -> Json<serde_json::Value> {
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
-        "version": "0.1.0",
+        "version": env!("CARGO_PKG_VERSION"),
         "product": "TrustGate by PatchHive",
         "review_count": db::review_count(),
         "rules_count": db::rule_count(),

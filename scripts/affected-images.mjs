@@ -7,7 +7,7 @@
 // Which crates and packages a product uses comes from Cargo.lock, package-lock.json and the
 // frontends' package.json, so no list here can go stale.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { images } from "./images.mjs";
 
 const suiteProducts = lines(git("ls-tree", "--name-only", "HEAD", "products/")).map(path => path.split("/")[1]);
 
@@ -124,23 +124,12 @@ function imageDiffers(image, base, head, files) {
       ".dockerignore",
       "docker/tendwright.Dockerfile",
       "docker/bake.hcl",
+      "scripts/check-image.sh",
+      "scripts/images.mjs",
       "scripts/smoke-image.sh",
       ".github/workflows/images.yml",
     ].includes(file);
   });
-}
-
-/** The images in bake.hcl, read as text so that this runs without Docker. */
-function images() {
-  const source = readFileSync("docker/bake.hcl", "utf8");
-  const found = [...source.matchAll(/^target "([^_"][^"]*)" \{(.*?)^\}/gms)].map(([, target, body]) => {
-    const words = name => (body.match(new RegExp(`^\\s*${name}\\s*=\\s*"([^"]*)"`, "m"))?.[1] ?? "").split(/[ ,]+/).filter(Boolean);
-    return { target, features: words("FEATURES"), pages: [...words("HOME_APP"), ...words("APPS")] };
-  });
-  if (!found.length || found.some(image => !image.features.length || !image.pages.length)) {
-    throw new Error("docker/bake.hcl: every target needs FEATURES and HOME_APP");
-  }
-  return found;
 }
 
 const [base, head] = process.argv.slice(2);

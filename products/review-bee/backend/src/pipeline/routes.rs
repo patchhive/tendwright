@@ -36,6 +36,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     Json(contract::capabilities(
         "review-bee",
         "ReviewBee",
+        env!("CARGO_PKG_VERSION"),
         vec![
             contract::action(
                 "review_github_pr",
@@ -164,7 +165,7 @@ pub async fn health() -> Json<serde_json::Value> {
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
-        "version": "0.1.0",
+        "version": env!("CARGO_PKG_VERSION"),
         "product": "ReviewBee by PatchHive",
         "auth_enabled": auth_enabled(),
         "config_errors": errors,

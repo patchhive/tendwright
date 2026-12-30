@@ -131,6 +131,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     let mut caps = contract::capabilities(
         "hive-core",
         "HiveCore",
+        env!("CARGO_PKG_VERSION"),
         vec![
             contract::action(
                 "save_settings",

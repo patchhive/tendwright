@@ -61,6 +61,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     Json(contract::capabilities(
         "repo-memory",
         "RepoMemory",
+        env!("CARGO_PKG_VERSION"),
         vec![
             contract::action(
                 "ingest",
@@ -244,7 +245,7 @@ pub async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
-        "version": "0.1.0",
+        "version": env!("CARGO_PKG_VERSION"),
         "product": "RepoMemory by PatchHive",
         "auth_enabled": auth_enabled(),
         "config_errors": errors,

@@ -327,7 +327,7 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
         .unwrap_or(false);
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
-        "version": "0.1.0",
+        "version": env!("CARGO_PKG_VERSION"),
         "product": "RepoReaper by PatchHive",
         "bot": std::env::var("BOT_GITHUB_USER").unwrap_or_else(|_| "(not set)".into()),
         "agents": agents_count,
@@ -370,6 +370,7 @@ pub fn advertised_capabilities() -> contract::ProductCapabilities {
     contract::capabilities(
         "repo-reaper",
         "RepoReaper",
+        env!("CARGO_PKG_VERSION"),
         vec![
             contract::action(
                 "run",

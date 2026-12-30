@@ -4,6 +4,10 @@
 # images; docs/image-distribution.md explains the design.
 ARG RUST_IMAGE=rust:1.97.1-bookworm@sha256:77fac8b98f9f46062bb680b6d25d5bcaabfc400143952ebc572e924bcbedc3fa
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+# What the finished images run on. A scheduled rebuild uses the newest of each tag instead
+# (scripts/release/fresh-bases.mjs).
+ARG PLAIN_IMAGE=gcr.io/distroless/cc-debian12:latest@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa
+ARG GIT_IMAGE=debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
 ARG BASE=base-plain
 
 FROM ${RUST_IMAGE} AS engine
@@ -43,10 +47,10 @@ RUN set -e; \
     for app in ${APPS}; do page "$app" "/apps/$app/"; done
 
 # Most products run no other program.
-FROM gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa AS base-plain
+FROM ${PLAIN_IMAGE} AS base-plain
 
 # RepoReaper, RefactorScout and the suite run git.
-FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818 AS base-git
+FROM ${GIT_IMAGE} AS base-git
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git libssl3 \
     && rm -rf /var/lib/apt/lists/*

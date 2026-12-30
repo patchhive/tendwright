@@ -772,6 +772,7 @@ impl ProductRunArtifact {
 pub fn capabilities(
     product_slug: impl Into<String>,
     display_name: impl Into<String>,
+    version: impl Into<String>,
     actions: Vec<ProductAction>,
     links: Vec<ProductLink>,
 ) -> ProductCapabilities {
@@ -781,7 +782,7 @@ pub fn capabilities(
         schema_version: CONTRACT_SCHEMA_VERSION.into(),
         product_slug: product_slug.into(),
         display_name: display_name.into(),
-        version: "0.1.0".into(),
+        version: version.into(),
         standalone: true,
         hivecore: HiveCoreLifecycleSupport {
             can_launch: true,
@@ -1080,6 +1081,7 @@ mod tests {
         let caps = capabilities(
             "signal-hive",
             "SignalHive",
+            "0.1.0",
             vec![action(
                 "scan",
                 "Run scan",
@@ -1190,6 +1192,7 @@ mod tests {
         let caps = capabilities(
             "repo-reaper",
             "RepoReaper",
+            "0.1.0",
             vec![action(
                 "run",
                 "Run patch hunt",
@@ -1226,6 +1229,7 @@ mod tests {
         let caps = capabilities(
             "merge-keeper",
             "MergeKeeper",
+            "0.1.0",
             vec![action(
                 "assess",
                 "Assess PR",
