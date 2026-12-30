@@ -79,7 +79,7 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
 
 ### Phase 3 — Fix (Reaper / Judge / Smith / Gatekeeper)
 - For each issue, concurrently (limited by a semaphore of `concurrency`):
-  1. **Fork** the upstream repo via GitHub API
+  1. **Fork** the upstream repo via GitHub API, and bring an existing fork up to date. The attempt stops if that fails, or if the fork's default branch has commits of its own
   2. **Clone** (depth=10) using `GIT_ASKPASS` with the bot token and no ambient Git credential helper
   3. **Branch** (`reaper/issue-{N}`)
   4. **Comment** on the issue announcing the hunt
@@ -789,7 +789,8 @@ cargo run --release
 | `A hunt is already active` | Only one run allowed at a time | Wait or restart |
 | No issues found | Filters too restrictive or no matching repos | Check `GET /repo-lists` and search query |
 | GitHub 403 / rate limit | Token lacks permissions or rate-limited | `GET /github/rate-limit` |
-| `Apply failed` | Patch doesn't match cloned code | Check repo fork is up to date |
+| `Apply failed` | Patch doesn't match cloned code | Run again; the fork is brought up to date for each attempt |
+| `Could not bring … up to date` | GitHub refused to sync the fork | Add the `workflow` scope if GitHub mentions workflows, or delete the fork so that a new one is made |
 | Smith rejection | Confidence below threshold | Raise `MIN_REVIEW_CONFIDENCE` or review patch quality |
 | Test failures | Environment issues or legit test breakage | Check Docker availability, review test output in history |
 | SSE connection drops | Network proxy or timeout | Ensure SSE support (no buffering proxy) |

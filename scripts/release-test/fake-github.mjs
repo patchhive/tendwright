@@ -1,5 +1,6 @@
 // A small GitHub stand-in: one repository, acme/calc, with just enough history for each
-// product to have something to find. main-jobs.mjs and opt-outs.mjs run it in a container.
+// product to have something to find. The other scripts here run it in a container.
+import { rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
 
 const daysAgo = days => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
@@ -134,18 +135,23 @@ function answer(path, query) {
   const [, run] = inside.match(/^\/actions\/runs\/(\d+)\//) ?? [];
   if (run) return { total_count: 1, jobs: [job(Number(run))] };
   if (inside.startsWith("/actions/")) return { total_count: runs.length, workflow_runs: runs };
-  if (/^\/issues\/\d+\/comments/.test(inside)) return [];
+  if (/^\/issues\/\d+\/(comments|timeline)$/.test(inside)) return [];
   if (inside.endsWith("/check-runs")) {
     return { total_count: 1, check_runs: [{ id: 1, name: "ci", status: "completed", conclusion: "success", html_url: "x", output: { title: null, summary: null } }] };
   }
-  if (inside.endsWith("/status")) return { state: "success", statuses: [], total_count: 0, sha: headSha };
+  if (inside.endsWith("/status")) {
+    // MergeKeeper's own verdict from an earlier look. It must not hold itself.
+    const own = { context: "mergekeeper/readiness", state: "pending", description: "Hold", target_url: null };
+    return { state: "pending", statuses: [own], total_count: 1, sha: headSha };
+  }
   const [, file] = inside.match(/^\/contents\/(Cargo\.toml|README\.md|CHANGELOG\.md)$/) ?? [];
   if (file) {
     return { name: file, path: file, type: "file", encoding: "base64", size: 30, sha: "f", html_url: "x",
       content: Buffer.from('[package]\nversion="1.0.0"\n').toString("base64") };
   }
   return {
-    "": repository, "/issues": issues, "/pulls": query.get("state") === "closed" ? mergedPulls : openPulls,
+    "": repository, "/issues": issues, "/pulls": (query.get("state") === "closed" ? mergedPulls : openPulls)
+      .filter(item => !query.has("head") || query.get("head") === item.head.label),
     "/dependabot/alerts": [dependabotAlert], "/code-scanning/alerts": [codeAlert],
     "/tags": [{ name: "v1.0.0", commit: { sha: "e".repeat(40) } }],
     "/releases": [{ id: 1, tag_name: "v1.0.0", name: "v1", draft: false, prerelease: false, html_url: "x",
@@ -164,6 +170,25 @@ const scores = { choices: [{ finish_reason: "stop", message: {
   content: JSON.stringify(issues.map(issue => ({ id: issue.id, score: 90, reason: "small" }))),
 } }] };
 
+// With FORK set, RepoReaper may fork, comment and sync. The fork is a link to a real
+// git repository. It leads to the old one until a sync has worked.
+const fork = process.env.FORK;
+function forkAnswer(method, path) {
+  const bot = { ...repository, full_name: "bot/calc", owner: user("bot"), fork: true,
+    clone_url: `file:///forks/${fork}/calc` };
+  if (method === "GET") {
+    if (path === "/repos/bot/calc") return bot;
+    if (path === "/repos/bot/calc/compare/acme:main...main") return { ahead_by: fork === "changed" ? 2 : 0, behind_by: 0 };
+    return undefined;
+  }
+  if (path === "/repos/acme/calc/forks") return bot;
+  if (path.endsWith("/comments")) return { id: 1 };
+  if (path !== "/repos/bot/calc/merge-upstream" || fork === "refused") return undefined;
+  rmSync(`/forks/${fork}/calc`);
+  symlinkSync("/forks/current-code", `/forks/${fork}/calc`);
+  return { merge_type: "fast-forward", base_branch: "acme:main" };
+}
+
 createServer(async (request, response) => {
   const url = new URL(request.url, "http://github.test");
   console.log(request.method, request.url);
@@ -181,8 +206,15 @@ createServer(async (request, response) => {
     // Answer only once the product has read the list in which the owner has opted out.
     while (list === "late" && listRequests < 2) await new Promise(done => setTimeout(done, 200));
     if (list === "late") await new Promise(done => setTimeout(done, 1000));
+    if (fork) {
+      let prompt = "";
+      for await (const part of request) prompt += part;
+      console.log(`AI saw ${prompt.match(/only-in-\w+/)?.[0] ?? "no code"}`);
+    }
     return send(200, scores);
   }
+  const forked = fork && forkAnswer(request.method, decodeURIComponent(url.pathname));
+  if (forked) return send(200, forked);
   if (request.method !== "GET") {
     // Reading is allowed; a write from any of these jobs is a fault.
     return url.pathname === "/graphql" ? send(200, threads) : send(403, { message: "read only" });

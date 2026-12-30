@@ -49,3 +49,18 @@ test("a locked version matters only to the images that use it", () => {
   assert.deepEqual(affected("Cargo.lock", bump("glob")), ["tendwright"]);
   assert.deepEqual(affected("Cargo.lock", bump("rusqlite")), both);
 });
+
+test("a locked npm version matters only to the pages that use it", () => {
+  const bump = path => file => {
+    const lock = JSON.parse(readFileSync(file, "utf8"));
+    assert.ok(lock.packages[path], path);
+    lock.packages[path].version = "99.0.0";
+    writeFileSync(file, `${JSON.stringify(lock, null, 2)}\n`);
+  };
+  // Only HiveCore's page uses it.
+  assert.deepEqual(affected("package-lock.json", bump("node_modules/@radix-ui/react-alert-dialog")), ["tendwright"]);
+  assert.deepEqual(affected("package-lock.json", bump("products/signal-hive/frontend/node_modules/react")), ["tendwright"]);
+  assert.deepEqual(affected("package-lock.json", bump("products/merge-keeper/frontend/node_modules/react")), both);
+  // Vite's own dependency, so it takes two steps to find.
+  assert.deepEqual(affected("package-lock.json", bump("node_modules/rolldown")), both);
+});

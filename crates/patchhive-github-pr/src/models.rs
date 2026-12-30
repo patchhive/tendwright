@@ -174,3 +174,81 @@ pub struct GitHubCommitHealth {
     #[serde(default)]
     pub check_runs: Vec<GitHubCheckRunSummary>,
 }
+
+impl GitHubCommitHealth {
+    /// Leave out what a product published itself, so that it does not judge its own verdict.
+    ///
+    /// `combined_state` stays as GitHub gave it.
+    pub fn without(mut self, status_context: &str, check_run_name: &str) -> Self {
+        self.statuses
+            .retain(|status| status.context != status_context);
+        self.check_runs.retain(|run| run.name != check_run_name);
+        self.count();
+        self
+    }
+
+    pub(crate) fn count(&mut self) {
+        let mut counts = Self::default();
+        for status in &self.statuses {
+            match status.state.as_str() {
+                "success" => counts.successful_contexts += 1,
+                "pending" => counts.pending_contexts += 1,
+                "failure" | "error" => counts.failing_contexts += 1,
+                _ => counts.neutral_contexts += 1,
+            }
+        }
+
+        for run in &self.check_runs {
+            match (run.status.as_str(), run.conclusion.as_str()) {
+                ("completed", "success") => counts.successful_checks += 1,
+                ("completed", "neutral" | "skipped") => counts.neutral_checks += 1,
+                (
+                    "completed",
+                    "failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure"
+                    | "stale",
+                ) => counts.failing_checks += 1,
+                ("completed", _) => counts.neutral_checks += 1,
+                _ => counts.pending_checks += 1,
+            }
+        }
+
+        *self = Self {
+            combined_state: std::mem::take(&mut self.combined_state),
+            statuses: std::mem::take(&mut self.statuses),
+            check_runs: std::mem::take(&mut self.check_runs),
+            ..counts
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_product_can_leave_out_its_own_signals_only() {
+        let status = |context: &str, state: &str| GitHubStatusContext {
+            context: context.into(),
+            state: state.into(),
+            ..Default::default()
+        };
+        let check = |name: &str, conclusion: &str| GitHubCheckRunSummary {
+            name: name.into(),
+            status: "completed".into(),
+            conclusion: conclusion.into(),
+            ..Default::default()
+        };
+        let mut health = GitHubCommitHealth {
+            statuses: vec![status("own/status", "pending"), status("ci", "pending")],
+            check_runs: vec![check("Own", "action_required"), check("build", "failure")],
+            ..Default::default()
+        };
+        health.count();
+        assert_eq!((health.pending_contexts, health.failing_checks), (2, 2));
+
+        let health = health.without("own/status", "Own");
+        assert_eq!((health.pending_contexts, health.failing_checks), (1, 1));
+        assert_eq!(health.statuses[0].context, "ci");
+        assert_eq!(health.check_runs[0].name, "build");
+    }
+}
