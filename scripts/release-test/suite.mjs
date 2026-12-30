@@ -1,11 +1,14 @@
 // Start the suite image the way an owner does: a data volume, and a key from the setup code.
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { docker } from "./container.mjs";
 
 const wait = milliseconds => new Promise(done => setTimeout(done, milliseconds));
 
 /** A container's own output. The program logs to both streams. */
-export const logs = name => execFileSync("sh", ["-c", 'docker logs "$1" 2>&1', "sh", name], { encoding: "utf8", maxBuffer: 1 << 28 });
+export function logs(name) {
+  const { stdout, stderr } = spawnSync("docker", ["logs", name], { encoding: "utf8", maxBuffer: 1 << 28 });
+  return stdout + stderr;
+}
 
 export const runArgs = ({ image, name, options = [] }) => [
   "run", "--detach", "--name", name, "--publish", "127.0.0.1::8100",
