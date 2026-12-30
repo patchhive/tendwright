@@ -153,9 +153,15 @@ pub struct AttemptFinisher<'a> {
     pub attempt_id: &'a str,
     pub started_at: &'a std::time::Instant,
     pub work_path: &'a PathBuf,
+    /// What the issue said before the attempt, if GitHub could tell.
+    pub issue_version: Option<String>,
 }
 
 impl AttemptFinisher<'_> {
+    pub fn remember_failure(&self, reason: &str) {
+        crate::failed_issues::remember(self.attempt_id, self.issue_version.as_deref(), reason);
+    }
+
     pub async fn skipped(
         &self,
         reason: &str,
@@ -187,6 +193,7 @@ impl AttemptFinisher<'_> {
             duration_seconds: Some(self.started_at.elapsed().as_secs_f64()),
             confidence,
         });
+        self.remember_failure(reason);
         let _ = self
             .tx
             .send(sse_ev(

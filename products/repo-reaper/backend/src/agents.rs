@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{
-    atomic::{AtomicI64, Ordering},
+    atomic::{AtomicBool, AtomicI64, Ordering},
     Arc,
 };
 use std::time::{Duration, Instant};
@@ -23,6 +23,8 @@ const REVIEW_MAX_TOKENS: u32 = 5000;
 
 tokio::task_local! {
     static ACTIVE_COST_BUDGET: Arc<AiCostBudget>;
+    /// Whether the AI could not be used, also for lack of budget, since `with_cost_budget`.
+    static AI_UNAVAILABLE: AtomicBool;
 }
 
 /// Run-scoped, atomic admission for model spend. Reservations are charged
@@ -117,7 +119,14 @@ fn usd_to_micros(value: f64) -> i64 {
 }
 
 pub async fn with_cost_budget<T>(budget: Arc<AiCostBudget>, future: impl Future<Output = T>) -> T {
+    let future = AI_UNAVAILABLE.scope(AtomicBool::new(false), future);
     ACTIVE_COST_BUDGET.scope(budget, future).await
+}
+
+pub fn ai_was_unavailable() -> bool {
+    AI_UNAVAILABLE
+        .try_with(|unavailable| unavailable.load(Ordering::SeqCst))
+        .unwrap_or(false)
 }
 
 // ── Cost table ($/1k tokens: input, output) ───────────────────────────────────
@@ -335,6 +344,14 @@ pub struct AgentCallParams<'a> {
 }
 
 pub async fn ai_call(http: &Client, p: &AgentCallParams<'_>) -> Result<(String, f64)> {
+    let result = call_provider(http, p).await;
+    if result.is_err() {
+        let _ = AI_UNAVAILABLE.try_with(|unavailable| unavailable.store(true, Ordering::SeqCst));
+    }
+    result
+}
+
+async fn call_provider(http: &Client, p: &AgentCallParams<'_>) -> Result<(String, f64)> {
     if !provider_available(p.provider).await {
         return Err(anyhow!("Provider {} is cooling down", p.provider));
     }
