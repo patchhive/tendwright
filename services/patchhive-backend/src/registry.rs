@@ -209,4 +209,37 @@ mod tests {
             .any(|route| route.path.ends_with("/health")));
         assert_eq!(signal_hive.module_path, "signal_hive");
     }
+
+    #[cfg(feature = "refactor-scout")]
+    #[tokio::test]
+    async fn remote_folder_scans_are_accepted_only_with_allowed_roots() {
+        use patchhive_product_core::startup::{check_has_status, StartupCheckLevel};
+        use refactor_scout::{startup::validate_config, state::AppState};
+
+        let registry = ProductRegistry::load().expect("registry manifests should parse");
+        let smoke = &registry
+            .find("refactor-scout")
+            .expect("RefactorScout manifest should exist")
+            .smoke;
+        for (allowed_roots, refused) in [
+            (vec!["/checkouts".into()], vec![]),
+            (vec![], vec!["allowed_roots:unreadable"]),
+        ] {
+            let state = AppState {
+                allowed_roots,
+                remote_fs_enabled: true,
+                ..AppState::new()
+            };
+            let checks = validate_config(&state).await;
+            assert!(check_has_status(&checks, "remote_filesystem", "enabled"));
+            let not_accepted = checks
+                .iter()
+                .filter(|check| check.level == StartupCheckLevel::Warn)
+                .map(|check| (check.code.as_deref(), check.status.as_deref()))
+                .filter(|(code, status)| !smoke.acknowledges(*code, *status))
+                .map(|(code, status)| format!("{}:{}", code.unwrap_or("?"), status.unwrap_or("?")))
+                .collect::<Vec<_>>();
+            assert_eq!(not_accepted, refused);
+        }
+    }
 }

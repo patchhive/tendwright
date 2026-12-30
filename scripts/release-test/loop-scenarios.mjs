@@ -63,17 +63,16 @@ export const SCENARIOS = [
   },
   {
     name: "a mandate in the image as it ships",
-    issue: 192, should: "a warning about the image's own setting must not keep every mandate from starting",
-    setup: { ...calc, tiers: ["first-stack"], env: { REFACTOR_SCOUT_ALLOW_REMOTE_FS: "true" } },
+    setup: calc,
     async act(world) {
+      // The image lets RefactorScout scan for callers elsewhere. HiveCore accepts that, and still shows the warning.
       const { latest_smoke: fleet } = await world.hive("/setup/smoke/read-only-fleet", undefined, "POST");
-      assert.equal(fleet.status, "attention");
-      assert.deepEqual(fleet.steps.filter(step => step.status !== "pass").map(step => step.slug), ["refactor-scout"]);
-      await world.mandate();
-      const { answer } = await world.discover();
-      assert.equal(answer.body.data.tick.lifecycle.decisions[0].decision, "smoke_deferred");
+      assert.equal(fleet.status, "ready");
+      const { evidence } = fleet.steps.find(step => step.slug === "refactor-scout" && step.check === "startup");
+      assert.ok(evidence.warnings.some(warning => warning.code === "remote_filesystem"), JSON.stringify(evidence));
+      await loop(world);
     },
-    today: nothing,
+    today: shipped,
   },
   {
     name: "the same approval pressed twice at once",
