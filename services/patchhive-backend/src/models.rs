@@ -16,6 +16,7 @@ pub struct HealthResponse {
 pub struct AuthStatusResponse {
     pub auth_enabled: bool,
     pub bootstrap_required: bool,
+    pub setup_code_required: bool,
     pub service_auth_enabled: bool,
     pub suite_bootstrap_enabled: bool,
 }

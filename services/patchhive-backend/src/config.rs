@@ -7,6 +7,8 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     pub db_path: PathBuf,
     pub product_selection: ProductSelection,
+    /// Built web pages to serve. Unset in a source checkout, where Vite serves them.
+    pub web_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -17,15 +19,10 @@ pub enum ProductSelection {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
+        crate::container::create_missing_settings_file()?;
         patchhive_product_core::environment::load_patchhive_env()?;
 
-        let bind_addr = env::var("PATCHHIVE_BIND_ADDR")
-            .unwrap_or_else(|_| {
-                let port = env::var("PATCHHIVE_PORT").unwrap_or_else(|_| "8100".to_string());
-                format!("127.0.0.1:{port}")
-            })
-            .parse::<SocketAddr>()
-            .context("PATCHHIVE_BIND_ADDR must be a socket address like 127.0.0.1:8100")?;
+        let bind_addr = Self::bind_addr()?;
 
         let product_selection = ProductSelection::from_env_value(
             env::var("PATCHHIVE_PRODUCTS").unwrap_or_else(|_| "all".to_string()),
@@ -38,7 +35,20 @@ impl Config {
             bind_addr,
             db_path,
             product_selection,
+            web_dir: env::var_os("PATCHHIVE_WEB_DIR")
+                .filter(|dir| !dir.is_empty())
+                .map(PathBuf::from),
         })
+    }
+
+    pub fn bind_addr() -> Result<SocketAddr> {
+        env::var("PATCHHIVE_BIND_ADDR")
+            .unwrap_or_else(|_| {
+                let port = env::var("PATCHHIVE_PORT").unwrap_or_else(|_| "8100".to_string());
+                format!("127.0.0.1:{port}")
+            })
+            .parse::<SocketAddr>()
+            .context("PATCHHIVE_BIND_ADDR must be a socket address like 127.0.0.1:8100")
     }
 }
 

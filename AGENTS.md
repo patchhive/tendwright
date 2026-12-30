@@ -415,6 +415,11 @@ Shared platform guidance:
   competitive scores, or volume rewards. GitHub-verified contribution outcomes
   and instance-reported aggregates remain visibly separate, typed
   provenance/freshness evidence; see `docs/patchhive-registry.md`.
+- `docker/tendwright.Dockerfile` and `docker/bake.hcl` build the Tendwright image and
+  one image per product from the unified backend, one Cargo feature per product. A new
+  product needs a feature in `services/patchhive-backend/Cargo.toml`. See
+  `docs/image-distribution.md`. Keep the older per-product packaging until both kinds
+  of image have shipped.
 - Build `services/patchhive-backend/Dockerfile` from the monorepo root so every
   Rust path dependency and generated product manifest is present. Keep its
   dependency build locked, base images digest-pinned, runtime non-root, suite

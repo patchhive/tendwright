@@ -159,6 +159,7 @@ pub fn cors_layer() -> CorsLayer {
             AUTHORIZATION,
             CONTENT_TYPE,
             HeaderName::from_static("x-api-key"),
+            HeaderName::from_static("x-patchhive-setup-code"),
         ])
 }
 

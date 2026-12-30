@@ -1,0 +1,75 @@
+# Image Distribution
+
+Tendwright ships in two forms from one codebase and one build:
+
+- **Tendwright**: every product, with HiveCore at `/` and each other product at
+  `/apps/<slug>/`.
+- **One image per product**: that product only, for someone who has no interest in the
+  rest.
+
+Both are the unified backend. Each product is a Cargo feature of
+`services/patchhive-backend`, so a product image contains only that product's code. The
+web page is inside the image, so there is one container and one port.
+
+Today `docker/bake.hcl` lists Tendwright and MergeKeeper. Nothing publishes them yet.
+The older per-product Dockerfiles, compose files and exports stay until both forms have
+shipped.
+
+## Build and run
+
+```bash
+docker buildx bake --file docker/bake.hcl --load mergekeeper
+docker run --detach --name mergekeeper --publish 127.0.0.1:8100:8100 \
+  --volume mergekeeper:/var/lib/patchhive \
+  --env PATCHHIVE_GITHUB_TOKEN_RO \
+  ghcr.io/patchhive/mergekeeper:local
+docker logs mergekeeper
+```
+
+Open `http://localhost:8100`, enter the setup code from the log, then generate a key and
+save it.
+
+The volume holds the database and `patchhive.env`, which keeps the key. To update,
+replace the container and keep the volume. To move up to Tendwright, do the same with
+the `tendwright` image: the product's key and data carry over. This works for one
+product. Data from two separate products needs `consolidate-databases`.
+
+A folder mounted in place of the volume must be writable by user 10001.
+
+## The setup code
+
+Creating the first key is normally allowed only from the same machine. Inside a
+container every visitor looks remote, so that rule would refuse everyone. These images
+log a random code while a product has no key, and the page asks for it. The code changes
+at each start, is never saved, and cannot replace an existing key. In Tendwright, one
+code covers every product that still needs a key. HiveCore uses the suite key. The other
+products still have a key each.
+
+## Which changes rebuild which images
+
+`scripts/affected-images.mjs <base> <head>` prints the images a change affects. It reads
+`Cargo.lock` and each page's `package.json`, so a new shared crate needs no edit there.
+A product's own code affects its image and Tendwright. The shared core, the backend host
+and shared page libraries affect every image that uses them.
+
+The Images workflow builds the affected images and starts each one with
+`scripts/smoke-image.sh`.
+
+## Add a product image
+
+1. Copy the `mergekeeper` target in `docker/bake.hcl`. Use `base-git` only if the product
+   runs `git`.
+2. Add its API path to the last step of `.github/workflows/images.yml`.
+3. Add it to the fallback list in the same workflow.
+
+RepoReaper waits for the shared TrustGate engine. Without it, a RepoReaper-only install
+cannot publish a pull request.
+
+## Left out of these images
+
+- Docker's command line, which only RepoReaper's opt-in test sandbox uses.
+- Node and the local AI gateway. Use provider keys, or run the gateway separately.
+- `consolidate-databases`.
+
+`services/patchhive-backend/Dockerfile` still builds an image with the first and last of
+these, without web pages.
