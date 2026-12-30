@@ -15,8 +15,9 @@ use crate::{
 
 use super::analysis::{analyze_pull, looks_like_dependency_pr, Builder};
 use super::utils::{
-    alert_severity, finalize_runtime_impact, push_evidence, recommendation_priority,
-    runtime_for_ecosystem, strongest_severity, strongest_update_kind, triage_key,
+    alert_ecosystem, alert_severity, finalize_runtime_impact, push_evidence,
+    recommendation_priority, runtime_for_ecosystem, strongest_severity, strongest_update_kind,
+    triage_key,
 };
 
 pub async fn build_scan_result(
@@ -52,22 +53,23 @@ pub async fn build_scan_result(
 
     let alerts = if include_alerts {
         match github::fetch_dependabot_alerts(&state.http, repo, u32::MAX).await {
-            Ok(alerts) => alerts,
+            Ok(alerts) => Some(alerts),
             Err(err) => {
                 warnings.push(format!(
                     "Dependabot alerts could not be read for {repo}: {err}"
                 ));
-                Vec::new()
+                None
             }
         }
     } else {
-        Vec::new()
+        None
     };
+    let alerts_read = alerts.is_some();
 
-    let mut builders: HashMap<String, Builder> = HashMap::new();
+    let mut builders: HashMap<(String, String), Builder> = HashMap::new();
 
     for (pr, analysis) in dependency_pull_analyses {
-        let key = triage_key(&analysis.ecosystem, &analysis.package_name, Some(pr.number));
+        let key = triage_key(&analysis.ecosystem, &analysis.package_name);
         let builder = builders.entry(key).or_default();
         if builder.package_name.is_empty() {
             builder.package_name = analysis.package_name.clone();
@@ -120,30 +122,15 @@ pub async fn build_scan_result(
         });
     }
 
-    for alert in alerts {
+    for alert in alerts.unwrap_or_default() {
         let package_name = if !alert.security_vulnerability.package.name.trim().is_empty() {
             alert.security_vulnerability.package.name.trim().to_string()
         } else {
             format!("alert-{}", alert.number)
         };
-        let ecosystem = if !alert
-            .security_vulnerability
-            .package
-            .ecosystem
-            .trim()
-            .is_empty()
-        {
-            alert
-                .security_vulnerability
-                .package
-                .ecosystem
-                .trim()
-                .to_string()
-        } else {
-            "unknown".into()
-        };
+        let ecosystem = alert_ecosystem(&alert.security_vulnerability.package.ecosystem);
 
-        let key = triage_key(&ecosystem, &package_name, Some(alert.number));
+        let key = triage_key(&ecosystem, &package_name);
         let builder = builders.entry(key).or_default();
         if builder.package_name.is_empty() {
             builder.package_name = package_name.clone();
@@ -187,7 +174,7 @@ pub async fn build_scan_result(
 
     let mut items = builders
         .into_values()
-        .map(finalize_item)
+        .map(|builder| finalize_item(builder, alerts_read))
         .collect::<Vec<_>>();
     items.sort_by(|left, right| {
         recommendation_priority(&right.recommendation)
@@ -326,7 +313,7 @@ fn dependabot_token_invalid(warning: &str) -> bool {
     crate::github::github_error_is_token_invalid(warning)
 }
 
-pub fn finalize_item(builder: Builder) -> DependencyTriageItem {
+pub fn finalize_item(builder: Builder, alerts_read: bool) -> DependencyTriageItem {
     let recommendation = recommend_item(&builder);
     let score = score_item(&builder);
     let runtime_impact = finalize_runtime_impact(&builder.runtime_labels);
@@ -348,6 +335,16 @@ pub fn finalize_item(builder: Builder) -> DependencyTriageItem {
     }
     .to_string();
 
+    // Without an ecosystem, an alert for this package could not have been matched.
+    let checked_for_alerts = alerts_read && builder.ecosystem != "unknown";
+    let summary = build_item_summary(
+        &builder,
+        &recommendation,
+        &update_kind,
+        &runtime_impact,
+        checked_for_alerts,
+    );
+
     let mut reasons = builder.reasons.into_iter().collect::<Vec<_>>();
     if !builder.highest_severity.is_empty() {
         reasons.push(format!(
@@ -368,24 +365,12 @@ pub fn finalize_item(builder: Builder) -> DependencyTriageItem {
         ));
     }
 
-    let summary = build_item_summary(
-        &builder.package_name,
-        &recommendation,
-        &update_kind,
-        &runtime_impact,
-        &builder.highest_severity,
-        builder.pull_requests.len() as u32,
-        builder.alerts.len() as u32,
-    );
+    let (ecosystem, name) = triage_key(&builder.ecosystem, &builder.package_name);
 
     DependencyTriageItem {
-        key: triage_key(&builder.ecosystem, &builder.package_name, None),
+        key: format!("{ecosystem}:{name}"),
         package_name: builder.package_name,
-        ecosystem: if builder.ecosystem.is_empty() {
-            "unknown".into()
-        } else {
-            builder.ecosystem
-        },
+        ecosystem,
         recommendation,
         score,
         update_kind,
@@ -467,14 +452,16 @@ fn recommend_item(builder: &Builder) -> String {
 }
 
 fn build_item_summary(
-    package_name: &str,
+    builder: &Builder,
     recommendation: &str,
     update_kind: &str,
     runtime_impact: &str,
-    severity: &str,
-    prs: u32,
-    alerts: u32,
+    checked_for_alerts: bool,
 ) -> String {
+    let package_name = &builder.package_name;
+    let severity = &builder.highest_severity;
+    let prs = builder.pull_requests.len();
+    let alerts = builder.alerts.len();
     let mut parts = Vec::new();
     if !severity.is_empty() {
         parts.push(format!("{severity} severity alert"));
@@ -498,6 +485,11 @@ fn build_item_summary(
         parts.join(", ")
     };
 
+    if recommendation == "ignore_for_now" && !checked_for_alerts {
+        return format!(
+            "{package_name} scored below the watch threshold after DepTriage saw {driver}, but it was not checked against Dependabot alerts, so waiting could be a risk.",
+        );
+    }
     if recommendation == "ignore_for_now" {
         return format!(
             "{} is a safe defer for now: its score stayed below the watch threshold after DepTriage saw {}.",
