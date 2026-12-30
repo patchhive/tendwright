@@ -24,6 +24,8 @@ pub type JsonApiError = (StatusCode, Json<serde_json::Value>);
 pub type ClientConnectInfo =
     Result<ConnectInfo<SocketAddr>, axum::extract::rejection::ExtensionRejection>;
 pub const SERVICE_TOKEN_HEADER: &str = "X-PatchHive-Service-Token";
+/// Carries the one-time code from the server log when creating a first key.
+pub const SETUP_CODE_HEADER: &str = "X-PatchHive-Setup-Code";
 pub const SUITE_BOOTSTRAP_HEADER: &str = "X-PatchHive-Suite-Secret";
 pub const SERVICE_SCOPE_RUNS_READ: &str = "runs:read";
 pub const SERVICE_SCOPE_ACTIONS_DISPATCH: &str = "actions:dispatch";
@@ -481,13 +483,18 @@ pub fn generate_and_save_key(config: &ApiKeyAuthConfig) -> Result<String> {
         config.key_prefix,
         uuid::Uuid::new_v4().to_string().replace('-', "")
     );
-    let hash = hash_token(&key);
+    save_key(config, &key)?;
+    Ok(key)
+}
+
+/// Accept a key that was created elsewhere, such as the suite's key for HiveCore.
+pub fn save_key(config: &ApiKeyAuthConfig, key: &str) -> Result<()> {
+    let hash = hash_token(key);
 
     // Persist first: activating a hash whose key the caller never receives locks
     // everyone out until restart.
     persist_env_value(&config.env_path, &config.hash_env_var, &hash)?;
-    store_runtime_env_value(&config.hash_env_var, hash)?;
-    Ok(key)
+    store_runtime_env_value(&config.hash_env_var, hash)
 }
 
 fn issue_service_token(
@@ -588,6 +595,34 @@ pub fn rotate_and_save_service_token(config: &ApiKeyAuthConfig) -> Result<String
     Ok(key)
 }
 
+pub const SETUP_CODE_REQUIRED_MESSAGE: &str =
+    "Enter the setup code from the server log to create the first key.";
+static SETUP_CODE: OnceLock<String> = OnceLock::new();
+
+/// Create this process's setup code. Whoever can read the server log may then create a
+/// first key from any address.
+///
+/// Container networking makes every visitor look remote, so the localhost rule alone
+/// would refuse the operator. The code lasts until the process stops and is never saved.
+pub fn issue_setup_code() -> &'static str {
+    SETUP_CODE.get_or_init(|| uuid::Uuid::new_v4().simple().to_string()[..20].to_string())
+}
+
+pub fn setup_code_enabled() -> bool {
+    SETUP_CODE.get().is_some()
+}
+
+fn setup_code_accepted(headers: &HeaderMap) -> bool {
+    let provided = headers
+        .get(SETUP_CODE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim);
+    match (SETUP_CODE.get(), provided) {
+        (Some(code), Some(provided)) => constant_time_secret_eq(provided, code),
+        _ => false,
+    }
+}
+
 pub fn bootstrap_request_allowed_from_peer(
     headers: &HeaderMap,
     peer_addr: Option<SocketAddr>,
@@ -598,6 +633,10 @@ pub fn bootstrap_request_allowed_from_peer(
             .as_deref(),
         Some("1" | "true" | "TRUE" | "yes" | "on")
     ) {
+        return true;
+    }
+
+    if setup_code_accepted(headers) {
         return true;
     }
 
@@ -735,6 +774,12 @@ pub fn service_auth_not_configured_error() -> JsonApiError {
 }
 
 pub fn bootstrap_localhost_required_error() -> JsonApiError {
+    if setup_code_enabled() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": SETUP_CODE_REQUIRED_MESSAGE })),
+        );
+    }
     (
         StatusCode::FORBIDDEN,
         Json(json!({
@@ -873,6 +918,7 @@ pub fn auth_status_payload(config: &ApiKeyAuthConfig) -> serde_json::Value {
         "auth_enabled": configured,
         "auth_configured": configured,
         "bootstrap_required": !configured,
+        "setup_code_required": !configured && setup_code_enabled(),
         "auth_storage": "session",
         "service_auth_supported": config.service.is_some(),
         "service_auth_enabled": service_configured,
@@ -1106,6 +1152,10 @@ macro_rules! define_api_key_auth_module {
                 $crate::auth::generate_and_save_key(&AUTH_CONFIG)
             }
 
+            pub fn save_key(key: &str) -> ::anyhow::Result<()> {
+                $crate::auth::save_key(&AUTH_CONFIG, key)
+            }
+
             pub fn service_auth_enabled() -> bool {
                 $crate::auth::service_auth_enabled(&AUTH_CONFIG)
             }
@@ -1246,6 +1296,27 @@ mod tests {
         assert!(!allowed(&["203.0.113.9, 127.0.0.1"]));
         assert!(!allowed(&["127.0.0.1", "203.0.113.9"]));
         assert!(!allowed(&["127.0.0.1, unknown"]));
+    }
+
+    #[test]
+    fn a_remote_visitor_needs_the_setup_code() {
+        let peer = Some("172.17.0.1:9000".parse().unwrap());
+        let allowed = |code: Option<&str>| {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", HeaderValue::from_static("nas.example:8100"));
+            if let Some(code) = code {
+                headers.insert(SETUP_CODE_HEADER, HeaderValue::from_str(code).unwrap());
+            }
+            bootstrap_request_allowed_from_peer(&headers, peer)
+        };
+        let code = issue_setup_code();
+        assert_eq!(code.len(), 20);
+        assert_eq!(code, issue_setup_code());
+        assert!(allowed(Some(code)));
+        assert!(!allowed(None));
+        assert!(!allowed(Some("")));
+        assert!(!allowed(Some(&code[..19])));
+        assert!(!allowed(Some("00000000000000000000")));
     }
 
     #[test]

@@ -20,6 +20,7 @@ type Phase = "checking" | "bootstrap" | "login" | "ready" | "unreachable";
 interface AuthStatus {
   auth_enabled: boolean;
   bootstrap_required: boolean;
+  setup_code_required?: boolean;
 }
 
 interface SessionContextValue {
@@ -40,6 +41,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [generated, setGenerated] = useState("");
+  const [setupCode, setSetupCode] = useState("");
+  const [setupCodeRequired, setSetupCodeRequired] = useState(false);
   const session = useMemo<SessionContextValue>(
     () => ({
       signOut: () => {
@@ -64,6 +67,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         if (cancelled) return;
 
         if (!status.auth_enabled) {
+          setSetupCodeRequired(Boolean(status.setup_code_required));
           setPhase("bootstrap");
           return;
         }
@@ -125,7 +129,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`${API}/api/auth/generate-key`, { method: "POST" });
+      const response = await fetch(`${API}/api/auth/generate-key`, {
+        method: "POST",
+        headers: setupCode.trim() ? { "X-PatchHive-Setup-Code": setupCode.trim() } : {},
+      });
       const payload = (await response.json()) as { api_key?: string; message?: string };
       if (response.ok && payload.api_key) {
         storeApiKey(payload.api_key);
@@ -179,7 +186,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
               <ShieldAlert className="h-3 w-3" /> Control plane unreachable
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Nothing is listening at <code className="font-mono">{API}</code>. Start
+              Nothing is listening at <code className="font-mono">{API || window.location.origin}</code>. Start
               patchhive-backend and reload.
             </p>
           </div>
@@ -206,8 +213,22 @@ export function SessionGate({ children }: { children: ReactNode }) {
             <div>
               <p className="text-xs text-muted-foreground">
                 No suite key is configured, so the control plane is refusing every protected
-                route. Generate the first one — this only works from localhost, and only once.
+                route.{" "}
+                {setupCodeRequired
+                  ? "Copy the setup code from the server log to generate the first one."
+                  : "Generate the first one — this only works from localhost, and only once."}
               </p>
+              {setupCodeRequired && (
+                <input
+                  aria-label="Setup code"
+                  value={setupCode}
+                  onChange={(event) => setSetupCode(event.target.value)}
+                  placeholder="Setup code"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="mt-3 w-full rounded border border-border bg-background/60 px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-[var(--honey)]/60"
+                />
+              )}
               <button
                 onClick={bootstrap}
                 disabled={busy}
@@ -251,7 +272,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
         <p className="mt-6 text-[10px] leading-relaxed text-muted-foreground">
           The key is held in memory for this page and sent as{" "}
-          <code className="font-mono">X-API-Key</code> to {API} only. It is not saved in
+          <code className="font-mono">X-API-Key</code> to {API || window.location.origin} only. It is not saved in
           browser storage, a cookie, or a server-side session.
         </p>
       </div>

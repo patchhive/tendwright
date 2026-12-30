@@ -35,6 +35,7 @@ fn suite_public_paths() -> Vec<String> {
 
 mod ai_gateway_process;
 mod config;
+mod container;
 mod db;
 mod models;
 include!(concat!(env!("OUT_DIR"), "/product_inventory.rs"));
@@ -43,6 +44,7 @@ mod registry;
 mod routes;
 mod serve;
 mod state;
+mod web;
 
 use anyhow::Result;
 use axum::Router;
@@ -55,12 +57,22 @@ use crate::state::AppState;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        return container::healthcheck().await;
+    }
     init_tracing();
 
     let config = Config::from_env()?;
+    patchhive_product_core::github_api::check_github_api_setting()?;
     let bind_addr = config.bind_addr;
     let mut ai_gateway = ai_gateway_process::LocalAiGatewayProcess::start().await?;
     products::init_enabled_products(&config).await?;
+    let selected = products::selected(&config);
+    anyhow::ensure!(
+        selected.count > 0,
+        "PATCHHIVE_PRODUCTS selects no product that this build contains"
+    );
+    container::announce_setup_code(&config, &selected);
     let state = Arc::new(AppState::new(config)?);
 
     // Auth is applied inside routes::router, to the suite routes only.

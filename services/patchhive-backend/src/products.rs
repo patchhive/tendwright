@@ -9,6 +9,8 @@ use crate::config::Config;
 
 pub async fn init_enabled_products(config: &Config) -> Result<()> {
     let suite_base_url = suite_base_url(config);
+    // Only HiveCore calls every other product, so a build without it has no use for these.
+    #[cfg_attr(not(feature = "hive-core"), allow(unused_variables))]
     let in_process_product_auth = configure_in_process_peers(config, &suite_base_url)?;
 
     macro_rules! init_one {
@@ -104,6 +106,34 @@ fn suite_base_url(config: &Config) -> String {
     format!("http://{host}:{}", addr.port())
 }
 
+/// Compiled products the operator selected, and which of them still have no key.
+pub struct Selected {
+    pub count: usize,
+    pub without_key: Vec<&'static str>,
+}
+
+pub fn selected(config: &Config) -> Selected {
+    let mut selected = Selected {
+        count: 0,
+        without_key: Vec::new(),
+    };
+    macro_rules! check_all {
+        ($(($module:ident, $key:literal)),* $(,)?) => {
+            $(
+                if config.product_selection.enables($key) {
+                    selected.count += 1;
+                    if !$module::auth::auth_enabled() {
+                        selected.without_key.push($key);
+                    }
+                }
+            )*
+        };
+    }
+    for_each_product!(check_all);
+    selected
+}
+
+#[cfg(feature = "hive-core")]
 /// Run summaries for one product engine, contract-shaped.
 #[derive(serde::Serialize)]
 pub struct ProductRuns {
@@ -112,6 +142,7 @@ pub struct ProductRuns {
         hive_core::models::Observation<Vec<patchhive_product_core::contract::ProductRunSummary>>,
 }
 
+#[cfg(feature = "hive-core")]
 /// Suite-wide run index from HiveCore's durable background snapshots.
 ///
 /// The snapshot worker observed each product through its mounted HTTP router, so
@@ -134,7 +165,7 @@ pub fn materialized_runs(
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "suite"))]
 mod tests {
     use std::{net::SocketAddr, path::PathBuf};
 
@@ -150,6 +181,7 @@ mod tests {
                 .expect("valid bind address"),
             db_path: PathBuf::from("unused-peer-wiring-test.db"),
             product_selection: ProductSelection::All,
+            web_dir: None,
         };
 
         let credentials = configure_in_process_peers(&config, "http://127.0.0.1:18110")

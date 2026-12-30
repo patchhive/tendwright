@@ -54,6 +54,11 @@ fn main() {
             }
         })
         .collect::<Vec<_>>();
+    // A single-product build lists and mounts only the products it compiles.
+    products.retain(|product| {
+        let feature = product.key.replace('-', "_").to_ascii_uppercase();
+        env::var_os(format!("CARGO_FEATURE_{feature}")).is_some()
+    });
     products.sort_by_key(|product| product.order);
 
     let manifest_sources = products

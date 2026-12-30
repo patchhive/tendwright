@@ -130,11 +130,15 @@ pub fn load_product_registry() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    let web_dir = std::env::var_os("PATCHHIVE_WEB_DIR").map(std::path::PathBuf::from);
     let mut entries = Vec::with_capacity(PRODUCT_MANIFESTS.len());
     for source in PRODUCT_MANIFESTS {
         let manifest = toml::from_str::<RegistryManifest>(source).map_err(|error| {
             anyhow::anyhow!("could not parse a canonical product manifest: {error}")
         })?;
+        let packaged_page = web_dir
+            .as_deref()
+            .and_then(|dir| packaged_page(dir, &manifest.key));
         entries.push((
             manifest.display.order,
             ProductDefinition {
@@ -144,7 +148,7 @@ pub fn load_product_registry() -> anyhow::Result<()> {
                 lane: manifest.display.lane,
                 role: manifest.display.description,
                 repo: manifest.display.repository,
-                default_frontend_url: manifest.display.frontend_url,
+                default_frontend_url: packaged_page.unwrap_or(manifest.display.frontend_url),
                 default_api_url: manifest.display.api_url,
                 safety: ProductSafetyDefinition {
                     writes_external_state: manifest.safety.writes_external_state,
@@ -162,6 +166,17 @@ pub fn load_product_registry() -> anyhow::Result<()> {
         "canonical product manifests contain duplicate display order values"
     );
     configure_product_registry(entries.into_iter().map(|(_, entry)| entry).collect())
+}
+
+/// The suite image serves each product's page itself, so link there and not to a
+/// development port.
+fn packaged_page(web_dir: &std::path::Path, slug: &str) -> Option<String> {
+    let apps = web_dir.join("apps");
+    if slug == "hive-core" {
+        return apps.is_dir().then(|| "/".to_string());
+    }
+    let page = apps.join(slug).join("index.html");
+    page.is_file().then(|| format!("/apps/{slug}/"))
 }
 
 pub fn configure_product_registry(entries: Vec<ProductDefinition>) -> anyhow::Result<()> {

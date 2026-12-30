@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
@@ -10,13 +10,22 @@ use axum::{
 
 use crate::{
     models::{AuthStatusResponse, ErrorResponse, HealthResponse, ProductResponse, SessionResponse},
-    products,
     state::AppState,
 };
 pub fn router(state: Arc<AppState>) -> Router {
     let selection = state.config.product_selection.clone();
-    let suite_routes = Router::new()
-        .route("/", get(root))
+    let web_dir = state.config.web_dir.clone();
+    let suite_routes = Router::new();
+    #[cfg(feature = "hive-core")]
+    let suite_routes = suite_routes
+        .route("/api/products/runtime", get(products_runtime))
+        .route("/api/products/runs", get(products_runs));
+    // With a web directory the front page is a product's page, not this JSON.
+    let suite_routes = match web_dir {
+        Some(_) => suite_routes,
+        None => suite_routes.route("/", get(root)),
+    };
+    let suite_routes = suite_routes
         .route("/health", get(health))
         .route("/api/health", get(health))
         .route("/api/auth/status", get(auth_status))
@@ -24,13 +33,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/auth/generate-key", post(generate_key))
         .route("/api/auth/session", get(session))
         .route("/api/products", get(products))
-        .route("/api/products/runtime", get(products_runtime))
         .route(
             "/api/products/{product_key}/{*unmatched_path}",
             any(product_route_not_mounted),
         )
         .route("/api/runs", get(runs))
-        .route("/api/products/runs", get(products_runs))
         .route("/api/events", get(events))
         .with_state(state)
         // Operator auth guards the *suite* API only. Product routers nest below and
@@ -56,7 +63,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         };
     }
     for_each_product!(mount_all);
-    product_routes.merge(suite_routes)
+    let app = product_routes.merge(suite_routes);
+    match web_dir {
+        Some(dir) => app.fallback_service(crate::web::pages(&dir)),
+        None => app,
+    }
 }
 
 async fn root() -> Json<HealthResponse> {
@@ -97,6 +108,7 @@ async fn auth_status() -> Json<AuthStatusResponse> {
         // Nothing is protected until a key exists, so an unconfigured suite tells
         // the operator to bootstrap rather than silently running open.
         bootstrap_required: !enabled,
+        setup_code_required: !enabled && patchhive_product_core::auth::setup_code_enabled(),
         service_auth_enabled: false,
         suite_bootstrap_enabled: false,
     })
@@ -156,19 +168,33 @@ async fn generate_key(
             StatusCode::FORBIDDEN,
             Json(ErrorResponse {
                 error: "bootstrap-local-only",
-                message: "First-key generation is localhost-only. Set PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP=true to override."
-                    .into(),
+                message: if patchhive_product_core::auth::setup_code_enabled() {
+                    patchhive_product_core::auth::SETUP_CODE_REQUIRED_MESSAGE.into()
+                } else {
+                    "First-key generation is localhost-only. Set PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP=true to override."
+                        .into()
+                },
             }),
         )
             .into_response();
     }
 
     match crate::auth::generate_and_save_key() {
-        Ok(key) => Json(serde_json::json!({
-            "api_key": key,
-            "message": "Store this — it will not be shown again."
-        }))
-        .into_response(),
+        Ok(key) => {
+            // HiveCore's page signs in once, with the suite key, and then calls both the
+            // suite's routes and HiveCore's own.
+            #[cfg(feature = "hive-core")]
+            if !hive_core::auth::auth_enabled() {
+                if let Err(error) = hive_core::auth::save_key(&key) {
+                    tracing::error!("Could not save the suite key for HiveCore: {error:#}");
+                }
+            }
+            Json(serde_json::json!({
+                "api_key": key,
+                "message": "Store this — it will not be shown again."
+            }))
+            .into_response()
+        }
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorResponse {
@@ -195,6 +221,7 @@ async fn session(State(state): State<Arc<AppState>>) -> Json<SessionResponse> {
     })
 }
 
+#[cfg(feature = "hive-core")]
 /// Loopback guard for suite snapshot aggregates.
 ///
 /// The background worker captured these observations through product middleware,
@@ -207,7 +234,7 @@ async fn session(State(state): State<Arc<AppState>>) -> Json<SessionResponse> {
 /// With auth unconfigured the suite API is open, and loopback is the only boundary
 /// left — so the aggregates stay local-only until a key exists. That makes the
 /// unconfigured state safe by default rather than quietly readable.
-fn aggregate_access_allowed(peer: Option<SocketAddr>) -> bool {
+fn aggregate_access_allowed(peer: Option<std::net::SocketAddr>) -> bool {
     if crate::auth::auth_enabled() {
         return true;
     }
@@ -224,6 +251,7 @@ fn aggregate_access_allowed(peer: Option<SocketAddr>) -> bool {
     }
 }
 
+#[cfg(feature = "hive-core")]
 fn aggregate_forbidden() -> Response {
     (
         StatusCode::FORBIDDEN,
@@ -286,6 +314,7 @@ async fn runs(State(state): State<Arc<AppState>>) -> Json<Vec<crate::models::Run
     Json(state.runs().await)
 }
 
+#[cfg(feature = "hive-core")]
 /// Server-side aggregate of every mounted engine's run history.
 async fn products_runs(
     State(state): State<Arc<AppState>>,
@@ -296,7 +325,7 @@ async fn products_runs(
     )) {
         return aggregate_forbidden();
     }
-    Json(products::materialized_runs(
+    Json(crate::products::materialized_runs(
         &state.config,
         state
             .registry
@@ -307,6 +336,7 @@ async fn products_runs(
     .into_response()
 }
 
+#[cfg(feature = "hive-core")]
 async fn products_runtime(peer: patchhive_product_core::auth::ClientConnectInfo) -> Response {
     if !aggregate_access_allowed(patchhive_product_core::auth::peer_addr_from_connect_info(
         peer,
@@ -320,7 +350,7 @@ async fn events(State(state): State<Arc<AppState>>) -> Json<Vec<crate::models::S
     Json(state.events().await)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "suite"))]
 mod tests {
     use super::router;
     use crate::{
@@ -350,6 +380,7 @@ mod tests {
             bind_addr: "127.0.0.1:0".parse::<SocketAddr>().expect("test bind addr"),
             db_path: db_path.clone(),
             product_selection: ProductSelection::All,
+            web_dir: None,
         };
         let state = Arc::new(AppState::new(config).expect("test app state"));
         (router(state), db_path)

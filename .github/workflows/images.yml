@@ -1,0 +1,85 @@
+name: Images
+
+# Builds the images a change affects, starts them, and has each product do its main job.
+# It does not publish them.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Test the image selector
+        run: node --test scripts/affected-images.test.mjs
+
+      - name: Select affected images
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE" ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            images="$(node scripts/affected-images.mjs "$(git merge-base "$BASE" HEAD)" HEAD)"
+          else
+            images='["tendwright","mergekeeper"]'
+          fi
+          echo "Affected images: $images"
+          echo "images=$(jq -r 'join(" ")' <<<"$images")" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        if: steps.select.outputs.images != ''
+        env:
+          IMAGES: ${{ steps.select.outputs.images }}
+          REVISION: ${{ github.sha }}
+        run: |
+          read -ra targets <<<"$IMAGES"
+          docker buildx bake --file docker/bake.hcl --load "${targets[@]}"
+
+      - name: Start, and do each main job
+        if: steps.select.outputs.images != ''
+        env:
+          IMAGES: ${{ steps.select.outputs.images }}
+        run: |
+          for image in $IMAGES; do
+            case "$image" in
+              tendwright)
+                api=/api
+                products="dep-triage flake-sting merge-keeper refactor-scout release-sentry repo-memory review-bee signal-hive trust-gate vuln-triage"
+                ;;
+              mergekeeper) api=/api/products/merge-keeper products=merge-keeper ;;
+              *) echo "No checks are defined for $image" >&2; exit 1 ;;
+            esac
+            scripts/smoke-image.sh "ghcr.io/patchhive/$image:local" "$api"
+            read -ra jobs <<<"$products"
+            node scripts/release-test/main-jobs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
+            if [[ " $products " == *" refactor-scout "* ]]; then
+              node scripts/release-test/scan-locations.mjs "ghcr.io/patchhive/$image:local"
+            fi
+          done
+          docker images 'ghcr.io/patchhive/*'

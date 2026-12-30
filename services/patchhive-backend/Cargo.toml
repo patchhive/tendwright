@@ -18,28 +18,58 @@ path = "src/bin/consolidate_databases.rs"
 anyhow = "1"
 axum = { workspace = true, features = ["macros"] }
 chrono = { version = "0.4", features = ["serde"] }
-dep-triage = { path = "../../products/dep-triage/backend" }
-flake-sting = { path = "../../products/flake-sting/backend" }
-merge-keeper = { path = "../../products/merge-keeper/backend" }
+dep-triage = { path = "../../products/dep-triage/backend", optional = true }
+flake-sting = { path = "../../products/flake-sting/backend", optional = true }
+merge-keeper = { path = "../../products/merge-keeper/backend", optional = true }
 patchhive-product-core = { path = "../../crates/patchhive-product-core" }
-release-sentry = { path = "../../products/release-sentry/backend" }
-refactor-scout = { path = "../../products/refactor-scout/backend" }
-repo-memory = { path = "../../products/repo-memory/backend" }
-repo-reaper = { path = "../../products/repo-reaper/backend" }
-review-bee = { path = "../../products/review-bee/backend" }
-hive-core = { path = "../../products/hive-core/backend" }
-signal-hive = { path = "../../products/signal-hive/backend" }
-trust-gate = { path = "../../products/trust-gate/backend" }
-vuln-triage = { path = "../../products/vuln-triage/backend" }
+release-sentry = { path = "../../products/release-sentry/backend", optional = true }
+refactor-scout = { path = "../../products/refactor-scout/backend", optional = true }
+repo-memory = { path = "../../products/repo-memory/backend", optional = true }
+repo-reaper = { path = "../../products/repo-reaper/backend", optional = true }
+review-bee = { path = "../../products/review-bee/backend", optional = true }
+hive-core = { path = "../../products/hive-core/backend", optional = true }
+signal-hive = { path = "../../products/signal-hive/backend", optional = true }
+trust-gate = { path = "../../products/trust-gate/backend", optional = true }
+vuln-triage = { path = "../../products/vuln-triage/backend", optional = true }
 rusqlite = { version = "0.31", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 toml = { workspace = true }
-tower-http = { workspace = true, features = ["cors"] }
+tower-http = { workspace = true, features = ["cors", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# One product per feature. The suite is every product; a product image builds just one.
+[features]
+default = ["suite"]
+suite = [
+  "dep-triage",
+  "flake-sting",
+  "hive-core",
+  "merge-keeper",
+  "refactor-scout",
+  "release-sentry",
+  "repo-memory",
+  "repo-reaper",
+  "review-bee",
+  "signal-hive",
+  "trust-gate",
+  "vuln-triage",
+]
+dep-triage = ["dep:dep-triage"]
+flake-sting = ["dep:flake-sting"]
+hive-core = ["dep:hive-core"]
+merge-keeper = ["dep:merge-keeper"]
+refactor-scout = ["dep:refactor-scout"]
+release-sentry = ["dep:release-sentry"]
+repo-memory = ["dep:repo-memory"]
+repo-reaper = ["dep:repo-reaper"]
+review-bee = ["dep:review-bee"]
+signal-hive = ["dep:signal-hive"]
+trust-gate = ["dep:trust-gate"]
+vuln-triage = ["dep:vuln-triage"]
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

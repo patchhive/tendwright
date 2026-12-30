@@ -50,6 +50,10 @@ open rather than written as settled architecture.
 - [Email and agentic webmail architecture](inbound-email-architecture.md) — native mailbox access, agent-assisted triage and replies, product dispatch, approval, and escalation boundaries.
 - [Shared Squad architecture](shared-squad-architecture.md) — RepoReaper's agent team as the first shared squad implementation.
 
+## Decisions
+
+- [Decision 1: hybrid distribution](decisions/0001-hybrid-distribution.md) — one build for Tendwright and the product images, what blocks publication, and the plan.
+
 ## Platform Docs
 
 | Doc | What it covers |
@@ -58,6 +62,7 @@ open rather than written as settled architecture.
 | [ChatGPT subscription AI](chatgpt-subscription-ai.md) | Official Codex SDK/CLI subscription auth, shared gateway flow, typed status, and credential boundary. |
 | [Suite stabilization plan](suite-stabilization-plan.md) | Current stabilization priorities and tracking. |
 | [Suite backend direction](suite-backend-direction.md) | The shared-backend runtime direction (Option A) for the suite. |
+| [Image distribution](image-distribution.md) | How one build makes the Tendwright image and an image per product. |
 | [Product API contract v1](product-api-contract-v1.md) | First shared contract target for product backends. |
 | [GitHub token scopes](github-token-scopes.md) | Narrowest token scopes per product. |
 | [SQLite connection strategy](sqlite-connection-strategy.md) | Shared `SqlitePool` usage across backends. |

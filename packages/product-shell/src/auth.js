@@ -49,6 +49,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [authError, setAuthError] = useState("");
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
+  const [setupCodeRequired, setSetupCodeRequired] = useState(false);
 
   useEffect(() => {
     setChecked(false);
@@ -69,6 +70,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
           setApiKey("");
           setNeedsAuth(true);
           setBootstrapRequired(true);
+          setSetupCodeRequired(Boolean(data.setup_code_required));
           setChecked(true);
           return;
         }
@@ -145,8 +147,11 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
     setAuthError("");
   };
 
-  const generateKey = async ({ autoLogin = true } = {}) => {
-    const res = await fetch(`${apiBase}/auth/generate-key`, { method: "POST" });
+  const generateKey = async ({ autoLogin = true, setupCode = "" } = {}) => {
+    const res = await fetch(`${apiBase}/auth/generate-key`, {
+      method: "POST",
+      headers: setupCode ? { "X-PatchHive-Setup-Code": setupCode.trim() } : {},
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.api_key) {
       throw new Error(data.error || "Could not generate an API key.");
@@ -166,6 +171,7 @@ export function useApiKeyAuth({ apiBase, storageKey }) {
     logout,
     authError,
     bootstrapRequired,
+    setupCodeRequired,
     generateKey,
   };
 }

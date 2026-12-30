@@ -34,6 +34,10 @@ These are not product-prefixed. They appear across multiple products:
 | `REVIEW_BEE_GITHUB_TOKEN_RW` | ReviewBee-only classic PAT for explicit maintained-comment publishing. |
 | `TRUST_GATE_GITHUB_TOKEN_RW` | TrustGate-only classic PAT for explicit status/comment publishing. |
 | `REPO_REAPER_GITHUB_TOKEN_RW` | RepoReaper-only classic PAT for branches, commits, and pull requests. |
+| `PATCHHIVE_ENV_FILE_CREATE` | Set `true` to create an empty, owner-only `PATCHHIVE_ENV_FILE` when it is missing. Set by the images from `docker/bake.hcl`. |
+| `PATCHHIVE_SETUP_CODE_IN_LOG` | Set `true` to log a setup code while a product has no key. Creating the first key with that code works from any address. Set by the same images. |
+| `PATCHHIVE_TEST_GITHUB_API_URL` | Release tests only. Replaces GitHub's API address with a stand-in. Accepts only names that end in `.test`, and the unified backend refuses to start with any other value. |
+| `PATCHHIVE_WEB_DIR` | Directory of built web pages for the unified backend to serve. Set by the same images. |
 | `RUST_LOG` | Rust logging level. |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | Set `true` to allow API-key generation from non-localhost. Defaults to localhost-only. |
 | `PATCHHIVE_<OTHER>_URL` / `PATCHHIVE_<OTHER>_SERVICE_TOKEN` / `PATCHHIVE_<OTHER>_API_KEY` | Standalone-network cross-product wiring. Prefer scoped service tokens; API keys are compatibility/operator alternatives. The unified backend supplies every enabled engine's mounted URL and process-local scoped credential directly—including HiveCore fleet polling and dispatch—without duplicating raw secrets into `.env` or HiveCore settings. |

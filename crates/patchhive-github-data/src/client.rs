@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use base64::{engine::general_purpose, Engine as _};
-use patchhive_product_core::github_auth::github_read_token;
+use patchhive_product_core::{github_api::github_api_base, github_auth::github_read_token};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::{
     header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, LINK, USER_AGENT},
@@ -18,7 +18,6 @@ use crate::models::{
 };
 use crate::{response_preview, GitHubApiError};
 
-pub const GH_API: &str = "https://api.github.com";
 const GITHUB_DATA_USER_AGENT: &str = "patchhive-github-data/0.1";
 const TRANSIENT_RETRY_DELAYS_MS: [u64; 2] = [300, 900];
 const REPOSITORY_FORMAT_ERROR: &str = "Repository must be in owner/name format";
@@ -41,7 +40,7 @@ async fn send_get_with_retry(
 
     loop {
         let result = client
-            .get(format!("{GH_API}{path}"))
+            .get(format!("{}{path}", github_api_base()))
             .headers(request_headers(user_agent, token)?)
             .query(query)
             .send()
