@@ -125,7 +125,7 @@ Before the first release, each product also runs once against a real test reposi
 | HiveCore can record a refused or failed run as finished, and the approved issue may not be the one fixed | Tendwright | open |
 | A two-repository scan can fail when findings share an id | Tendwright | fixed |
 | One promoted FailGuard lesson affects every change in its repository (#201) | RepoMemory, Tendwright | fixed |
-| A FailGuard lesson cannot be retired, can replace another one, and can cover a whole repository by accident (#131, #132) | RepoMemory, Tendwright | open |
+| A FailGuard lesson cannot be retired, can replace another one, and can cover a whole repository by accident (#131, #132) | RepoMemory, Tendwright | fixed |
 
 ## Remediation plan
 

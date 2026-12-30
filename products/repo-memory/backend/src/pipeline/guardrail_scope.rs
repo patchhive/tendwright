@@ -115,6 +115,7 @@ mod tests {
             evidence: Vec::new(),
             disposition: "policy".into(),
             pinned: true,
+            whole_repo: false,
         };
         (compile_failguard_guardrail(&request, &entry, ""), entry)
     }

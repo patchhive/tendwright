@@ -142,6 +142,16 @@ path = "/api/products/repo-memory/failguard/guardrails"
 description = "List compiled FailGuard guardrails and match counts."
 
 [[routes]]
+method = "POST"
+path = "/api/products/repo-memory/failguard/guardrails/{id}/retire"
+description = "Retire a FailGuard guardrail and suppress its memory."
+
+[[routes]]
+method = "POST"
+path = "/api/products/repo-memory/failguard/guardrails/{id}/restore"
+description = "Make a retired FailGuard guardrail active again."
+
+[[routes]]
 method = "GET"
 path = "/api/products/repo-memory/failguard/matches"
 description = "List recorded FailGuard guardrail matches for HiveCore and operators."

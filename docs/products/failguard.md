@@ -160,6 +160,12 @@ RepoMemory failure_pattern   compiled guardrail
                        recorded matches
 ```
 
+## What TrustGate submits
+
+TrustGate submits a candidate for a `warn` or `block` review. A guardrail match is not a
+new failure, so it is left out, and a review with no other finding submits nothing. When
+no single file is marked, as with missing tests, the candidate names the changed files.
+
 ## Candidate correlation
 
 Candidates are correlated while they remain open. The correlation key is
@@ -201,9 +207,26 @@ Promotion creates both:
 - a durable RepoMemory `failure_pattern`; and
 - an active compiled guardrail keyed by that memory reference.
 
+Each promoted candidate gets a reference of its own, so two candidates with the same
+title keep separate guardrails. A promotion that names no paths is refused unless it
+sets `"whole_repo": true`, because such a guardrail applies to every change.
+
 Direct `POST /failguard/lessons` capture is reserved for a lesson that has
 already been reviewed elsewhere. It performs the same memory and guardrail
-compilation but bypasses the candidate record.
+compilation but bypasses the candidate record. Capturing the same title again for the
+same repository revises the saved lesson.
+
+## Retiring a guardrail
+
+A guardrail is `active` exactly while its memory is not suppressed. Retiring the
+guardrail suppresses the memory, suppressing the memory retires the guardrail, and
+restoring either brings both back. A retired guardrail matches nothing, and restarts
+leave it retired.
+
+At start, RepoMemory creates a guardrail only for a promoted candidate that has none.
+Older versions let one lesson replace another. The replaced lesson comes back from its
+candidate, without the edits made at promotion, because those were lost. It comes back
+retired when its candidate names no paths.
 
 ## Compiled consumer suggestions
 
@@ -268,6 +291,8 @@ authentication unless otherwise noted.
 | `POST` | `/failguard/candidates/:id/interpret` | Retry bounded AI interpretation for an open candidate. |
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
+| `POST` | `/failguard/guardrails/:id/retire` | Retire a guardrail and suppress its memory. |
+| `POST` | `/failguard/guardrails/:id/restore` | Make a retired guardrail and its memory active again. |
 | `GET` | `/failguard/matches` | List match records; supports `repo`, `consumer`, and bounded `limit`. |
 | `POST` | `/context` | Retrieve RepoMemory context, evaluate guardrails, and record matches. |
 
@@ -351,5 +376,5 @@ not "no effect".
   and guardrails that no longer appear useful.
 - Add machine-checkable predicates for guardrails that can safely become hard
   RepoReaper preflight validators or exact TrustGate rules.
-- Add explicit guardrail revision and retirement routes instead of editing
-  historical promoted candidates.
+- Add an explicit guardrail revision route instead of editing historical promoted
+  candidates.

@@ -32,70 +32,7 @@ use crate::state::AppState;
 pub async fn capture_failguard_lesson(
     Json(request): Json<FailGuardLessonRequest>,
 ) -> JsonResult<FailGuardLessonResponse> {
-    Ok(JsonResponse(save_failguard_lesson(request)?))
-}
-
-pub fn backfill_promoted_guardrails() -> anyhow::Result<u32> {
-    let existing = db::list_failguard_guardrails(None, Some("all"))?;
-    let mut candidates = db::list_failguard_candidates(None, Some("all"))?;
-    for candidate in &mut candidates {
-        let mut changed = false;
-        if candidate.correlation_key.trim().is_empty() {
-            candidate.correlation_key = candidate_correlation_key(
-                &candidate.repo,
-                &candidate.source_type,
-                &candidate.title,
-                &candidate.affected_paths,
-            );
-            changed = true;
-        }
-        if candidate.last_seen_at.trim().is_empty() {
-            candidate.last_seen_at = if candidate.updated_at.trim().is_empty() {
-                candidate.created_at.clone()
-            } else {
-                candidate.updated_at.clone()
-            };
-            changed = true;
-        }
-        if changed {
-            db::update_failguard_candidate(candidate)?;
-        }
-    }
-    let mut created = 0;
-    for candidate in candidates
-        .into_iter()
-        .filter(|candidate| candidate.status == "promoted")
-    {
-        if candidate.memory_ref.trim().is_empty()
-            || existing
-                .iter()
-                .any(|guardrail| guardrail.candidate_id == candidate.id)
-        {
-            continue;
-        }
-        let request = FailGuardLessonRequest {
-            repo: candidate.repo.clone(),
-            title: candidate.title.clone(),
-            outcome: candidate.outcome.clone(),
-            lesson: candidate.lesson.clone(),
-            prevention: candidate.prevention.clone(),
-            affected_paths: candidate.affected_paths.clone(),
-            evidence: candidate.evidence.clone(),
-            disposition: "policy".into(),
-            pinned: true,
-        };
-        let entry = MemoryEntry {
-            memory_ref: candidate.memory_ref.clone(),
-            repo: candidate.repo.clone(),
-            disposition: "policy".into(),
-            pinned: true,
-            ..MemoryEntry::default()
-        };
-        let guardrail = compile_failguard_guardrail(&request, &entry, &candidate.id);
-        db::save_failguard_guardrail(&guardrail)?;
-        created += 1;
-    }
-    Ok(created)
+    Ok(JsonResponse(save_failguard_lesson(request, "")?))
 }
 
 pub async fn failguard_candidates(
@@ -239,9 +176,10 @@ pub async fn promote_failguard_candidate(
         return Err(bad_request("FailGuard can only promote open candidates."));
     }
 
-    let mut response = save_failguard_lesson(candidate_to_lesson_request(&candidate, request))?;
-    response.guardrail.candidate_id = candidate.id.clone();
-    db::save_failguard_guardrail(&response.guardrail).map_err(internal_error)?;
+    let response = save_failguard_lesson(
+        candidate_to_lesson_request(&candidate, request),
+        &candidate.id,
+    )?;
     let note = "Promoted to RepoMemory and compiled into active product guardrails.";
     db::update_failguard_candidate_status(
         &candidate.id,
@@ -295,8 +233,11 @@ pub async fn dismiss_failguard_candidate(
     }))
 }
 
+/// Saves a lesson as a memory and its guardrail. `candidate_id` is empty for a lesson
+/// that was captured directly.
 pub fn save_failguard_lesson(
     mut request: FailGuardLessonRequest,
+    candidate_id: &str,
 ) -> std::result::Result<FailGuardLessonResponse, JsonError> {
     request.repo = request.repo.trim().to_string();
     request.title = request.title.trim().to_string();
@@ -329,14 +270,21 @@ pub fn save_failguard_lesson(
         ));
     }
 
+    request.affected_paths = clean_failguard_items(request.affected_paths, 12);
+    if request.affected_paths.is_empty() && !request.whole_repo {
+        return Err(bad_request(
+            "This lesson names no files, so it would apply to every change. Add affected paths, or confirm that it covers the whole repository.",
+        ));
+    }
+
     let guardrail_request = request.clone();
+    let memory_ref = lesson_memory_ref(&request.repo, &request.title, candidate_id)?;
     let carry_forward = latest_repo_entries(&request.repo)?;
-    let captured_title = format!("FailGuard: {}", request.title);
-    let run = build_failguard_lesson_run(request, carry_forward);
+    let run = build_failguard_lesson_run(request, carry_forward, &memory_ref);
     let entry = run
         .entries
         .iter()
-        .find(|entry| entry.title == captured_title)
+        .find(|entry| entry.memory_ref == memory_ref)
         .cloned()
         .ok_or_else(|| internal_error(anyhow::anyhow!("FailGuard lesson did not create memory")))?;
 
@@ -348,7 +296,7 @@ pub fn save_failguard_lesson(
         entry.pinned,
     )
     .map_err(internal_error)?;
-    let guardrail = compile_failguard_guardrail(&guardrail_request, &entry, "");
+    let guardrail = compile_failguard_guardrail(&guardrail_request, &entry, candidate_id);
     db::save_failguard_guardrail(&guardrail).map_err(internal_error)?;
 
     Ok(FailGuardLessonResponse {
@@ -360,6 +308,29 @@ pub fn save_failguard_lesson(
         entry,
         guardrail,
     })
+}
+
+/// Titles repeat and simplified repository names can be equal, so each lesson gets a
+/// reference of its own. Saving a direct lesson again under the same title revises it.
+fn lesson_memory_ref(
+    repo: &str,
+    title: &str,
+    candidate_id: &str,
+) -> std::result::Result<String, JsonError> {
+    let unique = if candidate_id.is_empty() {
+        let saved = db::list_failguard_guardrails(Some(repo), Some("all"))
+            .map_err(internal_error)?
+            .into_iter()
+            .find(|guardrail| guardrail.candidate_id.is_empty() && guardrail.title == title);
+        if let Some(saved) = saved {
+            return Ok(saved.memory_ref);
+        }
+        Uuid::new_v4().to_string()
+    } else {
+        candidate_id.to_string()
+    };
+    let readable = stable_memory_ref(repo, "failure_pattern", &format!("FailGuard: {title}"));
+    Ok(format!("{readable}__{unique}"))
 }
 
 fn latest_repo_entries(repo: &str) -> std::result::Result<Vec<MemoryEntry>, JsonError> {
@@ -431,7 +402,7 @@ pub fn build_failguard_candidate(request: FailGuardCandidateRequest) -> FailGuar
     }
 }
 
-fn candidate_correlation_key(
+pub(super) fn candidate_correlation_key(
     repo: &str,
     source_type: &str,
     title: &str,
@@ -520,7 +491,12 @@ pub(crate) fn compile_failguard_guardrail(
         prevention,
         affected_paths: clean_failguard_items(request.affected_paths.clone(), 12),
         suggestions,
-        status: "active".into(),
+        status: if entry.disposition == "suppressed" {
+            "retired"
+        } else {
+            "active"
+        }
+        .into(),
         match_count: 0,
         last_matched_at: String::new(),
         recurrence_count: 0,
@@ -625,6 +601,7 @@ pub fn candidate_to_lesson_request(
         evidence,
         disposition: normalize_disposition(&request.disposition).to_string(),
         pinned: request.pinned,
+        whole_repo: request.whole_repo,
     }
 }
 
@@ -700,6 +677,7 @@ pub fn normalize_source_type(value: &str) -> String {
 pub fn build_failguard_lesson_run(
     request: FailGuardLessonRequest,
     carry_forward: Vec<MemoryEntry>,
+    memory_ref: &str,
 ) -> IngestRecord {
     let run_id = Uuid::new_v4().to_string();
     let created_at = Utc::now().to_rfc3339();
@@ -771,10 +749,9 @@ pub fn build_failguard_lesson_run(
         });
     }
 
-    let new_memory_ref = stable_memory_ref(&repo, "failure_pattern", &memory_title);
     let entry = MemoryEntry {
         id: Uuid::new_v4().to_string(),
-        memory_ref: new_memory_ref.clone(),
+        memory_ref: memory_ref.to_string(),
         run_id: run_id.clone(),
         repo: repo.clone(),
         kind: "failure_pattern".into(),
@@ -792,7 +769,7 @@ pub fn build_failguard_lesson_run(
 
     let mut entries = carry_forward
         .into_iter()
-        .filter(|entry| entry.memory_ref != new_memory_ref)
+        .filter(|entry| entry.memory_ref != memory_ref)
         .map(|mut entry| {
             entry.id = Uuid::new_v4().to_string();
             entry.run_id = run_id.clone();

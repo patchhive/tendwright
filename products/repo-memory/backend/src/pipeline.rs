@@ -46,6 +46,9 @@ mod context;
 mod diff;
 mod failguard;
 pub(crate) mod failguard_ai;
+mod guardrail_lifecycle;
+#[cfg(test)]
+mod guardrail_lifecycle_tests;
 mod guardrail_scope;
 mod helpers;
 mod memory_run;
@@ -55,9 +58,12 @@ mod utils;
 // Re-export public functions from submodules for backward compatibility
 pub use context::disposition_rank;
 pub use failguard::{
-    backfill_promoted_guardrails, capture_failguard_lesson, create_failguard_candidate,
-    dismiss_failguard_candidate, failguard_candidates, failguard_guardrails, failguard_matches,
-    promote_failguard_candidate, retry_failguard_interpretation,
+    capture_failguard_lesson, create_failguard_candidate, dismiss_failguard_candidate,
+    failguard_candidates, failguard_guardrails, failguard_matches, promote_failguard_candidate,
+    retry_failguard_interpretation,
+};
+pub use guardrail_lifecycle::{
+    backfill_promoted_guardrails, restore_failguard_guardrail, retire_failguard_guardrail,
 };
 pub use helpers::{build_entry, build_prompt_pack, build_summary, EntryDraft};
 pub use memory_run::truncate;
@@ -445,8 +451,10 @@ mod tests {
                 evidence: vec!["Hermes review C2".into()],
                 disposition: "policy".into(),
                 pinned: true,
+                whole_repo: false,
             },
             Vec::new(),
+            "lesson-ref",
         );
 
         assert_eq!(run.summary.failures, 1);
@@ -489,8 +497,10 @@ mod tests {
                 evidence: Vec::new(),
                 disposition: "policy".into(),
                 pinned: true,
+                whole_repo: false,
             },
             vec![existing],
+            "lesson-ref",
         );
 
         assert_eq!(run.entries.len(), 2);
@@ -578,8 +588,9 @@ mod tests {
             evidence: vec!["run-123".into()],
             disposition: "policy".into(),
             pinned: true,
+            whole_repo: false,
         };
-        let run = build_failguard_lesson_run(request.clone(), Vec::new());
+        let run = build_failguard_lesson_run(request.clone(), Vec::new(), "lesson-ref");
         let entry = run
             .entries
             .iter()

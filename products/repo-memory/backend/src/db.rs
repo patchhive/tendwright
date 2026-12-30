@@ -8,6 +8,9 @@ use crate::models::{
     FailGuardMatchRecord, HistoryItem, IngestRecord, KnownRepo, MemoryEntry, OverviewCounts,
 };
 
+mod guardrails;
+pub use guardrails::{get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailGuardAiAdmission {
     Granted { reservation_id: String },
@@ -632,16 +635,18 @@ pub fn save_memory_curation(
     pinned: bool,
 ) -> rusqlite::Result<()> {
     let conn = connect()?;
+    let tx = conn.unchecked_transaction()?;
+    guardrails::follow_memory_curation(&tx, repo, memory_ref, disposition)?;
 
     if disposition == "signal" && !pinned {
-        conn.execute(
+        tx.execute(
             "DELETE FROM memory_curations WHERE repo = ?1 AND memory_ref = ?2",
             params![repo, memory_ref],
         )?;
-        return Ok(());
+        return tx.commit();
     }
 
-    conn.execute(
+    tx.execute(
         r#"
         INSERT INTO memory_curations (repo, memory_ref, disposition, pinned, updated_at)
         VALUES (?1, ?2, ?3, ?4, datetime('now'))
@@ -652,7 +657,7 @@ pub fn save_memory_curation(
         "#,
         params![repo, memory_ref, disposition, if pinned { 1 } else { 0 }],
     )?;
-    Ok(())
+    tx.commit()
 }
 
 pub fn save_failguard_candidate(candidate: &FailGuardCandidate) -> rusqlite::Result<()> {
