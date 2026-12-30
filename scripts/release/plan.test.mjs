@@ -37,7 +37,8 @@ test("nothing is published unless the owner approved that image", () => {
   assert.equal(plan(tag)[0].publish, false);
   assert.equal(plan(tag, "signalhive")[0].publish, false);
   assert.equal(plan(tag, "signalhive, mergekeeper")[0].publish, true);
-  assert.equal(plan(["rehearse", "mergekeeper"], "mergekeeper")[0].publish, false);
+  assert.deepEqual(plan(["rehearse", "mergekeeper", "tendwright"], "mergekeeper").map(item => [item.image, item.publish]),
+    [["mergekeeper", false], ["tendwright", false]]);
   assert.deepEqual(plan(["rebuild"]), []);
   assert.throws(() => plan(tag, "mergekeeperr"), /No image is built/);
 });

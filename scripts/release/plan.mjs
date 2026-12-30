@@ -3,7 +3,7 @@
 //
 //   scripts/release/plan.mjs tag <product>/v1.2.3   a release
 //   scripts/release/plan.mjs rebuild                the newest release of each approved image
-//   scripts/release/plan.mjs rehearse <image>       everything except publishing
+//   scripts/release/plan.mjs rehearse <image> ...   everything except publishing
 //
 // APPROVED_IMAGES lists the images the owner allows to be published, such as "mergekeeper".
 // Without it nothing is. BUILD is a number that no other run uses. Prints JSON.
@@ -66,7 +66,8 @@ function release(entry, { ref, version, publish, rebuild = false }) {
   };
 }
 
-const [mode, name] = process.argv.slice(2);
+const [mode, ...names] = process.argv.slice(2);
+const [name] = names;
 let releases;
 if (mode === "tag") {
   const [, product, version] = name.match(/^(.+)\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/) ?? [];
@@ -90,10 +91,10 @@ if (mode === "tag") {
     return version ? [release(entry, { ref: `${entry.product}/v${version}`, version, publish: true, rebuild: true })] : [];
   });
 } else if (mode === "rehearse") {
-  const entry = find("image", name);
-  releases = [release(entry, { ref: git("rev-parse", "HEAD"), version: versionAt("HEAD", entry), publish: false })];
+  releases = names.map(item => find("image", item)).map(entry => (
+    release(entry, { ref: git("rev-parse", "HEAD"), version: versionAt("HEAD", entry), publish: false })));
 } else {
-  console.error("usage: scripts/release/plan.mjs tag <tag> | rebuild | rehearse <image>");
+  console.error("usage: scripts/release/plan.mjs tag <tag> | rebuild | rehearse <image> ...");
   process.exit(2);
 }
 console.log(JSON.stringify(releases));

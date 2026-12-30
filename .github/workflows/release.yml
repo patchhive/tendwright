@@ -12,8 +12,8 @@ on:
     - cron: "17 6 * * 1"
   workflow_dispatch:
     inputs:
-      image:
-        description: Image to rehearse. This never publishes.
+      images:
+        description: Images to rehearse, with spaces between. This never publishes.
         default: mergekeeper
         required: true
   pull_request:
@@ -59,13 +59,17 @@ jobs:
           APPROVED_IMAGES: ${{ vars.APPROVED_IMAGES }}
           BUILD: ${{ github.run_number }}
           EVENT: ${{ github.event_name }}
-          IMAGE: ${{ inputs.image || 'mergekeeper' }}
+          # Tendwright holds every product, and MergeKeeper is an image for one.
+          IMAGES: ${{ inputs.images || 'mergekeeper tendwright' }}
           TAG: ${{ github.ref_name }}
         run: |
           case "$EVENT" in
             push) releases="$(node scripts/release/plan.mjs tag "$TAG")" ;;
             schedule) releases="$(node scripts/release/plan.mjs rebuild)" ;;
-            *) releases="$(node scripts/release/plan.mjs rehearse "$IMAGE")" ;;
+            *)
+              read -ra images <<<"$IMAGES"
+              releases="$(node scripts/release/plan.mjs rehearse "${images[@]}")"
+              ;;
           esac
           jq . <<<"$releases"
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
