@@ -43,23 +43,32 @@ pub fn init_db() -> Result<()> {
     // wanted.
     patchhive_product_core::repo_policy::init_and_migrate(&conn, "repo-reaper")?;
     migrate_legacy_schedules(&conn)?;
-    migrate_pr_follow_up_count(&conn)?;
+    add_missing_columns(&conn)?;
     Ok(())
 }
 
-/// Existing installs predate follow-up tracking; add the counter in place
-/// rather than resetting anyone's pull request history.
-fn migrate_pr_follow_up_count(conn: &rusqlite::Connection) -> Result<()> {
-    let existing: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM pragma_table_info('repo_reaper_pr_tracking') WHERE name = 'follow_up_count'",
-        [],
-        |row| row.get(0),
-    )?;
-    if existing == 0 {
-        conn.execute(
-            "ALTER TABLE repo_reaper_pr_tracking ADD COLUMN follow_up_count INTEGER DEFAULT 0",
-            [],
+/// Existing installs predate these columns; add them in place rather than
+/// resetting anyone's history.
+fn add_missing_columns(conn: &rusqlite::Connection) -> Result<()> {
+    for (table, column, kind) in [
+        (
+            "repo_reaper_pr_tracking",
+            "follow_up_count",
+            "INTEGER DEFAULT 0",
+        ),
+        ("repo_reaper_issue_attempts", "failed_issue_version", "TEXT"),
+    ] {
+        let existing: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+            [table, column],
+            |row| row.get(0),
         )?;
+        if existing == 0 {
+            conn.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"),
+                [],
+            )?;
+        }
     }
     Ok(())
 }
@@ -215,7 +224,7 @@ CREATE TABLE IF NOT EXISTS repo_reaper_issue_attempts (
     reaper_agent TEXT, smith_agent TEXT, gatekeeper_agent TEXT,
     started_at TEXT, finished_at TEXT, duration_seconds REAL,
     cost_usd REAL DEFAULT 0.0, patch_diff TEXT, error_msg TEXT,
-    confidence INTEGER DEFAULT 0,
+    confidence INTEGER DEFAULT 0, failed_issue_version TEXT,
     FOREIGN KEY(run_id) REFERENCES repo_reaper_runs(id)
 );
 CREATE TABLE IF NOT EXISTS repo_reaper_rejected_patches (
@@ -948,6 +957,28 @@ pub fn finish_attempt(input: IssueAttemptFinish<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Keep what the issue said when this attempt failed on it.
+pub fn remember_failed_issue(attempt_id: &str, version: &str) -> Result<()> {
+    get_conn()?.execute(
+        "UPDATE repo_reaper_issue_attempts SET failed_issue_version=?1 WHERE id=?2",
+        [version, attempt_id],
+    )?;
+    Ok(())
+}
+
+/// What the issue said at the last failure that was remembered, and when that was.
+pub fn last_failed_issue(repo: &str, issue_number: i64) -> Result<Option<(String, String)>> {
+    Ok(get_conn()?
+        .query_row(
+            "SELECT failed_issue_version, finished_at FROM repo_reaper_issue_attempts
+             WHERE repo=?1 COLLATE NOCASE AND issue_number=?2 AND failed_issue_version IS NOT NULL
+             ORDER BY finished_at DESC LIMIT 1",
+            params![repo, issue_number],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
 pub struct RejectedPatchRecord<'a> {
     pub id: &'a str,
     pub run_id: &'a str,
@@ -1249,16 +1280,18 @@ mod tests {
     }
 
     #[test]
-    fn follow_up_counter_survives_an_upgrade_from_an_older_schema() {
+    fn columns_are_added_in_an_upgrade_from_an_older_schema() {
         let conn = Connection::open_in_memory().expect("in-memory database");
-        // The pre-follow-up table shape, as an existing install would have it.
+        // The older table shapes, as an existing install would have them.
         conn.execute_batch(
             "CREATE TABLE repo_reaper_pr_tracking (
                 pr_number INTEGER, repo TEXT, run_id TEXT, opened_at TEXT,
                 last_checked TEXT, state TEXT DEFAULT 'open',
                 merged INTEGER DEFAULT 0, review_state TEXT,
                 PRIMARY KEY(pr_number, repo)
-            );",
+            );
+            CREATE TABLE repo_reaper_issue_attempts (id TEXT PRIMARY KEY, repo TEXT);
+            INSERT INTO repo_reaper_issue_attempts(id) VALUES('attempt_a');",
         )
         .expect("legacy schema");
         conn.execute(
@@ -1267,8 +1300,8 @@ mod tests {
         )
         .expect("seed tracked pull request");
 
-        super::migrate_pr_follow_up_count(&conn).expect("migration");
-        super::migrate_pr_follow_up_count(&conn).expect("migration is idempotent");
+        super::add_missing_columns(&conn).expect("migration");
+        super::add_missing_columns(&conn).expect("migration is idempotent");
 
         let count: i64 = conn
             .query_row(
@@ -1278,6 +1311,14 @@ mod tests {
             )
             .expect("column exists after migration");
         assert_eq!(count, 0, "existing pull requests start with no follow-ups");
+        let version: Option<String> = conn
+            .query_row(
+                "SELECT failed_issue_version FROM repo_reaper_issue_attempts",
+                [],
+                |row| row.get(0),
+            )
+            .expect("column exists after migration");
+        assert_eq!(version, None, "existing attempts hold nothing back");
     }
 
     #[test]

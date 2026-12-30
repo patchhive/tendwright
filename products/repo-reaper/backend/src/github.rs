@@ -1,7 +1,9 @@
 use anyhow::{anyhow, Result};
 use patchhive_github_pr::GitHubPrClient;
 use patchhive_product_core::github_api::github_api_base;
-use patchhive_product_core::github_auth::{github_write_token, REPO_REAPER_GITHUB_TOKEN_RW};
+use patchhive_product_core::github_auth::{
+    github_write_token, verify_github_token_value, REPO_REAPER_GITHUB_TOKEN_RW,
+};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, USER_AGENT};
 use reqwest::Client;
 use serde_json::Value;
@@ -444,39 +446,20 @@ pub async fn gh_comment_issue(
     .await;
 }
 
-fn markdown_code_field(body: &str, label: &str) -> Option<String> {
-    let needle = format!("**{label}:** `");
-    let value_start = body.find(&needle)? + needle.len();
-    let rest = &body[value_start..];
-    let value_end = rest.find('`')?;
-    Some(rest[..value_end].trim().to_string())
-}
-
-fn repo_reaper_issue_marker(repo: &str, number: i64, run: &str, attempt: &str) -> String {
-    format!("<!-- patchhive:repo-reaper:{repo}#{number}:{run}:{attempt} -->")
-}
-
-fn legacy_repo_reaper_issue_marker(
-    repo: &str,
-    number: i64,
-    stage: &str,
-    run: &str,
-    attempt: &str,
-) -> String {
-    format!("<!-- patchhive:repo-reaper:{repo}#{number}:{stage}:{run}:{attempt} -->")
-}
+/// Starts every managed comment. Older versions put a run and an attempt after the number.
+const MARKER_START: &str = "<!-- patchhive:repo-reaper:";
 
 const REPO_REAPER_OLD_COMMENT_FOOTER: &str = "Generated autonomously by **RepoReaper by [PatchHive](https://github.com/patchhive)**. This managed comment is updated instead of posting a new status comment on each retry.";
 const REPO_REAPER_TIMELINE_COMMENT_FOOTER: &str = "Generated autonomously by **RepoReaper by [PatchHive](https://github.com/patchhive)**. This managed comment records RepoReaper status updates for this issue instead of posting a new comment on each retry.";
 const REPO_REAPER_COMMENT_FOOTER: &str = "Generated autonomously by **RepoReaper by [PatchHive](https://github.com/patchhive)**. This managed comment is updated as the attempt moves from progress to outcome.";
 
-fn is_repo_reaper_managed_comment(comment: &Value, markers: &[&str]) -> bool {
-    let body = comment["body"].as_str().unwrap_or("");
-    if markers.iter().any(|marker| body.contains(marker)) {
-        return true;
-    }
+/// Whether this is the status comment that `bot` keeps on an issue. Anyone can copy the marker.
+pub fn is_managed_comment(comment: &Value, bot: &str) -> bool {
     let author = comment["user"]["login"].as_str().unwrap_or("");
-    author == "patchhive" && body.contains("RepoReaper") && body.contains("hunting this bug")
+    let body = comment["body"].as_str().unwrap_or("");
+    author.eq_ignore_ascii_case(bot)
+        && (body.contains(MARKER_START)
+            || (body.contains("RepoReaper") && body.contains("hunting this bug")))
 }
 
 fn clean_repo_reaper_comment_body(body: &str, marker: &str) -> String {
@@ -495,55 +478,56 @@ fn repo_reaper_managed_comment_body(marker: &str, body: &str) -> String {
     )
 }
 
+/// Every comment on the issue, oldest first.
+pub async fn gh_issue_comments(
+    http: &Client,
+    repo: &str,
+    number: i64,
+    token: Option<&str>,
+) -> Result<Vec<Value>> {
+    let path = format!("/repos/{repo}/issues/{number}/comments");
+    let mut comments = Vec::new();
+    for page in 1.. {
+        let query = [("per_page", "100"), ("page", &page.to_string())];
+        let answer = gh_get(http, &path, &query, token).await?;
+        let found = answer
+            .as_array()
+            .ok_or_else(|| anyhow!("GitHub GET {path} did not return a list"))?;
+        comments.extend_from_slice(found);
+        if found.len() < 100 {
+            break;
+        }
+    }
+    Ok(comments)
+}
+
+/// Update the bot's comment on this issue, or write it if there is none.
+///
+/// If GitHub can't say whether there is one, nothing is written.
 pub async fn gh_upsert_repo_reaper_issue_comment(
     http: &Client,
     repo: &str,
     number: i64,
     body: &str,
-    token: Option<&str>,
+    token: &str,
 ) -> Result<Value> {
-    let run = markdown_code_field(body, "Run").unwrap_or_else(|| "unknown-run".to_string());
-    let attempt =
-        markdown_code_field(body, "Attempt").unwrap_or_else(|| "unknown-attempt".to_string());
-    let marker = repo_reaper_issue_marker(repo, number, &run, &attempt);
-    let legacy_attempt_marker =
-        legacy_repo_reaper_issue_marker(repo, number, "attempt", &run, &attempt);
-    let legacy_outcome_marker =
-        legacy_repo_reaper_issue_marker(repo, number, "outcome", &run, &attempt);
-    let managed_body = repo_reaper_managed_comment_body(&marker, body);
-    let comments = gh_get(
-        http,
-        &format!("/repos/{repo}/issues/{number}/comments"),
-        &[("per_page", "100")],
-        token,
-    )
-    .await?;
-
-    if let Some(existing) = comments.as_array().into_iter().flatten().find(|comment| {
-        is_repo_reaper_managed_comment(
-            comment,
-            &[&marker, &legacy_attempt_marker, &legacy_outcome_marker],
-        )
-    }) {
-        let id = existing["id"]
-            .as_i64()
-            .ok_or_else(|| anyhow!("Existing RepoReaper issue comment was missing an id"))?;
-        return gh_patch(
-            http,
-            &format!("/repos/{repo}/issues/comments/{id}"),
-            &serde_json::json!({ "body": managed_body }),
-            token,
-        )
-        .await;
-    }
-
-    gh_post(
-        http,
-        &format!("/repos/{repo}/issues/{number}/comments"),
-        &serde_json::json!({ "body": managed_body }),
-        token,
-    )
-    .await
+    let bot = verify_github_token_value(http, token).await?.login;
+    let marker = format!("{MARKER_START}{repo}#{number} -->");
+    let body = serde_json::json!({ "body": repo_reaper_managed_comment_body(&marker, body) });
+    let comments = gh_issue_comments(http, repo, number, Some(token)).await?;
+    // The newest, because older versions could leave several.
+    let existing = comments
+        .iter()
+        .rfind(|comment| is_managed_comment(comment, &bot));
+    let Some(existing) = existing else {
+        let path = format!("/repos/{repo}/issues/{number}/comments");
+        return gh_post(http, &path, &body, Some(token)).await;
+    };
+    let id = existing["id"]
+        .as_i64()
+        .ok_or_else(|| anyhow!("Existing RepoReaper issue comment was missing an id"))?;
+    let path = format!("/repos/{repo}/issues/comments/{id}");
+    gh_patch(http, &path, &body, Some(token)).await
 }
 
 pub async fn gh_get_issue_context(
@@ -716,9 +700,8 @@ pub async fn search_repos(http: &Client, query: &str, max_repos: usize) -> Resul
 #[cfg(test)]
 mod tests {
     use super::{
-        collect_linked_pr_candidates, gh_headers, is_repo_reaper_managed_comment,
-        legacy_repo_reaper_issue_marker, open_linked_pr_from_timeline_event,
-        repo_reaper_issue_marker, validated_token,
+        collect_linked_pr_candidates, gh_headers, open_linked_pr_from_timeline_event,
+        validated_token,
     };
     use serde_json::json;
     use std::collections::BTreeSet;
@@ -784,27 +767,5 @@ mod tests {
         assert!(open_linked_pr_from_timeline_event(&event).is_none());
         collect_linked_pr_candidates(&event, &mut candidates);
         assert!(candidates.contains(&42));
-    }
-
-    #[test]
-    fn issue_comment_marker_is_stable_across_attempt_lifecycle() {
-        let marker = repo_reaper_issue_marker("acme/project", 10, "run-1", "attempt-1");
-
-        assert_eq!(
-            marker,
-            "<!-- patchhive:repo-reaper:acme/project#10:run-1:attempt-1 -->"
-        );
-    }
-
-    #[test]
-    fn lifecycle_upsert_recognizes_legacy_attempt_marker() {
-        let legacy =
-            legacy_repo_reaper_issue_marker("acme/project", 10, "attempt", "run-1", "attempt-1");
-        let comment = json!({
-            "body": format!("{legacy}\nRepoReaper is working on this issue."),
-            "user": {"login": "patchhive"}
-        });
-
-        assert!(is_repo_reaper_managed_comment(&comment, &[&legacy]));
     }
 }

@@ -22,6 +22,19 @@ pub struct TrustGateReview {
     pub findings: Vec<Value>,
 }
 
+/// TrustGate reviewed the diff and does not call it safe. Any other error means that there
+/// was no review.
+#[derive(Debug)]
+pub struct PublicationBlocked(String);
+
+impl std::fmt::Display for PublicationBlocked {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PublicationBlocked {}
+
 impl TrustGateReview {
     pub fn permits_publication(&self) -> bool {
         self.recommendation.eq_ignore_ascii_case("safe")
@@ -90,11 +103,10 @@ pub async fn require_safe_review(
     let review = serde_json::from_str::<TrustGateReview>(&body)
         .context("TrustGate returned malformed review evidence")?;
     if !review.permits_publication() {
-        return Err(anyhow!(
+        return Err(anyhow!(PublicationBlocked(format!(
             "TrustGate recommendation '{}' blocks publication: {}",
-            review.recommendation,
-            review.summary
-        ));
+            review.recommendation, review.summary
+        ))));
     }
     Ok(review)
 }
