@@ -858,6 +858,7 @@ pub async fn fetch_workflow_runs(
     .await
 }
 
+/// The jobs of every attempt of a run. GitHub answers with the last attempt only unless asked.
 pub async fn fetch_workflow_jobs(
     client: &Client,
     repo: &str,
@@ -869,7 +870,7 @@ pub async fn fetch_workflow_jobs(
         client,
         GITHUB_DATA_USER_AGENT,
         &format!("/repos/{repo}/actions/runs/{run_id}/jobs"),
-        &[],
+        &[("filter", "all".into())],
         github_token().as_deref(),
         "jobs",
         1000,

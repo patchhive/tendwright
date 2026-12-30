@@ -107,6 +107,12 @@ pub struct FlakeScanResult {
     pub metrics: FlakeMetrics,
     #[serde(default)]
     pub signals: Vec<FlakeSignal>,
+    /// What could not be read. A scan with warnings can have missed a flake.
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    /// False on scans saved when a flake did not have to fail and pass on the same code.
+    #[serde(default)]
+    pub same_code: bool,
     #[serde(default)]
     pub trend: Option<FlakeTrend>,
 }
@@ -172,7 +178,12 @@ pub fn compute_trend(
     current: &FlakeScanResult,
     previous: Option<&FlakeScanResult>,
 ) -> Option<FlakeTrend> {
-    let previous = previous?;
+    // A signal that one of the two scans could not have seen is neither new nor cleared.
+    let previous = previous.filter(|previous| {
+        previous.same_code == current.same_code
+            && previous.warnings.is_empty()
+            && current.warnings.is_empty()
+    })?;
 
     let current_labels = current
         .signals
