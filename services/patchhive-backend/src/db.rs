@@ -2,9 +2,13 @@ use anyhow::{Context, Result as AnyResult};
 use chrono::{DateTime, Utc};
 use patchhive_product_core::sqlite::SqlitePool;
 use rusqlite::params;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use crate::models::{RunSummary, SuiteEvent};
+
+/// The suite writes only while it starts, just as every product's first jobs write to the same
+/// file. The usual 250 ms is too short for that on a slow disk.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct SharedDb {
@@ -23,7 +27,9 @@ impl std::fmt::Debug for SharedDb {
 impl SharedDb {
     pub fn open(path: &std::path::Path) -> AnyResult<Self> {
         let db = Self {
-            pool: Arc::new(SqlitePool::new(path, "PatchHive suite")),
+            pool: Arc::new(
+                SqlitePool::new(path, "PatchHive suite").with_busy_timeout(BUSY_TIMEOUT),
+            ),
         };
         db.init()?;
         Ok(db)
@@ -207,5 +213,32 @@ impl SharedDb {
             }
         };
         events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_event_is_kept_when_a_product_is_writing() {
+        let path = std::env::temp_dir().join(format!("suite-events-{}.db", std::process::id()));
+        let db = SharedDb::open(&path).unwrap();
+
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let writing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            writer.execute_batch("COMMIT").unwrap();
+        });
+        db.record_event("e1", "backend.started", "started", Utc::now());
+        writing.join().unwrap();
+
+        let saved: i64 = rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM suite_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, 1);
+        let _ = std::fs::remove_file(path);
     }
 }
