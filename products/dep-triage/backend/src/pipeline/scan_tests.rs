@@ -1,6 +1,9 @@
 //! The real scan against a small GitHub stand-in, one repository per case.
 
-use axum::{extract::Path, http::StatusCode, routing::get, Json, Router};
+use axum::{
+    http::{StatusCode, Uri},
+    Json, Router,
+};
 use serde_json::{json, Value};
 
 use super::{scoring::build_scan_result, utils::triage_key};
@@ -40,14 +43,18 @@ fn alert(number: usize, ecosystem: &str, package: &str) -> Value {
     })
 }
 
-async fn answer(Path((repo, rest)): Path<(String, String)>) -> Result<Json<Value>, StatusCode> {
+async fn answer(uri: Uri) -> Result<Json<Value>, StatusCode> {
+    let path = uri.path().strip_prefix("/repos/acme/");
+    let (repo, rest) = path
+        .and_then(|path| path.split_once('/'))
+        .unwrap_or_default();
     let known = ALERTS.iter().find(|(ecosystem, ..)| *ecosystem == repo);
-    let file = match (repo.as_str(), known) {
+    let file = match (repo, known) {
         ("project-file", _) => "src/App.csproj",
         (_, Some((_, _, file))) => file,
         _ => "package.json",
     };
-    Ok(Json(match (rest.as_str(), repo.as_str(), known) {
+    Ok(Json(match (rest, repo, known) {
         (path, ..) if path.ends_with("/files") => json!([{ "filename": file }]),
         ("pulls", "lookalikes", _) => {
             json!([
@@ -93,7 +100,7 @@ fn names_are_compared_the_way_their_registry_compares_them() {
 async fn alerts_meet_the_pull_requests_that_fix_them() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let app = Router::new().route("/repos/acme/{repo}/{*rest}", get(answer));
+    let app = Router::new().fallback(answer);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     std::env::set_var(
         patchhive_product_core::github_api::TEST_GITHUB_API_URL,
