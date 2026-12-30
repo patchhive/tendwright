@@ -315,8 +315,36 @@ make that degraded integration visible.
 - Product behavior must describe whether enforcement is deterministic,
   advisory, or agent-contextual.
 
+## Planned: outcomes and simulation
+
+None of this is built. Today a match is recorded without what happened next.
+
+Each lesson keeps one record per change, however often the change is checked. The
+record holds one state:
+
+| State | Meaning | Decided by |
+| --- | --- | --- |
+| `matched` | The lesson may apply. Nothing else is known yet | FailGuard |
+| `compliant` | The change already follows the lesson | An exact check or a person |
+| `intervention` | The change needed correction | An exact check or a person |
+| `corrected` | The revised change passed | The same check, or a person |
+| `abandoned` | The change was dropped after an intervention | The pull request's result |
+| `overridden` | A person let the change through anyway | A person |
+| `false_positive` | The lesson did not belong here | A person |
+
+- A record stays `matched` until there is evidence. It never counts as a success.
+- AI may propose a state. It never sets one.
+- A repeat that no lesson matched is a miss. It is recorded from outcome evidence,
+  because there is no match to attach it to.
+
+Before a lesson is promoted, a simulation shows which earlier changes it would have
+matched. TrustGate already saves the diff of each review, so those reviews can be
+replayed. The result must say how many changes it covered, and "nothing to replay" is
+not "no effect".
+
 ## Remaining work
 
+- Build the outcomes and the simulation described above.
 - Add ReviewBee, reverted-PR, incident, and release-failure producers when their
   evidence contracts are mature.
 - Give HiveCore a suite view of candidates, guardrails, matches, recurrences,
