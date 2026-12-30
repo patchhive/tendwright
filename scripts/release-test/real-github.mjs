@@ -81,6 +81,19 @@ const JOBS = {
   },
 };
 
+/** The names and types in a value, without the values. */
+function shape(value) {
+  if (Array.isArray(value)) return [...new Set(value.map(item => JSON.stringify(shape(item))))].map(item => JSON.parse(item));
+  if (value === null || typeof value !== "object") return value === null ? "null" : typeof value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shape(item)]));
+}
+
+/** What went wrong. The log is public, so this must not repeat an alert that GitHub shows only to maintainers. */
+function explain({ status, body }) {
+  const warnings = (body.warnings ?? []).map(warning => (warning.key ?? `${warning}`).replace(/ ?Response preview:.*/s, "").slice(0, 300));
+  return JSON.stringify({ status, error: `${body.error ?? ""}`.replace(/ ?Response preview:.*/s, "").slice(0, 300), metrics: body.metrics, warnings });
+}
+
 const holds = docker("inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", image).match(/^PATCHHIVE_PRODUCTS=(.+)$/m)[1];
 const facts = await github(`/pulls/${pr.pr_number}`);
 let failed = 0;
@@ -94,15 +107,18 @@ for (const product of holds === "all" ? Object.keys(JOBS) : [holds]) {
     const ask = await startProduct({ image, product, name, options: ["--env", "PATCHHIVE_GITHUB_TOKEN_RO"] });
     const answer = await ask(path, body);
     if (answer.status !== 200 || !(await good(answer.body, facts))) {
-      throw new Error(`wrong answer: ${answer.status} ${JSON.stringify(answer.body).slice(0, 2500)}`);
+      throw new Error(`wrong answer: ${explain(answer)}`);
     }
-    const warnings = answer.body.warnings?.length ? `, with warnings: ${JSON.stringify(answer.body.warnings).slice(0, 500)}` : "";
-    console.log(`real GitHub: ${product} is good${warnings}`);
+    console.log(`real GitHub: ${product} is good${answer.body.warnings?.length ? `: ${explain(answer)}` : ""}`);
   } catch (error) {
     failed += 1;
     console.error(`real GitHub: ${product} FAILED: ${error.message}`);
   } finally {
     docker("rm", "--force", "--volumes", name);
   }
+}
+if (failed) {
+  const alerts = await github("/dependabot/alerts?state=open&per_page=100");
+  console.error(`real GitHub: the shape of its Dependabot alerts is ${JSON.stringify(shape(alerts))}`);
 }
 process.exitCode = failed ? 1 : 0;
