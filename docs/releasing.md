@@ -81,7 +81,7 @@ GitHub vouches for the workflow, and each signature is recorded in a public log.
 ## Roll back
 
 A user replaces the container with an older fixed tag and keeps the volume. The older version reads
-the newer data, because a database change may only add columns and tables. The release test checks
+the newer data as long as a database change only adds to it. The release test checks
 one step back. Copy the volume before going back further.
 
 To take a bad release away from new users, point the moving tags at the build before it:
