@@ -132,8 +132,15 @@ export async function createWorld({ image, id, repos, ...settings }) {
     async attempts() {
       const reaper = path => ask(`/api/products/repo-reaper${path}`, { key: world.reaperKey });
       const { runs } = (await reaper("/runs")).body;
-      const details = await Promise.all(runs.map(run => reaper(`/runs/${run.id}`)));
-      return details.flatMap(({ body }) => body.attempts ?? []);
+      const attempts = [];
+      for (const { id } of runs) {
+        // RepoReaper says 503 while its few database connections are all in use.
+        let answer;
+        await world.until(`reading run ${id}`, async () => (answer = await reaper(`/runs/${id}`)).status !== 503);
+        check(answer.body.id === id, `run ${id}`, answer);
+        attempts.push(...answer.body.attempts);
+      }
+      return attempts;
     },
 
     /** The machine loses power, and the container starts again. */

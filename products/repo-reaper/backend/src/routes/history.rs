@@ -3,6 +3,7 @@ use crate::github::{gh_check_rate_limit, gh_delete_branch, gh_poll_pr};
 use crate::state::AppState;
 use axum::{
     extract::{Path, State},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
@@ -243,9 +244,16 @@ async fn get_history(State(_): State<AppState>) -> Json<Value> {
     Json(json!({"history": result}))
 }
 
-async fn get_run(Path(run_id): Path<String>, State(_): State<AppState>) -> Json<Value> {
+async fn get_run(
+    Path(run_id): Path<String>,
+    State(_): State<AppState>,
+) -> (StatusCode, Json<Value>) {
+    // An empty answer would look like a run without attempts (#72).
     let Ok(conn) = get_conn() else {
-        return Json(json!({}));
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "RepoReaper's database is busy. Try again."})),
+        );
     };
     let run: Option<Value> = conn.query_row(
         "SELECT id,started_at,finished_at,total_fixed,total_attempted,total_cost_usd,status,config_json,dry_run FROM repo_reaper_runs WHERE id=?",
@@ -273,7 +281,7 @@ async fn get_run(Path(run_id): Path<String>, State(_): State<AppState>) -> Json<
         }
     ).ok();
     if run.is_none() {
-        return Json(json!({"error":"not found"}));
+        return (StatusCode::NOT_FOUND, Json(json!({"error":"not found"})));
     }
     let attempts: Vec<Value> = conn
         .prepare(
@@ -358,7 +366,7 @@ async fn get_run(Path(run_id): Path<String>, State(_): State<AppState>) -> Json<
     if let Some(dry_stalk) = dry_stalk {
         run_obj.insert("dry_stalk".into(), dry_stalk);
     }
-    Json(Value::Object(run_obj))
+    (StatusCode::OK, Json(Value::Object(run_obj)))
 }
 
 async fn get_diff(
