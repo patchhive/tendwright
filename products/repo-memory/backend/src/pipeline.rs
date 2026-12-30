@@ -42,6 +42,9 @@ pub struct MaintainerProfileBucket {
 }
 
 // Module declarations
+mod candidate_intake;
+#[cfg(test)]
+mod candidate_intake_tests;
 mod context;
 mod diff;
 mod failguard;
@@ -56,11 +59,12 @@ mod routes;
 mod utils;
 
 // Re-export public functions from submodules for backward compatibility
+pub use candidate_intake::create_failguard_candidate;
 pub use context::disposition_rank;
 pub use failguard::{
-    capture_failguard_lesson, create_failguard_candidate, dismiss_failguard_candidate,
-    failguard_candidates, failguard_guardrails, failguard_matches, promote_failguard_candidate,
-    retry_failguard_interpretation,
+    capture_failguard_lesson, dismiss_failguard_candidate, failguard_candidates,
+    failguard_guardrails, failguard_matches, promote_failguard_candidate,
+    reopen_failguard_candidate, retry_failguard_interpretation,
 };
 pub use guardrail_lifecycle::{
     backfill_promoted_guardrails, restore_failguard_guardrail, retire_failguard_guardrail,
@@ -520,6 +524,7 @@ mod tests {
             repo: "patchhive/example".into(),
             source_type: "TrustGate block".into(),
             source_ref: "review-42".into(),
+            incident_ref: String::new(),
             title: "Diff touched auth without tests".into(),
             outcome: "TrustGate blocked a generated patch because auth behavior changed without coverage.".into(),
             lesson: String::new(),
@@ -543,6 +548,7 @@ mod tests {
             repo: "patchhive/example".into(),
             source_type: "repo-reaper-rejection".into(),
             source_ref: "run-7".into(),
+            incident_ref: String::new(),
             title: "Generated patch skipped webhook signing".into(),
             outcome: "Smith rejected a patch because webhook verification failed open.".into(),
             lesson: "Webhook verification cannot be optional on public routes.".into(),

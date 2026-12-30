@@ -142,6 +142,15 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
             ),
             contract::action(
+                "reopen_failguard_candidate",
+                "Reopen FailGuard candidate",
+                "POST",
+                "/failguard/candidates/{id}/reopen",
+                "Put a dismissed candidate back in the review queue.",
+                false,
+                contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
+            ),
+            contract::action(
                 "retire_failguard_guardrail",
                 "Retire FailGuard guardrail",
                 "POST",

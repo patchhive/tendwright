@@ -15,6 +15,7 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/failguard/matches",
                 "/failguard/candidates/{id}/promote",
                 "/failguard/candidates/{id}/dismiss",
+                "/failguard/candidates/{id}/reopen",
                 "/failguard/candidates/{id}/interpret",
                 "/api/products/repo-memory/ingest",
                 "/api/products/repo-memory/context",
@@ -27,6 +28,7 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/api/products/repo-memory/failguard/matches",
                 "/api/products/repo-memory/failguard/candidates/{id}/promote",
                 "/api/products/repo-memory/failguard/candidates/{id}/dismiss",
+                "/api/products/repo-memory/failguard/candidates/{id}/reopen",
                 "/api/products/repo-memory/failguard/candidates/{id}/interpret",
             ])
             .with_unauthorized_message("Unauthorized — provide X-API-Key or X-PatchHive-Service-Token.")
@@ -129,6 +131,10 @@ pub fn router() -> Router {
     .route(
         "/failguard/candidates/{id}/dismiss",
         post(pipeline::dismiss_failguard_candidate),
+    )
+    .route(
+        "/failguard/candidates/{id}/reopen",
+        post(pipeline::reopen_failguard_candidate),
     )
     .route(
         "/failguard/candidates/{id}/interpret",

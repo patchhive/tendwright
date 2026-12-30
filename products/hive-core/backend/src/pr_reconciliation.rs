@@ -170,6 +170,7 @@ async fn reconcile_reservation(
                             repo: reservation.repository.clone(),
                             source_type: "HiveCore PR outcome".into(),
                             source_ref: work.id.clone(),
+                            incident_ref: String::new(),
                             title: "PatchHive pull request closed without merge".into(),
                             outcome: reason.into(),
                             lesson: "Review the public maintainer outcome before similar autonomous work is attempted again.".into(),

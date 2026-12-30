@@ -1,6 +1,7 @@
 // failguard.rs — FailGuard candidate building and submission for TrustGate reviews
 
 use patchhive_product_core::repo_memory::{submit_failguard_candidate, FailGuardCandidateRequest};
+use sha2::{Digest, Sha256};
 use tracing::warn;
 
 use crate::models::ReviewResult;
@@ -77,6 +78,16 @@ fn build_failguard_candidate_from_review(
         })
         .unwrap_or_else(|| review.id.clone());
 
+    // Later pushes to a pull request are the same failure, and so is the same pasted diff.
+    let incident_ref = if source_ref == review.id {
+        format!(
+            "diff:{}",
+            hex(&Sha256::digest(review.diff.trim().as_bytes()))
+        )
+    } else {
+        source_ref.clone()
+    };
+
     let mut evidence = vec![
         format!("TrustGate review {}", review.id),
         format!(
@@ -147,6 +158,7 @@ fn build_failguard_candidate_from_review(
         repo: review.repo.clone(),
         source_type: format!("trustgate-{severity}"),
         source_ref,
+        incident_ref,
         title: short_text(&format!("TrustGate {}: {}", severity.to_uppercase(), top_label), 140),
         outcome: short_text(
             &format!("{review_summary}TrustGate found {blockers} blockers and {warnings} warnings."),
@@ -164,6 +176,10 @@ fn build_failguard_candidate_from_review(
         evidence,
         confidence: Some(if severity == "block" { 90.0 } else { 78.0 }),
     })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]
@@ -223,6 +239,21 @@ mod tests {
             candidate.outcome,
             "TrustGate found 0 blockers and 1 warnings."
         );
+    }
+
+    #[tokio::test]
+    async fn reviewing_the_same_diff_again_reports_the_same_failure() {
+        let incident = |review: &ReviewResult| {
+            build_failguard_candidate_from_review(review)
+                .expect("a candidate")
+                .incident_ref
+        };
+        let first = review(vec![finding("missing_tests", "block")]).await;
+        let mut second = review(vec![finding("missing_tests", "block")]).await;
+        assert_ne!(first.id, second.id);
+        assert_eq!(incident(&first), incident(&second));
+        second.diff.push_str("+more\n");
+        assert_ne!(incident(&first), incident(&second));
     }
 
     #[tokio::test]

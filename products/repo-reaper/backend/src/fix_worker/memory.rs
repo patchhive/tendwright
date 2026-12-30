@@ -140,6 +140,8 @@ fn build_smith_rejection_candidate(
     FailGuardCandidateRequest {
         repo: scope.repo.clone(),
         source_type: "repo-reaper-rejection".into(),
+        // Each run writes a patch of its own, so each rejection is a failure of its own.
+        incident_ref: format!("{issue_ref} run {run_id}"),
         source_ref: issue_ref,
         title: short_text(
             &format!("RepoReaper rejection: {issue_title}"),
