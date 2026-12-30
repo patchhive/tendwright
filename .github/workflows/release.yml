@@ -1,0 +1,251 @@
+name: Release
+
+# Builds, tests, joins and signs images as a release. It publishes only the images named in the
+# repository variable APPROVED_IMAGES, which only the owner can set. Without that variable
+# every run is a rehearsal, and nothing leaves the runner. See docs/releasing.md.
+
+on:
+  push:
+    tags: ["*/v*"]
+  schedule:
+    # Monday mornings, for security updates in the system packages.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      images:
+        description: Images to rehearse, with spaces between. This never publishes.
+        default: mergekeeper
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - docker/tendwright.Dockerfile
+      - scripts/release/**
+      - scripts/release-test/lifecycle.mjs
+      - scripts/release-test/real-github.mjs
+
+permissions:
+  contents: read
+
+# One release at a time, so that two runs never move `latest` at once. None is dropped.
+concurrency:
+  group: release${{ github.event_name == 'pull_request' && format('-{0}', github.ref) || '' }}
+  queue: max
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Test the plan
+        run: node --test scripts/release/plan.test.mjs
+
+      - name: Plan
+        id: plan
+        env:
+          APPROVED_IMAGES: ${{ vars.APPROVED_IMAGES }}
+          BUILD: ${{ github.run_number }}
+          EVENT: ${{ github.event_name }}
+          # Tendwright holds every product, and MergeKeeper is an image for one.
+          IMAGES: ${{ inputs.images || 'mergekeeper tendwright' }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$EVENT" in
+            push) releases="$(node scripts/release/plan.mjs tag "$TAG")" ;;
+            schedule) releases="$(node scripts/release/plan.mjs rebuild)" ;;
+            *)
+              read -ra images <<<"$IMAGES"
+              releases="$(node scripts/release/plan.mjs rehearse "${images[@]}")"
+              ;;
+          esac
+          jq . <<<"$releases"
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          echo "publish=$(jq -c 'map(select(.publish))' <<<"$releases")" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.releases != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.releases) }}
+        machine:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    name: build (${{ matrix.release.image }}, ${{ matrix.machine.arch }})
+    runs-on: ${{ matrix.machine.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Read by the check against the real GitHub, and only for this public repository.
+      actions: read
+      checks: read
+      issues: read
+      pull-requests: read
+      security-events: read
+      statuses: read
+      vulnerability-alerts: read
+    env:
+      IMAGE: ${{ matrix.release.image }}
+      ARCH: ${{ matrix.machine.arch }}
+      BUILDX_NO_DEFAULT_ATTESTATIONS: 1
+    steps:
+      - name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.release.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Build
+        env:
+          REBUILD: ${{ matrix.release.rebuild }}
+        run: |
+          bases=()
+          if [ "$REBUILD" = true ]; then
+            mapfile -t bases < <(node scripts/release/fresh-bases.mjs)
+            [ "${#bases[@]}" = 2 ]
+          fi
+          REVISION="$(git rev-parse HEAD)" docker buildx bake --file docker/bake.hcl --load "${bases[@]}" "$IMAGE"
+
+      - name: Check every product in it
+        run: scripts/check-image.sh "ghcr.io/patchhive/$IMAGE:local"
+
+      - name: Install the older version, update, roll back and update again
+        env:
+          PREVIOUS: ${{ matrix.release.previous }}
+          PUBLISHED: ${{ matrix.release.publish }}
+        run: |
+          scripts/release/previous.sh "$IMAGE" "$PREVIOUS" "$PUBLISHED"
+          node scripts/release-test/lifecycle.mjs "ghcr.io/patchhive/$IMAGE:local" patchhive-previous
+
+      - name: Do each main job once on the real GitHub, reading only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-test/real-github.mjs "ghcr.io/patchhive/$IMAGE:local"
+
+      - name: Pack
+        run: |
+          mkdir registry
+          scripts/release/registry.sh pack 5000 registry
+          docker tag "ghcr.io/patchhive/$IMAGE:local" "127.0.0.1:5000/$IMAGE:$ARCH"
+          docker push "127.0.0.1:5000/$IMAGE:$ARCH"
+          docker rm --force registry-pack
+          tar --create --file "$IMAGE-$ARCH.tar" --directory registry .
+
+      - name: Keep the tested image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.release.image }}-${{ matrix.machine.arch }}
+          path: ${{ matrix.release.image }}-${{ matrix.machine.arch }}.tar
+          retention-days: 7
+
+  rehearse:
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.releases) }}
+    name: rehearse (${{ matrix.release.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: ${{ matrix.release.image }}
+      FIXED: ${{ matrix.release.fixed }}
+      MOVING: ${{ matrix.release.moving }}
+    steps:
+      - &checkout
+        name: Check out the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.release.ref }}
+          persist-credentials: false
+
+      - &node
+        name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - &cosign
+        name: Set up cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.2
+
+      - &download
+        name: Get both tested images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ matrix.release.image }}-*
+          merge-multiple: true
+          path: tested
+
+      - &join
+        name: Join both processor types
+        run: scripts/release/join.sh tested "$IMAGE"
+
+      - name: Release to a throwaway registry
+        run: scripts/release/rehearse.sh "$IMAGE" "$FIXED" "$MOVING"
+
+  publish:
+    needs: [plan, rehearse]
+    if: needs.plan.outputs.publish != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.publish) }}
+    name: publish (${{ matrix.release.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      IMAGE: ${{ matrix.release.image }}
+      FIXED: ${{ matrix.release.fixed }}
+      MOVING: ${{ matrix.release.moving }}
+      REBUILD: ${{ matrix.release.rebuild }}
+    steps:
+      - *checkout
+      - *node
+      - *cosign
+      - *download
+      - *join
+
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+
+      - name: Publish
+        run: |
+          shop="ghcr.io/patchhive/$IMAGE"
+          if [ "$REBUILD" = true ]; then
+            changes="$(node scripts/release/system-packages.mjs "$shop:latest" "127.0.0.1:5000/$IMAGE:tested")"
+            if [ -z "$changes" ]; then
+              echo "No system package has changed, so there is nothing to publish."
+              exit
+            fi
+            echo "$changes"
+          fi
+          scripts/release/publish.sh "127.0.0.1:5000/$IMAGE:tested" "$shop" "$FIXED" "$MOVING"

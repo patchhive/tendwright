@@ -8,7 +8,7 @@
 // Every start has its own new volume, and no token or network service.
 import { readdirSync } from "node:fs";
 import { docker } from "./container.mjs";
-import { check, client, createKey, ready, runArgs } from "./suite.mjs";
+import { check, client, createKey, logs, ready, runArgs } from "./suite.mjs";
 
 const PRODUCTS = readdirSync("services/patchhive-backend/registry/products").map(file => file.replace(".toml", ""));
 const SELECTIONS = [
@@ -79,8 +79,10 @@ async function save({ products }, ask, keys) {
   };
 }
 
+const containerOf = selection => `${prefix}-${selection.name.toLowerCase().replaceAll(" ", "-")}`;
+
 async function run(selection) {
-  const name = `${prefix}-${selection.name.toLowerCase().replaceAll(" ", "-")}`;
+  const name = containerOf(selection);
   started.push(name);
   const value = selection.value ?? selection.products.join(",");
   const args = runArgs({ image, name, options: ["--volume", `${name}:/var/lib/patchhive`, "--env", `PATCHHIVE_PRODUCTS=${value}`] });
@@ -129,6 +131,7 @@ try {
       } catch (error) {
         failed += 1;
         console.error(`startup: ${selection.name} FAILED: ${error.message}`);
+        console.error(logs(containerOf(selection)).split("\n").filter(line => /WARN|ERROR/.test(line)).slice(-20).join("\n"));
       }
     }
   }));

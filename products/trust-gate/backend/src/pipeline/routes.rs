@@ -23,6 +23,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     Json(contract::capabilities(
         "trust-gate",
         "TrustGate",
+        env!("CARGO_PKG_VERSION"),
         vec![
             contract::action(
                 "review_diff",

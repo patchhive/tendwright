@@ -17,7 +17,7 @@ web page is inside the image, so there is one container and one port.
 `docker/bake.hcl` lists Tendwright and ten product images: `deptriage`, `flakesting`,
 `mergekeeper`, `refactorscout`, `releasesentry`, `repomemory`, `reviewbee`, `signalhive`,
 `trustgate` and `vulntriage`. RepoReaper's comes later, as explained at the end. Nothing
-publishes any of them yet.
+publishes any of them yet. [Releasing images](releasing.md) covers versions, signatures and rollback.
 The older per-product Dockerfiles, compose files and exports stay until both forms have
 shipped.
 
@@ -92,10 +92,11 @@ the same pull request.
 
 1. Copy the `mergekeeper` target in `docker/bake.hcl`, and add it to the default group. Use
    `base-git` only if the product runs `git`.
-2. Add its main job to `scripts/release-test/main-jobs.mjs`. The Images workflow fails for a
-   product without one.
+2. Give it a main job. The Images workflow fails for a
+   product without one. The jobs are in `scripts/release-test/jobs.mjs`. If it only reads, add it to
+   `scripts/release-test/real-github.mjs` too.
 3. If it writes to repositories or picks them itself, add it to
-   `scripts/release-test/opt-outs.mjs` and to that step of `.github/workflows/images.yml`.
+   `scripts/release-test/opt-outs.mjs` and `scripts/check-image.sh`.
 
 RepoReaper waits for the shared TrustGate engine. Without it, a RepoReaper-only install
 cannot publish a pull request.

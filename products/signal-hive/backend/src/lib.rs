@@ -219,7 +219,7 @@ async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
-        "version": "0.1.0",
+        "version": env!("CARGO_PKG_VERSION"),
         "product": "SignalHive by PatchHive",
         "scan_count": db::scan_count(),
         "auth_enabled": auth_enabled(),

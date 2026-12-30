@@ -114,7 +114,7 @@ Before the first release, each product also runs once against a real test reposi
 | --- | --- | --- |
 | First key refused in containers, and lost on update | all | fixed with this record |
 | RefactorScout refuses every scan in containers | RefactorScout, Tendwright | fixed with this record |
-| No tested release path: versions, signatures, scheduled security rebuilds | all | open |
+| No tested release path: versions, signatures, scheduled security rebuilds | all | fixed, see [Releasing images](../releasing.md) |
 | ARM64 not run on a real Raspberry Pi | the claim of Pi support | open |
 | MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | fixed |
 | Separate installs never read the public opt-out list, so they ignore owners who opted out | RepoReaper, SignalHive, RefactorScout | fixed |
@@ -136,7 +136,7 @@ Each step can ship alone. Nothing is published before step 4.
 | 1. First two images (done) | The build, first-key fix, main-job test and both processor types | Tendwright and MergeKeeper pass on x86-64 and ARM64 |
 | 2. Opt-outs and small repairs (done) | The opt-out reader in the shared core, then MergeKeeper's own status, the old fork copy, shared finding ids, and the npm lockfile per page | An opted-out repository is refused by RepoReaper, SignalHive and RefactorScout alone, and each repair has a test that failed before it |
 | 3. Remaining nine read-only images (done) | Add targets, main jobs and an opt-out check | Every image passes its main job, and SignalHive's and RefactorScout's images refuse an opted-out repository |
-| 4. Release path | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
+| 4. Release path (done, except the Raspberry Pi) | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
 | 5. Publish MergeKeeper | Jeremy approves the first publication | A new user gets a real answer by following only the install page |
 | 6. RepoReaper | Shared TrustGate engine, checks before AI spending, a local pull request limit | The shared engine gives the same verdicts as TrustGate on a set with many safe and warning cases. Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
 | 7. Publish Tendwright | True results for work that HiveCore starts, plus a main-job test for HiveCore | Finished, failed and refused jobs each show as themselves |
