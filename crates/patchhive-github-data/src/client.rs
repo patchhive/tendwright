@@ -267,17 +267,25 @@ fn next_after_cursor(link_header: &str) -> Option<String> {
     let start = next_link.find('<')? + 1;
     let end = next_link[start..].find('>')? + start;
     let url = &next_link[start..end];
-    let query = url.split_once('?')?.1;
-    query.split('&').find_map(|pair| {
-        let (key, value) = pair.split_once('=')?;
-        (key == "after").then(|| value.to_string())
-    })
+    reqwest::Url::parse(url)
+        .ok()?
+        .query_pairs()
+        .find_map(|(key, value)| (key == "after").then(|| value.into_owned()))
 }
 
 #[cfg(test)]
 mod pagination_tests {
     use super::{is_transient_github_status, next_after_cursor};
     use reqwest::StatusCode;
+
+    #[test]
+    fn the_cursor_is_decoded_because_the_next_request_encodes_it_again() {
+        let header = r#"<https://api.github.com/repositories/1/dependabot/alerts?state=open&per_page=100&after=Y3Vyc29yOnYyOpHO%2BBA%3D%3D>; rel="next""#;
+        assert_eq!(
+            next_after_cursor(header).as_deref(),
+            Some("Y3Vyc29yOnYyOpHO+BA==")
+        );
+    }
 
     #[test]
     fn extracts_next_after_cursor_from_link_header() {

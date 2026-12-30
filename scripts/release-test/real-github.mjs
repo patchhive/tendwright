@@ -32,7 +32,7 @@ const JOBS = {
     path: "/scan/github/dependencies",
     body: { repo, include_alerts: true },
     good: async result => result.metrics.scanned_pull_requests > 0
-      && result.metrics.open_alerts >= Math.min(1, (await github("/dependabot/alerts?state=open&per_page=1")).length),
+      && result.metrics.open_alerts >= (await github("/dependabot/alerts?state=open&per_page=100")).length,
   },
   "flake-sting": {
     path: "/scan/github/actions",
@@ -77,7 +77,7 @@ const JOBS = {
   "vuln-triage": {
     path: "/scan/github/findings",
     body: { repo },
-    good: async result => result.metrics.dependency_alerts >= Math.min(1, (await github("/dependabot/alerts?state=open&per_page=1")).length),
+    good: async result => result.metrics.dependency_alerts >= (await github("/dependabot/alerts?state=open&per_page=100")).length,
   },
 };
 
