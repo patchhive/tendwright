@@ -23,6 +23,7 @@ pub fn health_check() -> bool {
 
 pub fn init_db() -> Result<()> {
     let conn = connect()?;
+    patchhive_product_core::repo_policy::init_and_migrate(&conn, "flake-sting")?;
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS flake_scans (
@@ -45,6 +46,13 @@ pub fn init_db() -> Result<()> {
         "#,
     )?;
     Ok(())
+}
+
+pub fn repository_allowed(
+    repository: &str,
+) -> Result<patchhive_product_core::repo_policy::Decision> {
+    let conn = connect()?;
+    patchhive_product_core::repo_policy::evaluate(&conn, repository, "flake-sting", "scan")
 }
 
 pub fn save_scan(scan: &FlakeScanResult) -> Result<()> {
