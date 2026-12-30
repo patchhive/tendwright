@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -44,7 +44,7 @@ for (const [path, expected] of [
 }
 
 test("a locked version matters only to the images that use it", () => {
-  const lock = readLock => file => writeFileSync(file, readLock(execFileSync("cat", [file], { encoding: "utf8" })));
+  const lock = readLock => file => writeFileSync(file, readLock(readFileSync(file, "utf8")));
   const bump = name => lock(text => text.replace(new RegExp(`(name = "${name}"\\nversion = )"[^"]+"`), '$1"99.0.0"'));
   assert.deepEqual(affected("Cargo.lock", bump("glob")), ["tendwright"]);
   assert.deepEqual(affected("Cargo.lock", bump("rusqlite")), both);
