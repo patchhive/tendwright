@@ -1001,9 +1001,24 @@ pub async fn run_tick_and_dispatch(
                 let ingestion = if findings.is_empty() {
                     None
                 } else {
-                    Some(crate::db::ingest_findings(findings).map_err(|error| {
-                        rusqlite::Error::ToSqlConversionFailure(Box::new(error))
-                    })?)
+                    match crate::db::ingest_findings(findings) {
+                        Ok(outcome) => Some(outcome),
+                        // Its own mandate's problem. The other mandates still get their turn.
+                        Err(error) => {
+                            tracing::warn!(%mandate_id, %error, "conductor findings were rejected");
+                            crate::db::record_suite_event(
+                                "conductor_tick",
+                                &tick.id,
+                                "discovery_rejected",
+                                &serde_json::json!({
+                                    "mandate_id": mandate_id,
+                                    "action_event_id": event.id,
+                                    "error": error.to_string(),
+                                }),
+                            )?;
+                            continue;
+                        }
+                    }
                 };
                 crate::db::record_suite_event(
                     "conductor_tick",
@@ -1053,19 +1068,14 @@ fn signal_hive_findings(mandate_id: &str, scan: &Value) -> Vec<ProductFinding> {
                 .get("issue_examples")
                 .and_then(Value::as_array)
                 .and_then(|issues| issues.first());
-            let (kind, subject_ref, finding_id) = match issue {
+            let (kind, subject_ref) = match issue {
                 Some(issue) => {
                     let number = issue.get("number")?.as_u64()?;
-                    (
-                        "github_issue".to_string(),
-                        format!("issue:{number}"),
-                        format!("issue:{number}"),
-                    )
+                    ("github_issue".to_string(), format!("issue:{number}"))
                 }
                 None => (
                     "maintenance_pressure".to_string(),
                     "signal-hive:repository-pressure".to_string(),
-                    "repository-pressure".to_string(),
                 ),
             };
             Some(ProductFinding {
@@ -1073,7 +1083,10 @@ fn signal_hive_findings(mandate_id: &str, scan: &Value) -> Vec<ProductFinding> {
                 source: FindingSource {
                     product_slug: "signal-hive".into(),
                     run_id: run_id.to_owned(),
-                    finding_id,
+                    // One scan covers many repositories, and issue numbers repeat between them.
+                    // An older receipt without the repository still leads to the same work,
+                    // because work is matched by its identity.
+                    finding_id: format!("v2:{repository}:{subject_ref}"),
                 },
                 identity: WorkIdentity {
                     kind,
@@ -1244,5 +1257,30 @@ mod tests {
         reordered.evidence =
             serde_json::from_str(r#"{"b":2,"a":1}"#).expect("valid reordered JSON");
         assert_eq!(base.fingerprint(), reordered.fingerprint());
+    }
+
+    #[test]
+    fn one_scan_of_two_repositories_never_shares_a_finding_id() {
+        let ids = |scan: serde_json::Value| {
+            signal_hive_findings("mandate", &scan)
+                .into_iter()
+                .map(|finding| finding.source.finding_id)
+                .collect::<Vec<_>>()
+        };
+        let example = json!([{"number": 7}]);
+        assert_eq!(
+            ids(json!({"id": "scan", "repos": [
+                {"full_name": "Alice/App", "issue_examples": example},
+                {"full_name": "bob/app", "issue_examples": example},
+                {"full_name": "carol/app"},
+                {"full_name": "dave/app", "issue_examples": []},
+            ]})),
+            [
+                "v2:alice/app:issue:7",
+                "v2:bob/app:issue:7",
+                "v2:carol/app:signal-hive:repository-pressure",
+                "v2:dave/app:signal-hive:repository-pressure",
+            ]
+        );
     }
 }

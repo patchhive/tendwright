@@ -3,8 +3,8 @@
 //
 //   scripts/affected-images.mjs <base> <head>
 //
-// Which crates and packages a product uses comes from Cargo.lock and the frontends'
-// package.json, so no list here can go stale.
+// Which crates and packages a product uses comes from Cargo.lock, package-lock.json and the
+// frontends' package.json, so no list here can go stale.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -69,6 +69,31 @@ function localPackages(commit, product) {
     .map(value => value.split("/").at(-1));
 }
 
+/** Everything a page is built from, as "path version integrity" lines. */
+function pagePackages(commit, product) {
+  const { packages } = JSON.parse(show(commit, "package-lock.json"));
+  // Like Node: look in node_modules of this folder, then of each folder above it.
+  const find = (from, name) => {
+    for (let folder = from; ; folder = folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "") {
+      const path = `${folder && `${folder}/`}node_modules/${name}`;
+      if (packages[path]) return packages[path].link ? packages[path].resolved : path;
+      if (!folder) return undefined;
+    }
+  };
+  const queue = [`products/${product}/frontend`];
+  const found = new Set(queue);
+  for (const path of queue) {
+    const { dependencies, devDependencies, optionalDependencies, peerDependencies } = packages[path] ?? {};
+    for (const name of Object.keys({ ...dependencies, ...devDependencies, ...optionalDependencies, ...peerDependencies })) {
+      const next = find(path, name);
+      if (!next || found.has(next)) continue;
+      found.add(next);
+      queue.push(next);
+    }
+  }
+  return [...found].map(path => `${path} ${packages[path]?.version} ${packages[path]?.integrity}`).sort().join("\n");
+}
+
 function imageDiffers(image, base, head, files) {
   const engines = image.features.flatMap(name => (name === "suite" ? suiteProducts : [name]));
   const [before, after] = [base, head].map(commit => lockedPackages(show(commit, "Cargo.lock"), engines));
@@ -76,6 +101,9 @@ function imageDiffers(image, base, head, files) {
 
   const crates = new Set(after.values());
   const packages = new Set(image.pages.flatMap(product => localPackages(head, product)));
+  if (files.includes("package-lock.json")
+    && image.pages.some(page => pagePackages(base, page) !== pagePackages(head, page))) return true;
+
   return files.some(file => {
     const [top, name, part] = file.split("/");
     if (file.endsWith(".md")) return false;
@@ -92,7 +120,6 @@ function imageDiffers(image, base, head, files) {
     return [
       "Cargo.toml",
       "package.json",
-      "package-lock.json",
       ".dockerignore",
       "docker/tendwright.Dockerfile",
       "docker/bake.hcl",

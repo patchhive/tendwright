@@ -316,29 +316,7 @@ impl GitHubPrClient {
             ..GitHubCommitHealth::default()
         };
 
-        for status in &health.statuses {
-            match status.state.as_str() {
-                "success" => health.successful_contexts += 1,
-                "pending" => health.pending_contexts += 1,
-                "failure" | "error" => health.failing_contexts += 1,
-                _ => health.neutral_contexts += 1,
-            }
-        }
-
-        for run in &health.check_runs {
-            match (run.status.as_str(), run.conclusion.as_str()) {
-                ("completed", "success") => health.successful_checks += 1,
-                ("completed", "neutral" | "skipped") => health.neutral_checks += 1,
-                (
-                    "completed",
-                    "failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure"
-                    | "stale",
-                ) => health.failing_checks += 1,
-                ("completed", _) => health.neutral_checks += 1,
-                _ => health.pending_checks += 1,
-            }
-        }
-
+        health.count();
         Ok(health)
     }
 

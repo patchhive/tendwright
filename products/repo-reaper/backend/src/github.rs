@@ -242,6 +242,48 @@ pub async fn gh_fork(
     Err(anyhow!("Fork timed out: {repo}; {actual} was not visible"))
 }
 
+/// Bring the fork's copy of the default branch up to date, and return the branch's name.
+///
+/// GitHub keeps a fork as old as its last sync. Work based on that would patch code that
+/// may no longer exist.
+pub async fn gh_sync_fork(
+    http: &Client,
+    repo: &str,
+    fork: &str,
+    token: Option<&str>,
+) -> Result<String> {
+    let branch = gh_default_branch(http, repo, token)
+        .await
+        .ok_or_else(|| anyhow!("Could not read the default branch of {repo}"))?;
+    gh_post(
+        http,
+        &format!("/repos/{fork}/merge-upstream"),
+        &serde_json::json!({ "branch": branch }),
+        token,
+    )
+    .await
+    .map_err(|error| {
+        anyhow!(
+            "Could not bring {fork} up to date with {repo}. If GitHub mentions workflows, the token needs the workflow scope. {error}"
+        )
+    })?;
+    let owner = repo.split('/').next().unwrap_or(repo);
+    let comparison = gh_get(
+        http,
+        &format!("/repos/{fork}/compare/{owner}:{branch}...{branch}"),
+        &[],
+        token,
+    )
+    .await?;
+    match comparison["ahead_by"].as_u64() {
+        Some(0) => Ok(branch),
+        Some(ahead) => Err(anyhow!(
+            "{fork} has {ahead} commits on {branch} that {repo} does not have. They would end up in the pull request. Remove them, or delete the fork so that a new one is made."
+        )),
+        None => Err(anyhow!("GitHub did not compare {fork} with {repo}")),
+    }
+}
+
 pub async fn gh_check_duplicate(
     http: &Client,
     repo: &str,

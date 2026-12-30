@@ -97,6 +97,14 @@ diff --git a/tests/lib.test.rs b/tests/lib.test.rs
     }
 
     #[test]
+    fn an_unstable_state_alone_does_not_hold() {
+        assert_eq!(
+            mergeability_posture(Some(true), "unstable"),
+            MergeabilityPosture::Clear
+        );
+    }
+
+    #[test]
     fn trust_gate_block_turns_into_blocker() {
         let mut blockers = Vec::new();
         let mut warnings = Vec::new();

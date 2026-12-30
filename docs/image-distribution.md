@@ -64,7 +64,8 @@ one with `scripts/smoke-image.sh`, then `scripts/release-test/main-jobs.mjs` has
 do its main job alone against a fake GitHub. For an image with RefactorScout,
 `scripts/release-test/scan-locations.mjs` checks where it may and may not scan.
 `scripts/release-test/opt-outs.mjs` checks that RepoReaper, SignalHive and RefactorScout, each
-alone, leave a repository on the public opt-out list alone.
+alone, leave a repository on the public opt-out list alone. `scripts/release-test/forks.mjs`
+checks that RepoReaper works from current code and not from an old fork.
 
 `scripts/release-test/startup.mjs` starts the Tendwright image with every product, with each
 product alone, and with two mixed selections. Each one must serve only what was selected, and

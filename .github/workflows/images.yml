@@ -87,6 +87,9 @@ jobs:
               read -ra jobs <<<"$opt_outs"
               node scripts/release-test/opt-outs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
             fi
+            if [[ " $opt_outs " == *" repo-reaper "* ]]; then
+              node scripts/release-test/forks.mjs "ghcr.io/patchhive/$image:local"
+            fi
             if [[ " $products " == *" refactor-scout "* ]]; then
               node scripts/release-test/scan-locations.mjs "ghcr.io/patchhive/$image:local"
             fi

@@ -116,14 +116,14 @@ Before the first release, each product also runs once against a real test reposi
 | RefactorScout refuses every scan in containers | RefactorScout, Tendwright | fixed with this record |
 | No tested release path: versions, signatures, scheduled security rebuilds | all | open |
 | ARM64 not run on a real Raspberry Pi | the claim of Pi support | open |
-| MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | open |
+| MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | fixed |
 | Separate installs never read the public opt-out list, so they ignore owners who opted out | RepoReaper, SignalHive, RefactorScout | fixed |
 | The registry must serve the public opt-out list at `registry.patchhive.dev`, or RepoReaper writes nothing | RepoReaper, Tendwright | open |
 | RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | open |
 | RepoReaper has no limit of its own on open pull requests | RepoReaper | open |
-| RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | open |
+| RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | fixed |
 | HiveCore can record a refused or failed run as finished, and the approved issue may not be the one fixed | Tendwright | open |
-| A two-repository scan can fail when findings share an id | Tendwright | open |
+| A two-repository scan can fail when findings share an id | Tendwright | fixed |
 
 ## Remediation plan
 

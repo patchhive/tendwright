@@ -70,7 +70,7 @@ cd ../frontend && npm install && npm run dev
 
 | Variable | Purpose |
 | --- | --- |
-| `REPO_REAPER_GITHUB_TOKEN_RW` | Dedicated classic PAT used for RepoReaper writes. Use `public_repo` for public repositories or `repo` for private repositories; add `workflow` only when workflow-file changes are allowed. |
+| `REPO_REAPER_GITHUB_TOKEN_RW` | Dedicated classic PAT used for RepoReaper writes. Use `public_repo` for public repositories or `repo` for private repositories; add `workflow` when workflow-file changes are allowed, or when GitHub refuses to update a fork because the original changed its workflows. |
 | `BOT_GITHUB_USER` / `BOT_GITHUB_EMAIL` | Git identity for PatchHive commits and pull requests. |
 | `PROVIDER_API_KEY` | Direct AI provider API key when not using a local OpenAI-compatible gateway. |
 | `PATCHHIVE_AI_URL` | Optional OpenAI-compatible local gateway such as `@patchhive/ai-local`. |
