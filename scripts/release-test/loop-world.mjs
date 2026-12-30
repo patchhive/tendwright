@@ -20,7 +20,7 @@ for full in $REPOS; do
   git clone --quiet --bare --shared /forge/$full.git /forge/bot/\${full#*/}.git
 done`;
 
-export async function createWorld({ image, id, repos, env = {}, tiers = TIERS, ...settings }) {
+export async function createWorld({ image, id, repos, ...settings }) {
   const suite = `${id}-suite`;
   const host = `${id}.test`;
   const made = [];
@@ -60,10 +60,6 @@ export async function createWorld({ image, id, repos, env = {}, tiers = TIERS, .
         BOT_GITHUB_USER: "bot",
         BOT_GITHUB_EMAIL: "bot@example.com",
         HIVE_CORE_PR_RECONCILE_INTERVAL_SECONDS: "30",
-        // The image turns this on, and its warning keeps HiveCore from ever dispatching.
-        // The "image as shipped" scenario records that. The others need a working loop.
-        REFACTOR_SCOUT_ALLOW_REMOTE_FS: "false",
-        ...env,
       }).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     ] }));
     await ready(suite);
@@ -94,9 +90,9 @@ export async function createWorld({ image, id, repos, env = {}, tiers = TIERS, .
     },
 
     /** Pair RepoReaper with its key, then pass HiveCore's own checks as an owner would. */
-    async earnAutonomy(wanted) {
+    async earnAutonomy() {
       await hive("/products/repo-reaper/provision-service-token", { operator_api_key: world.reaperKey });
-      for (const tier of wanted) {
+      for (const tier of TIERS) {
         const { latest_smoke: run } = await hive(`/setup/smoke/${tier}`, undefined, "POST");
         const bad = run.steps.filter(step => step.status !== "pass");
         check(run.status === "ready", `HiveCore's ${tier} check`, bad.map(step => `${step.slug} ${step.check}: ${step.message}`));
@@ -161,7 +157,7 @@ export async function createWorld({ image, id, repos, env = {}, tiers = TIERS, .
     world.reaperKey = await createKey(suite, "repo-reaper");
     const team = await ask("/api/products/repo-reaper/agents", { key: world.reaperKey, body: { agents: TEAM } });
     check(team.status === 200, "save the AI team", team);
-    await world.earnAutonomy(tiers);
+    await world.earnAutonomy();
     return world;
   } catch (error) {
     world.stop();

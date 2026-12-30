@@ -19,6 +19,8 @@ tiers = ["read-only-fleet"]
 acknowledged_startup = [
   { code = "api_key_auth", status = "missing" },
   { code = "allowed_roots", status = "defaulted" },
+  # The image turns this on. Without allowed roots, `allowed_roots:unreadable` still fails the check.
+  { code = "remote_filesystem", status = "enabled" },
 ]
 
 [safety]
