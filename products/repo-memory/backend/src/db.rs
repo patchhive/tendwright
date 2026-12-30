@@ -14,6 +14,7 @@ pub use candidates::{
     save_failguard_interpretation,
 };
 mod guardrails;
+mod repo_names;
 pub use guardrails::{get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +219,7 @@ pub fn init_db() -> rusqlite::Result<()> {
     )?;
     backfill_memory_refs(&conn)?;
     candidates::init_incidents(&conn)?;
+    repo_names::ignore_repo_case(&conn)?;
     conn.execute(
         r#"
         INSERT INTO product_meta (key, value)
@@ -437,7 +439,7 @@ pub fn list_history(repo: Option<&str>) -> rusqlite::Result<Vec<HistoryItem>> {
 
     if let Some(repo) = repo.filter(|value| !value.trim().is_empty()) {
         sql.push_str(" WHERE repo = ?1");
-        params.push(repo.to_string());
+        params.push(repo.trim().to_ascii_lowercase());
     }
 
     sql.push_str(" ORDER BY created_at DESC");
@@ -600,7 +602,7 @@ fn list_memories_with_connection(
 
         if let Some(repo) = repo.filter(|value| !value.trim().is_empty()) {
             sql.push_str(&format!(" AND me.repo = ?{}", params.len() + 1));
-            params.push(repo.to_string());
+            params.push(repo.trim().to_ascii_lowercase());
         }
     }
 
@@ -880,7 +882,7 @@ pub fn list_failguard_guardrails(
     let mut values = Vec::new();
     if let Some(repo) = repo.filter(|value| !value.trim().is_empty()) {
         sql.push_str(&format!(" AND repo = ?{}", values.len() + 1));
-        values.push(repo.to_string());
+        values.push(repo.trim().to_ascii_lowercase());
     }
     if let Some(status) = status.filter(|value| !value.trim().is_empty() && *value != "all") {
         sql.push_str(&format!(" AND status = ?{}", values.len() + 1));
@@ -982,7 +984,7 @@ pub fn list_failguard_matches(
     let mut values = Vec::new();
     if let Some(repo) = repo.filter(|value| !value.trim().is_empty()) {
         sql.push_str(&format!(" AND repo = ?{}", values.len() + 1));
-        values.push(repo.to_string());
+        values.push(repo.trim().to_ascii_lowercase());
     }
     if let Some(consumer) = consumer.filter(|value| !value.trim().is_empty()) {
         sql.push_str(&format!(" AND consumer = ?{}", values.len() + 1));
@@ -1030,7 +1032,7 @@ pub fn list_failguard_candidates(
 
     if let Some(repo) = repo.filter(|value| !value.trim().is_empty()) {
         sql.push_str(&format!(" AND repo = ?{}", params.len() + 1));
-        params.push(repo.to_string());
+        params.push(repo.trim().to_ascii_lowercase());
     }
 
     if let Some(status) = status.filter(|value| !value.trim().is_empty() && *value != "all") {
