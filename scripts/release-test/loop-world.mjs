@@ -17,7 +17,7 @@ for full in $REPOS; do
   git init --quiet --initial-branch main /tmp/$full; cd /tmp/$full
   printf 'one\\ntwo\\nthree\\n' > calc.txt; git add calc.txt; git commit --quiet --message seed
   git clone --quiet --bare . /forge/$full.git
-  git clone --quiet --bare . /forge/bot/\${full#*/}.git
+  git clone --quiet --bare --shared /forge/$full.git /forge/bot/\${full#*/}.git
 done`;
 
 export async function createWorld({ image, id, repos, env = {}, tiers = TIERS, ...settings }) {
@@ -42,7 +42,7 @@ export async function createWorld({ image, id, repos, env = {}, tiers = TIERS, .
     git(SEED, { REPOS: Object.keys(repos).join(" ") });
     made.unshift(["rm", "--force", "--volumes", suite, `${id}-forge`]);
     docker("run", "--detach", "--name", `${id}-forge`, "--network", id, "--network-alias", host, "--publish", "127.0.0.1::80",
-      "--env", `WORLD=${JSON.stringify({ repos, ...settings })}`, "--volume", `${id}-forge:/forge:ro`,
+      "--env", `WORLD=${JSON.stringify({ repos, ...settings })}`, "--volume", `${id}-forge:/forge`,
       "--volume", `${resolve("scripts/release-test/fake-forge.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
     // Products check their GitHub token once, at startup, and keep the answer (#100).
     await world.until("the fake GitHub", () => world.github().catch(() => false));

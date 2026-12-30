@@ -4,7 +4,8 @@
 // Repositories are real bare git repositories on a volume that the suite also mounts:
 //   /forge/<owner>/<name>.git  the project itself
 //   /forge/bot/<name>.git      PatchHive's fork of it, where branches are pushed
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+// A fork reads its project's objects, as on GitHub, so updating it only moves a branch.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const BOT = "bot";
@@ -45,6 +46,21 @@ function branches(full) {
   const packed = `/forge/${full}.git/packed-refs`;
   const names = existsSync(packed) ? [...readFileSync(packed, "utf8").matchAll(/refs\/heads\/(.+)/g)].map(match => match[1]) : [];
   return [...new Set([...loose, ...names])];
+}
+
+/** The commit a branch is at. A loose file is newer than the packed one. */
+function commit(full, branch) {
+  const loose = `/forge/${full}.git/refs/heads/${branch}`;
+  if (existsSync(loose)) return readFileSync(loose, "utf8").trim();
+  return readFileSync(`/forge/${full}.git/packed-refs`, "utf8").match(new RegExp(`^(\\w+) refs/heads/${branch}$`, "m"))[1];
+}
+
+/** Bring a fork up to date. No fork here ever has commits of its own on main. */
+function mergeUpstream(fork, { branch }) {
+  const project = Object.keys(world.repos).find(full => full.split("/")[1] === fork.split("/")[1]);
+  const behind = commit(fork, branch) !== commit(project, branch);
+  if (behind) writeFileSync(`/forge/${fork}.git/refs/heads/${branch}`, `${commit(project, branch)}\n`);
+  return [200, { merge_type: behind ? "fast-forward" : "none", base_branch: `${project.split("/")[0]}:${branch}`, message: "" }];
 }
 
 function createPull(full, body) {
@@ -91,6 +107,7 @@ function github(method, path, query, body) {
   if (edited && method === "PATCH") return [200, Object.assign(comments[edited - 1], { body: body.body })];
   if (method === "POST" && rest === "/forks") return [202, repository(`${BOT}/${full.split("/")[1]}`)];
   if (method === "POST" && rest === "/pulls") return createPull(full, body);
+  if (method === "POST" && rest === "/merge-upstream") return mergeUpstream(full, body);
   if (method !== "GET") return [403, { message: "not a write this test expects" }];
   if (!rest) return [200, repository(full)];
   if (rest === "/issues") return [200, (world.repos[full] ?? []).map(item => issue(full, item))];
@@ -99,6 +116,7 @@ function github(method, path, query, body) {
     const head = query.get("head")?.split(":")[1];
     return [200, pulls.filter(pull => pull.repo === full && pull.state === "open" && (!head || pull.head.ref === head))];
   }
+  if (rest.startsWith("/compare/")) return [200, { status: "identical", ahead_by: 0, behind_by: 0, total_commits: 0, commits: [], files: [] }];
   if (/^\/issues\/\d+\/timeline$/.test(rest)) return [200, []];
   return [404, { message: "Not Found" }];
 }
@@ -114,7 +132,8 @@ async function model({ messages }) {
   if (role.includes("Fix the bug")) {
     requests.push("AI writes the patch");
     await new Promise(done => setTimeout(done, world.aiDelay));
-    const patch = `diff --git a/calc.txt b/calc.txt\n--- a/calc.txt\n+++ b/calc.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+${world.fix}\n three\n`;
+    const [, second] = prompt.match(/one\n(.+)\nthree/);
+    const patch = `diff --git a/calc.txt b/calc.txt\n--- a/calc.txt\n+++ b/calc.txt\n@@ -1,3 +1,3 @@\n one\n-${second}\n+${world.fix}\n three\n`;
     return { explanation: "Correct the second line", files_changed: ["calc.txt"], patch, confidence: 95 };
   }
   return { summary: "nothing to add" };
