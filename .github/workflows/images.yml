@@ -71,13 +71,18 @@ jobs:
               tendwright)
                 api=/api
                 products="dep-triage flake-sting merge-keeper refactor-scout release-sentry repo-memory review-bee signal-hive trust-gate vuln-triage"
+                opt_outs="refactor-scout repo-reaper signal-hive"
                 ;;
-              mergekeeper) api=/api/products/merge-keeper products=merge-keeper ;;
+              mergekeeper) api=/api/products/merge-keeper products=merge-keeper opt_outs="" ;;
               *) echo "No checks are defined for $image" >&2; exit 1 ;;
             esac
             scripts/smoke-image.sh "ghcr.io/patchhive/$image:local" "$api"
             read -ra jobs <<<"$products"
             node scripts/release-test/main-jobs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
+            if [ -n "$opt_outs" ]; then
+              read -ra jobs <<<"$opt_outs"
+              node scripts/release-test/opt-outs.mjs "ghcr.io/patchhive/$image:local" "${jobs[@]}"
+            fi
             if [[ " $products " == *" refactor-scout "* ]]; then
               node scripts/release-test/scan-locations.mjs "ghcr.io/patchhive/$image:local"
             fi

@@ -307,9 +307,10 @@ All errors are wrapped in the `ApiEnvelope` format:
 | `HIVE_CORE_SNAPSHOT_INTERVAL_SECONDS` | `30` | Background suite snapshot interval, clamped to 5–300 seconds. Ordinary v3 reads use durable snapshots instead of probing products inline |
 | `HIVE_CORE_PR_RECONCILE_INTERVAL_SECONDS` | `300` | GitHub lifecycle reconciliation interval for committed PR reservations, clamped to 30–3600 seconds |
 | `HIVE_CORE_FLEET_JOB_LEASE_SECONDS` | `300` | Durable fleet-launch lease renewed before each host-control phase, clamped to 60–3600 seconds |
-| `PATCHHIVE_OPT_OUT_FEED_URL` | — | Canonical Registry repository-owner opt-out lifecycle feed. An absent URL is an explicit `not_configured` state |
-| `PATCHHIVE_OPT_OUT_SYNC_KEY` | — | Machine secret required to read the configured opt-out feed |
-| `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | `300` | Background opt-out synchronization interval, clamped to 30–3600 seconds |
+| `PATCHHIVE_OPT_OUT_LIST` | — | Set to `off` to ignore the public opt-out list. Shown as a warning in the startup checks |
+| `PATCHHIVE_OPT_OUT_FEED_URL` | the PatchHive registry | Read the list from this address instead |
+| `PATCHHIVE_OPT_OUT_SYNC_KEY` | — | Sent only to `PATCHHIVE_OPT_OUT_FEED_URL`, for a registry's keyed feed |
+| `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | `300` | How often any product reads the list, clamped to 30–3600 seconds |
 | `HIVECORE_APPROVAL_TTL_HOURS` | `24` | Pending/granted exact-dispatch approval lifetime. Clamped to 1–168 hours |
 | `RUST_LOG` | `info` | Logging level |
 

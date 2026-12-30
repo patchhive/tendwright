@@ -57,7 +57,8 @@ pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
-    let checks = startup::validate_config(&reqwest::Client::new()).await;
+    let mut checks = startup::validate_config(&reqwest::Client::new()).await;
+    checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
     let _ = STARTUP_CHECKS.set(checks);
     Ok(())

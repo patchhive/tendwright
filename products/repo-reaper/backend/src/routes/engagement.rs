@@ -131,6 +131,13 @@ async fn reply(
             "Repository policy blocks this reply.",
         ));
     }
+    if let Some(reason) = crate::db::opt_out_list_refusal() {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "opt_out_list_outdated",
+            reason,
+        ));
+    }
 
     let policy = check_repository_policy(
         &state.http,

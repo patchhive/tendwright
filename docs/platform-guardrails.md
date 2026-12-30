@@ -25,6 +25,7 @@ Rules:
 - If an `allowlist` is present, products should only work inside that allowlist after removing anything also present in `denylist` or `opt_out`.
 - `opt_out` should be visible in product UIs and later centralized in HiveCore.
 - Maintainer and operator opt-out signals should be durable and easy to inspect.
+- Every product reads the public opt-out list itself, also when it is installed alone.
 - Products should fail closed when policy data is ambiguous rather than acting aggressively.
 
 The canonical design for the public `patchhive.dev` repository-owner opt-out,

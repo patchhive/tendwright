@@ -215,7 +215,12 @@ pub async fn health() -> Json<serde_json::Value> {
 }
 
 pub async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(
+        json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
+            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            crate::db::db_path().as_ref(),
+        )}),
+    )
 }
 
 pub async fn overview() -> Json<OverviewPayload> {

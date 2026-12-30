@@ -9,9 +9,9 @@ use axum::{
 
 use crate::{
     models::{
-        ErrorResponse, HealthResponse, OkResponse, RegisterInstallRequest, RegisterInstallResponse,
-        RegistrySnapshot, RepositoryOptOutAssertion, RepositoryOptOutFeed, RepositoryOptOutRequest,
-        SmokeUpdateRequest,
+        ErrorResponse, HealthResponse, OkResponse, PublicOptOutList, RegisterInstallRequest,
+        RegisterInstallResponse, RegistrySnapshot, RepositoryOptOutAssertion, RepositoryOptOutFeed,
+        RepositoryOptOutRequest, SmokeUpdateRequest,
     },
     state::AppState,
 };
@@ -33,11 +33,16 @@ pub fn router() -> Router<Arc<AppState>> {
             "/v1/repository-opt-outs/{*repository}",
             delete(revoke_repository_opt_out),
         )
+        .route("/v1/public/repository-opt-outs", get(public_opt_out_list))
+        // Keyed, with people and reasons in it. Installs older than the public list use it.
         .route("/v1/sync/repository-opt-outs", get(repository_opt_out_feed))
 }
 
 #[derive(serde::Deserialize)]
 struct GitHubRepository {
+    id: i64,
+    full_name: String,
+    private: bool,
     owner: GitHubOwner,
     permissions: Option<GitHubPermissions>,
 }
@@ -59,10 +64,20 @@ async fn assert_repository_opt_out(
 ) -> ApiResult<RepositoryOptOutAssertion> {
     let (repository, actor) =
         verify_repository_admin(&state, &headers, &request.repository).await?;
+    if repository.private {
+        return Err(bad_request(anyhow::anyhow!(
+            "The opt-out list is public, so listing a private repository would reveal its name. Remove PatchHive's access to it on GitHub instead."
+        )));
+    }
     Ok(Json(
         state
             .store
-            .assert_repository_opt_out(&repository, &actor, &request.reason)
+            .assert_repository_opt_out(
+                &repository.full_name,
+                repository.id,
+                &actor,
+                &request.reason,
+            )
             .map_err(internal_error)?,
     ))
 }
@@ -75,10 +90,19 @@ async fn revoke_repository_opt_out(
     let (repository, actor) = verify_repository_admin(&state, &headers, &repository).await?;
     state
         .store
-        .revoke_repository_opt_out(&repository, &actor)
+        .revoke_repository_opt_out(&repository.full_name, repository.id, &actor)
         .map_err(internal_error)?
         .map(Json)
         .ok_or_else(|| not_found("No repository opt-out exists for that repository."))
+}
+
+async fn public_opt_out_list(State(state): State<Arc<AppState>>) -> ApiResult<PublicOptOutList> {
+    let assertions = state.store.repository_opt_outs().map_err(internal_error)?;
+    Ok(Json(PublicOptOutList {
+        schema_version: "patchhive.repository-opt-outs.v2",
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        entries: assertions.into_iter().map(Into::into).collect(),
+    }))
 }
 
 async fn repository_opt_out_feed(
@@ -112,7 +136,7 @@ async fn verify_repository_admin(
     state: &AppState,
     headers: &HeaderMap,
     repository: &str,
-) -> Result<(String, String), ApiError> {
+) -> Result<(GitHubRepository, String), ApiError> {
     let repository = patchhive_product_core::scope_policy::normalize_repo_name(repository)
         .ok_or_else(|| bad_request(anyhow::anyhow!("repository must be owner/repository")))?;
     let token = github_bearer_token(headers)
@@ -123,7 +147,10 @@ async fn verify_repository_admin(
             .map_err(|_| unauthorized("GitHub rejected the supplied identity token."))?;
     let response = state
         .http
-        .get(format!("https://api.github.com/repos/{repository}"))
+        .get(format!(
+            "{}/repos/{repository}",
+            patchhive_product_core::github_api::github_api_base()
+        ))
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-Agent", "patchhive-opt-out-verifier/0.1")
@@ -157,7 +184,7 @@ async fn verify_repository_admin(
             "Only a repository owner or administrator may change its PatchHive opt-out.".into(),
         ));
     }
-    Ok((repository, identity.login))
+    Ok((repository_access, identity.login))
 }
 
 fn github_bearer_token(headers: &HeaderMap) -> Option<String> {

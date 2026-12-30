@@ -12,7 +12,10 @@ pub fn set_startup_checks(checks: Vec<StartupCheck>) {
 }
 
 pub fn startup_checks() -> Vec<StartupCheck> {
-    STARTUP_CHECKS.get().cloned().unwrap_or_default()
+    patchhive_product_core::opt_out_list::with_current_state(
+        STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+        crate::db::db_path().as_ref(),
+    )
 }
 
 pub async fn validate_config() -> Vec<StartupCheck> {
@@ -94,39 +97,6 @@ pub async fn validate_config() -> Vec<StartupCheck> {
             "HiveCore could not read the suite pull-request budget: {error}"
         ))),
     }
-    let opt_out_feed_configured = std::env::var("PATCHHIVE_OPT_OUT_FEED_URL")
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty());
-    let opt_out_key_configured = std::env::var("PATCHHIVE_OPT_OUT_SYNC_KEY")
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty());
-    match (opt_out_feed_configured, opt_out_key_configured) {
-        (true, true) => checks.push(
-            StartupCheck::ok(
-                "Authenticated repository-owner opt-out synchronization is configured.",
-            )
-            .with_identity("public_opt_out_sync", "configured"),
-        ),
-        (true, false) => checks.push(
-            StartupCheck::error(
-                "PATCHHIVE_OPT_OUT_FEED_URL is configured without PATCHHIVE_OPT_OUT_SYNC_KEY; the canonical opt-out feed cannot be authenticated.",
-            )
-            .with_identity("public_opt_out_sync", "invalid"),
-        ),
-        (false, true) => checks.push(
-            StartupCheck::warn(
-                "PATCHHIVE_OPT_OUT_SYNC_KEY is configured without PATCHHIVE_OPT_OUT_FEED_URL; public opt-out synchronization is not active.",
-            )
-            .with_identity("public_opt_out_sync", "incomplete"),
-        ),
-        (false, false) => checks.push(
-            StartupCheck::info(
-                "Public repository-owner opt-out synchronization is not configured; HiveCore continues enforcing durable local repository policy.",
-            )
-            .with_identity("public_opt_out_sync", "not_configured"),
-        ),
-    }
-
     match std::env::var("HIVECORE_APPROVAL_TTL_HOURS") {
         Ok(raw) if !raw.trim().is_empty() => match raw.trim().parse::<u32>() {
             Ok(hours @ 1..=168) => checks.push(StartupCheck::ok(format!(

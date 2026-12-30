@@ -30,7 +30,7 @@ sha2 = { workspace = true }
 # `rt`: the write-authorization guard needs a runtime handle to release an
 # abandoned reservation from Drop. `sync`: products starting together share one GitHub
 # identity check. Products bring their own full tokio.
-tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 tower-http = { workspace = true, features = ["cors"] }
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }

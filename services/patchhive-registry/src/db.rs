@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS repository_opt_outs (
     state_kind TEXT NOT NULL,
     state_json TEXT NOT NULL,
     verified_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    github_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS repository_opt_out_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -63,6 +64,14 @@ impl RegistryStore {
     pub fn init(&self) -> Result<()> {
         let conn = self.pool.get()?;
         conn.execute_batch(SCHEMA)?;
+        let has_github_id = conn
+            .prepare(
+                "SELECT 1 FROM pragma_table_info('repository_opt_outs') WHERE name='github_id'",
+            )?
+            .exists([])?;
+        if !has_github_id {
+            conn.execute_batch("ALTER TABLE repository_opt_outs ADD COLUMN github_id INTEGER;")?;
+        }
         Ok(())
     }
 
@@ -265,6 +274,7 @@ impl RegistryStore {
     pub fn assert_repository_opt_out(
         &self,
         repository: &str,
+        github_id: i64,
         actor_login: &str,
         reason: &str,
     ) -> Result<RepositoryOptOutAssertion> {
@@ -283,19 +293,22 @@ impl RegistryStore {
         let transaction = conn.unchecked_transaction()?;
         transaction.execute(
             "INSERT INTO repository_opt_outs
-             (repository, actor_login, reason, state_kind, state_json, verified_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+             (repository, actor_login, reason, state_kind, state_json, verified_at, updated_at,
+              github_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)
              ON CONFLICT(repository) DO UPDATE SET
                actor_login=excluded.actor_login, reason=excluded.reason,
                state_kind=excluded.state_kind, state_json=excluded.state_json,
-               verified_at=excluded.verified_at, updated_at=excluded.updated_at",
+               verified_at=excluded.verified_at, updated_at=excluded.updated_at,
+               github_id=excluded.github_id",
             params![
                 repository,
                 actor_login,
                 reason.trim(),
                 lifecycle.kind(),
                 encoded,
-                now
+                now,
+                github_id
             ],
         )?;
         transaction.execute(
@@ -320,9 +333,11 @@ impl RegistryStore {
         })
     }
 
+    /// Withdraws the opt-out, also where it was made under a name the repository no longer has.
     pub fn revoke_repository_opt_out(
         &self,
         repository: &str,
+        github_id: i64,
         actor_login: &str,
     ) -> Result<Option<RepositoryOptOutAssertion>> {
         let repository = patchhive_product_core::scope_policy::normalize_repo_name(repository)
@@ -335,13 +350,14 @@ impl RegistryStore {
         let transaction = conn.unchecked_transaction()?;
         let changed = transaction.execute(
             "UPDATE repository_opt_outs SET actor_login=?2, state_kind=?3, state_json=?4,
-             updated_at=?5 WHERE repository=?1",
+             updated_at=?5 WHERE repository=?1 OR github_id=?6",
             params![
                 repository,
                 actor_login,
                 lifecycle.kind(),
                 serde_json::to_string(&lifecycle)?,
-                now
+                now,
+                github_id
             ],
         )?;
         if changed == 0 {
@@ -359,7 +375,7 @@ impl RegistryStore {
             ],
         )?;
         transaction.commit()?;
-        self.repository_opt_out(&repository)
+        self.repository_opt_out(&repository, github_id)
     }
 
     pub fn repository_opt_outs(&self) -> Result<Vec<RepositoryOptOutAssertion>> {
@@ -374,13 +390,18 @@ impl RegistryStore {
         Ok(assertions)
     }
 
-    fn repository_opt_out(&self, repository: &str) -> Result<Option<RepositoryOptOutAssertion>> {
+    fn repository_opt_out(
+        &self,
+        repository: &str,
+        github_id: i64,
+    ) -> Result<Option<RepositoryOptOutAssertion>> {
         let conn = self.pool.get()?;
         Ok(conn
             .query_row(
                 "SELECT repository, actor_login, reason, state_kind, state_json, verified_at, updated_at
-                 FROM repository_opt_outs WHERE repository=?1",
-                [repository],
+                 FROM repository_opt_outs WHERE repository=?1 OR github_id=?2
+                 ORDER BY repository=?1 DESC LIMIT 1",
+                params![repository, github_id],
                 decode_repository_opt_out,
             )
             .optional()?)
@@ -657,7 +678,7 @@ mod tests {
     fn verified_opt_out_lifecycle_is_durable_and_revocable() {
         let store = test_store();
         let asserted = store
-            .assert_repository_opt_out("Owner/Repo", "owner", "Please do not scan")
+            .assert_repository_opt_out("Owner/Repo", 7, "owner", "Please do not scan")
             .expect("assertion should save");
         assert_eq!(asserted.repository, "owner/repo");
         assert!(matches!(
@@ -666,7 +687,7 @@ mod tests {
         ));
 
         let revoked = store
-            .revoke_repository_opt_out("owner/repo", "owner")
+            .revoke_repository_opt_out("owner/repo", 7, "owner")
             .expect("revocation should save")
             .expect("assertion should exist");
         assert!(matches!(
@@ -674,6 +695,50 @@ mod tests {
             RepositoryOptOutState::Revoked { .. }
         ));
         assert_eq!(store.repository_opt_outs().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_opt_out_made_before_a_rename_can_be_withdrawn_after_it() {
+        let store = test_store();
+        store
+            .assert_repository_opt_out("owner/old", 7, "owner", "")
+            .unwrap();
+        store
+            .assert_repository_opt_out("other/repo", 8, "other", "")
+            .unwrap();
+        store
+            .revoke_repository_opt_out("owner/new", 7, "owner")
+            .unwrap()
+            .expect("the renamed repository's opt-out should be found");
+        let states: Vec<_> = store
+            .repository_opt_outs()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.repository, entry.lifecycle.kind().to_string()))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("other/repo".to_string(), "active".to_string()),
+                ("owner/old".to_string(), "revoked".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_registry_from_before_repository_ids_gets_the_column() {
+        let store = test_store();
+        store
+            .pool
+            .get()
+            .unwrap()
+            .execute_batch("ALTER TABLE repository_opt_outs DROP COLUMN github_id;")
+            .unwrap();
+        store.init().unwrap();
+        store.init().unwrap();
+        store
+            .assert_repository_opt_out("owner/repo", 7, "owner", "")
+            .unwrap();
     }
 
     #[test]

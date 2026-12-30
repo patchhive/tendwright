@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 import {
+  describeOptOutList,
   fetchDiagnostics,
   fetchFleetRuntime,
   fetchGovernance,
@@ -48,6 +49,7 @@ import {
 export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [policies, setPolicies] = useState<RepositoryPoliciesResponse | null>(null);
+  const optOutList = policies && describeOptOutList(policies.public_opt_out_sync);
   const [budgets, setBudgets] = useState<PrBudgetStatus | null>(null);
   const [diagnostics, setDiagnostics] = useState<Awaited<ReturnType<typeof fetchDiagnostics>> | null>(null);
   const [fleet, setFleet] = useState<ProductRuntimeDetail[]>([]);
@@ -353,6 +355,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
           <Summary icon={ShieldCheck} title="Repository safety" detail={`${policies.policies.length} policies · public opt-outs remain read-only`} />
           <div className="space-y-2 border-t border-border/60 p-3">
             <div className="flex gap-2"><input value={newRepository} onChange={(event) => setNewRepository(event.target.value)} placeholder="owner/repository" className={inputClass} /><button onClick={addRepository} className={buttonClass}><Plus className="h-3 w-3" /> Add</button></div>
+            <p className={`text-xs ${optOutList?.warn ? "text-[var(--warn)]" : "text-muted-foreground"}`}>Public opt-out list: {optOutList?.text}</p>
             {policies.policies.length === 0 && <p className="text-xs text-muted-foreground">No structured repository policies saved.</p>}
             {policies.policies.map((policy, index) => {
               const locked = policy.public_opt_out;

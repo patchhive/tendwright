@@ -453,6 +453,10 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         tracing::warn!(repo, reason = %scope_decision.message(repo), "RepoReaper webhook issue blocked by repository policy");
         return;
     }
+    if let Some(reason) = crate::db::github_write_refusal(repo) {
+        tracing::warn!(repo, reason, "RepoReaper webhook issue held");
+        return;
+    }
     let judges: Vec<_> = agents_snap
         .values()
         .filter(|a| a.role == "judge")

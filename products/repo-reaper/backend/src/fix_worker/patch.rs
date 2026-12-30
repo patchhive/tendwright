@@ -180,6 +180,9 @@ pub async fn publish_pull_request(
         change,
         reviewed_diff,
     } = input;
+    if let Some(reason) = crate::db::github_write_refusal(&scope.repo) {
+        return Err(anyhow::anyhow!(reason));
+    }
     let confidence = change.confidence();
     let test = *change.payload();
     let mut budget_guard = match budget {

@@ -83,12 +83,25 @@ pub async fn gh_get(
     Ok(resp.json().await?)
 }
 
+/// The last check before GitHub. A run can take long enough for an owner to opt out during it.
+fn refuse_unwanted_write(path: &str) -> Result<()> {
+    let mut parts = path.trim_start_matches("/repos/").split('/');
+    let (Some(owner), Some(name)) = (parts.next(), parts.next()) else {
+        return Err(anyhow!("GitHub write path {path} names no repository"));
+    };
+    match crate::db::github_write_refusal(&format!("{owner}/{name}")) {
+        Some(reason) => Err(anyhow!(reason)),
+        None => Ok(()),
+    }
+}
+
 pub async fn gh_post(
     http: &Client,
     path: &str,
     body: &Value,
     token: Option<&str>,
 ) -> Result<Value> {
+    refuse_unwanted_write(path)?;
     let resp = http
         .post(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
@@ -126,6 +139,7 @@ pub async fn gh_patch(
     body: &Value,
     token: Option<&str>,
 ) -> Result<Value> {
+    refuse_unwanted_write(path)?;
     let resp = http
         .patch(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)

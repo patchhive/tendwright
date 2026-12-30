@@ -44,6 +44,7 @@ pub enum FollowUpRefusal {
     PullRequestClosed,
     FollowUpCapReached,
     RepositoryBlocked,
+    OptOutListOutdated,
     NoReaperAgent,
     NoSmithAgent,
     PullRequestNotDraft,
@@ -59,6 +60,7 @@ impl FollowUpRefusal {
             Self::PullRequestClosed => "pull_request_closed",
             Self::FollowUpCapReached => "follow_up_cap_reached",
             Self::RepositoryBlocked => "repository_blocked",
+            Self::OptOutListOutdated => "opt_out_list_outdated",
             Self::NoReaperAgent => "no_reaper_agent",
             Self::NoSmithAgent => "no_smith_agent",
             Self::PullRequestNotDraft => "pull_request_not_draft",
@@ -82,6 +84,9 @@ impl FollowUpRefusal {
             ),
             Self::RepositoryBlocked => {
                 "Repository policy blocks automated writes to this repository.".into()
+            }
+            Self::OptOutListOutdated => {
+                "There is no recent public opt-out list, so RepoReaper writes nothing.".into()
             }
             Self::NoReaperAgent => "No Reaper agent is configured to generate a patch.".into(),
             Self::NoSmithAgent => "No Smith agent is configured to review the follow-up patch.".into(),
@@ -172,11 +177,7 @@ async fn execute(
     if !tracked.accepts_follow_up() {
         return Err(FollowUpRefusal::FollowUpCapReached);
     }
-    if crate::db::repository_is_excluded(&request.repo)
-        .map_err(|_| FollowUpRefusal::RepositoryBlocked)?
-    {
-        return Err(FollowUpRefusal::RepositoryBlocked);
-    }
+    refuse_unwanted_write(&request.repo)?;
 
     let policy = check_repository_policy(
         &state.http,
@@ -300,6 +301,16 @@ struct DeliveryInput<'a> {
     repository_trusted: bool,
     pr_was_draft: bool,
     pr_client: &'a GitHubPrClient,
+}
+
+fn refuse_unwanted_write(repo: &str) -> Result<(), FollowUpRefusal> {
+    if crate::db::opt_out_list_refusal().is_some() {
+        return Err(FollowUpRefusal::OptOutListOutdated);
+    }
+    match crate::db::repository_is_excluded(repo) {
+        Ok(false) => Ok(()),
+        Ok(true) | Err(_) => Err(FollowUpRefusal::RepositoryBlocked),
+    }
 }
 
 async fn deliver(
@@ -505,6 +516,7 @@ async fn deliver(
         ),
     );
 
+    refuse_unwanted_write(&request.repo)?;
     let commit_message = format!(
         "fix: follow-up based on maintainer feedback (re #{})",
         request.pr_number

@@ -74,9 +74,36 @@ export type Observation<T> =
   | { state: "observed"; value: T }
   | { state: "failed" | "not_observed" | "not_applicable"; reason: string };
 
+export type OptOutListStatus = {
+  list_from: string | null;
+  current: boolean;
+} & (
+  | { state: "off"; checked_at: string }
+  | { state: "read"; checked_at: string; active: number; revoked: number; rejected: number }
+  | { state: "failed"; checked_at: string; reason: string }
+);
+
+/** One sentence on the public opt-out list, and whether it needs attention. */
+export function describeOptOutList(sync: Observation<OptOutListStatus>): { text: string; warn: boolean } {
+  if (sync.state !== "observed") return { text: sync.reason, warn: true };
+  const list = sync.value;
+  const age = list.list_from ? `The stored list is from ${new Date(list.list_from).toLocaleString()}.` : "There is no stored list.";
+  const hold = list.current ? "" : " RepoReaper writes nothing to GitHub until there is a recent one.";
+  switch (list.state) {
+    case "off":
+      return { text: `Turned off here. New public opt-outs are ignored. ${age}`, warn: true };
+    case "failed":
+      return { text: `The last update failed: ${list.reason}. ${age}${hold}`, warn: true };
+    case "read": {
+      const rejected = list.rejected ? ` ${list.rejected} broken entries could not be used.` : "";
+      return { text: `${list.active} repositories opted out. ${age}${rejected}${hold}`, warn: !list.current || list.rejected > 0 };
+    }
+  }
+}
+
 export interface RepositoryPoliciesResponse {
   policies: RepositoryPolicy[];
-  public_opt_out_sync: Observation<Record<string, unknown>>;
+  public_opt_out_sync: Observation<OptOutListStatus>;
 }
 
 export type PrReservationLifecycle =

@@ -89,9 +89,10 @@ honey/amber control-plane design. Generate the first local API key from
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Optional suite-wide classic PAT reserved for control-plane GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. |
 | `HIVE_CORE_PR_RECONCILE_INTERVAL_SECONDS` | GitHub lifecycle reconciliation cadence for committed PR reservations, clamped to 30-3600 seconds (default 300). |
 | `HIVE_CORE_FLEET_JOB_LEASE_SECONDS` | Durable fleet-launch lease renewed before each host-control phase, clamped to 60-3600 seconds (default 300). |
-| `PATCHHIVE_OPT_OUT_FEED_URL` | Canonical Registry repository-owner opt-out feed URL. Unset is recorded as `not_configured`, not synchronized. |
-| `PATCHHIVE_OPT_OUT_SYNC_KEY` | Machine secret for the configured opt-out feed. Required whenever the feed URL is set. |
-| `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | Opt-out synchronization cadence, clamped to 30-3600 seconds (default 300). |
+| `PATCHHIVE_OPT_OUT_LIST` | Set to `off` to ignore the public opt-out list. Shown as a warning in the startup checks |
+| `PATCHHIVE_OPT_OUT_FEED_URL` | Read the list from this address instead |
+| `PATCHHIVE_OPT_OUT_SYNC_KEY` | Sent only to `PATCHHIVE_OPT_OUT_FEED_URL`, for a registry's keyed feed |
+| `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | How often any product reads the list, clamped to 30–3600 seconds |
 | `HIVE_CORE_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
 | `HIVE_CORE_SERVICE_TOKEN_HASH` | Optional service-token hash for HiveCore as a machine caller. |
 | `HIVE_CORE_DB_PATH` | SQLite path for suite settings, product overrides, and action events. |

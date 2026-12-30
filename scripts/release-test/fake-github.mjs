@@ -1,5 +1,5 @@
 // A small GitHub stand-in: one repository, acme/calc, with just enough history for each
-// product to have something to find. Run inside a container by main-jobs.mjs.
+// product to have something to find. main-jobs.mjs and opt-outs.mjs run it in a container.
 import { createServer } from "node:http";
 
 const daysAgo = days => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
@@ -153,14 +153,36 @@ function answer(path, query) {
   }[inside];
 }
 
-createServer((request, response) => {
+// The first entry is broken on purpose: it must not cost the second one its opt-out.
+const optOuts = listed => ({
+  schema_version: "patchhive.repository-opt-outs.v2", generated_at: new Date().toISOString(),
+  entries: listed ? [{ repository: 7 }, { repository: "acme/calc", state: "active", updated_at: daysAgo(1) }] : [],
+});
+const list = process.env.OPT_OUT_LIST;
+let listRequests = 0;
+const scores = { choices: [{ finish_reason: "stop", message: {
+  content: JSON.stringify(issues.map(issue => ({ id: issue.id, score: 90, reason: "small" }))),
+} }] };
+
+createServer(async (request, response) => {
   const url = new URL(request.url, "http://github.test");
   console.log(request.method, request.url);
   const send = (status, body) => {
     response.writeHead(status, { "content-type": typeof body === "string" ? "text/plain" : "application/json" });
     response.end(typeof body === "string" ? body : JSON.stringify(body));
   };
+  if (url.pathname === "/opt-outs") {
+    listRequests += 1;
+    if (list === "missing") return send(500, { message: "down" });
+    return send(200, optOuts(list === "listed" || (list === "late" && listRequests > 1)));
+  }
   if (request.headers.authorization !== "Bearer release-test") return send(401, { message: "Bad credentials" });
+  if (url.pathname === "/v1/chat/completions") {
+    // Answer only once the product has read the list in which the owner has opted out.
+    while (list === "late" && listRequests < 2) await new Promise(done => setTimeout(done, 200));
+    if (list === "late") await new Promise(done => setTimeout(done, 1000));
+    return send(200, scores);
+  }
   if (request.method !== "GET") {
     // Reading is allowed; a write from any of these jobs is a fault.
     return url.pathname === "/graphql" ? send(200, threads) : send(403, { message: "read only" });

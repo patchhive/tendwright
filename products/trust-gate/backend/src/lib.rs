@@ -72,7 +72,8 @@ pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
-    let checks = startup::validate_config(&reqwest::Client::new()).await;
+    let mut checks = startup::validate_config(&reqwest::Client::new()).await;
+    checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
     let _ = STARTUP_CHECKS.set(checks);
     Ok(())
@@ -224,7 +225,12 @@ async fn health() -> Json<serde_json::Value> {
 }
 
 async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(
+        json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
+            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            crate::db::db_path().as_ref(),
+        )}),
+    )
 }
 
 async fn overview() -> Json<serde_json::Value> {
