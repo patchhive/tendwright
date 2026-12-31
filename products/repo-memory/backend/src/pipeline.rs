@@ -77,7 +77,9 @@ pub use guardrail_lifecycle::{
 pub use helpers::{build_entry, build_prompt_pack, build_summary, EntryDraft};
 pub use lesson_guards::set_guardrail_guard;
 pub use memory_run::truncate;
-pub use outcomes::{decide_failguard_outcome, failguard_outcomes, report_change_result};
+pub use outcomes::{
+    decide_failguard_outcome, failguard_outcomes, report_change_result, report_guard_results,
+};
 pub use routes::{
     auth_status, capabilities, context, curate_memory, gen_key, gen_service_token, health, history,
     history_detail, history_diff, ingest, known_repos, login, memories, overview, prompt_pack,

@@ -1096,6 +1096,7 @@ dependencies = [
  "once_cell",
  "patchhive-github-pr",
  "patchhive-product-core",
+ "patchhive-trust-gate-engine",
  "reqwest",
  "rusqlite",
  "serde",

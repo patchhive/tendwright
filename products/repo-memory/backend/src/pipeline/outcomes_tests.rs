@@ -12,6 +12,7 @@ use super::outcomes::{OutcomeListResponse, OutcomeQuery};
 use super::{
     capture_failguard_lesson, context, create_failguard_candidate, decide_failguard_outcome,
     failguard_guardrails, failguard_outcomes, promote_failguard_candidate, report_change_result,
+    report_guard_results,
 };
 use crate::{
     db::{DecidedBy, FailGuardOutcome, OutcomeState},
@@ -255,4 +256,80 @@ async fn a_miss_cannot_be_chosen() {
     decide(repo, "overridden").await;
     decide(repo, "matched").await;
     assert_eq!(state(repo).await, (OutcomeState::Matched, DecidedBy::None));
+}
+
+async fn test_ran(
+    repo: &str,
+    revision: &str,
+    guard: &str,
+    check: &str,
+) -> (OutcomeState, DecidedBy) {
+    let request = parse(json!({
+        "repo": repo, "change": {"change_ref": "pr-1", "revision": revision},
+        "results": [{"guardrail_id": only(repo).await.guardrail_id, "guard": guard, "check": check}],
+    }));
+    assert!(report_guard_results(request).await.is_ok());
+    state(repo).await
+}
+
+#[tokio::test]
+async fn a_lessons_test_decides_only_when_it_gives_an_answer() {
+    let repo = "outcomes/test-decides";
+    lesson(repo).await;
+    trust_gate(repo, "a", &[LESSON_FILE]).await;
+    let open = (OutcomeState::Matched, DecidedBy::None);
+    for (guard, check) in [
+        ("kept", "pending"),
+        ("kept", "missing"),
+        ("changed", "passed"),
+        ("changed", "failed"),
+        ("unread", "passed"),
+    ] {
+        assert_eq!(
+            test_ran(repo, "a", guard, check).await,
+            open,
+            "{guard} {check}"
+        );
+    }
+    let compliant = (OutcomeState::Compliant, DecidedBy::Check);
+    let needs_fix = (OutcomeState::Intervention, DecidedBy::Check);
+    assert_eq!(test_ran(repo, "a", "kept", "passed").await, compliant);
+    // A new run of the same check has no result yet.
+    assert_eq!(test_ran(repo, "a", "kept", "pending").await, compliant);
+    // A late report about another commit.
+    assert_eq!(test_ran(repo, "old", "removed", "passed").await, compliant);
+    // The check was flaky. That is no fix.
+    assert_eq!(test_ran(repo, "a", "kept", "failed").await, needs_fix);
+    assert_eq!(test_ran(repo, "a", "kept", "passed").await, compliant);
+
+    trust_gate(repo, "b", &[LESSON_FILE]).await;
+    assert_eq!(state(repo).await, open);
+    assert_eq!(test_ran(repo, "b", "removed", "passed").await, needs_fix);
+    trust_gate(repo, "c", &[LESSON_FILE]).await;
+    assert_eq!(state(repo).await, open);
+    let corrected = (OutcomeState::Corrected, DecidedBy::Check);
+    assert_eq!(test_ran(repo, "c", "kept", "passed").await, corrected);
+}
+
+#[tokio::test]
+async fn a_lessons_test_does_not_overrule_a_person() {
+    let repo = "outcomes/test-and-person";
+    lesson(repo).await;
+    trust_gate(repo, "a", &[LESSON_FILE]).await;
+    test_ran(repo, "a", "kept", "failed").await;
+    decide(repo, "false_positive").await;
+    let person = (OutcomeState::FalsePositive, DecidedBy::Person);
+    assert_eq!(test_ran(repo, "a", "kept", "failed").await, person);
+    trust_gate(repo, "b", &[LESSON_FILE]).await;
+    assert_eq!(test_ran(repo, "b", "removed", "passed").await, person);
+    // Until the person takes it back.
+    decide(repo, "matched").await;
+    let needs_fix = (OutcomeState::Intervention, DecidedBy::Check);
+    assert_eq!(test_ran(repo, "b", "removed", "passed").await, needs_fix);
+
+    result(repo, "closed_unmerged").await;
+    let dropped = (OutcomeState::Abandoned, DecidedBy::PullRequest);
+    assert_eq!(state(repo).await, dropped);
+    // GitHub still reports checks after that.
+    assert_eq!(test_ran(repo, "b", "removed", "passed").await, dropped);
 }

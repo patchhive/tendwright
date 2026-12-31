@@ -81,6 +81,16 @@ fn pr_client(client: &Client) -> GitHubPrClient {
     GitHubPrClient::new(client.clone(), github_read_token(), "merge-keeper/0.1")
 }
 
+/// A file as a pull request leaves it. GitHub finds a fork's commits in the base repository.
+pub async fn fetch_file(
+    client: &Client,
+    repo: &str,
+    path: &str,
+    commit: &str,
+) -> Result<Option<String>> {
+    pr_client(client).fetch_file(repo, path, commit).await
+}
+
 fn publish_client(client: &Client) -> GitHubPrClient {
     GitHubPrClient::new(
         client.clone(),

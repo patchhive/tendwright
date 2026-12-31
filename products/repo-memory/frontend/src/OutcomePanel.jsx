@@ -12,7 +12,7 @@ const STATES = {
   missed: "Missed by the lesson",
 };
 const DECISIONS = Object.keys(STATES).filter((state) => state !== "missed");
-const SOURCES = { person: "decided by a person", recheck: "from a later commit", pull_request: "from the pull request", report: "from a reported failure" };
+const SOURCES = { person: "decided by a person", recheck: "from a later commit", pull_request: "from the pull request", report: "from a reported failure", check: "from the lesson's test" };
 const RESULTS = { merged: "Merged", closed_unmerged: "Closed without merging" };
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 

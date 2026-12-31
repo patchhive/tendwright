@@ -263,9 +263,25 @@ not matter, and it works for every language.
 - `POST /failguard/guardrails/:id/guard` with `{"guard": {...}}` adds or changes the test
   of a saved lesson, and `{"guard": null}` takes it away. It refuses service tokens.
 - Text is all that is compared. A test that is switched off from elsewhere, for example
-  by a skipped group around it, still counts as kept. Whether the test passes is for the
-  GitHub check. `check` is stored for that and nothing reads it yet.
-- MergeKeeper and ReleaseSentry do not look at the guard yet. They warn as before.
+  by a skipped group around it, still counts as kept.
+- ReleaseSentry does not look at the guard. It warns as before.
+
+MergeKeeper also reads the GitHub check named in `check` and records the result:
+
+| Test | Check on the same commit | MergeKeeper | Outcome |
+| --- | --- | --- | --- |
+| In the branch as saved | Passed | Does not hold for this lesson | `compliant`, or `corrected` after an earlier `intervention` |
+| In the branch as saved | Failed | Holds | `intervention` |
+| In the branch as saved | Running, skipped, cancelled or missing | Holds | stays as it was |
+| Removed | Any | Holds | `intervention` |
+| Not in the branch as saved, or not readable | Any | Holds | stays as it was |
+
+- MergeKeeper looks for the test in the branch even when the change leaves its file alone.
+  A branch from before the test does not have it, so a passing check there proves nothing.
+- `check` is the exact name that GitHub shows. When several checks share it, all of them
+  have to pass. A lesson without a check name never gets a result this way.
+- The check can fail because of another test. A person can overrule the result, and the
+  test does not change it back.
 
 ## Retiring a guardrail
 
@@ -287,7 +303,7 @@ One promoted lesson compiles into four typed suggestions:
 | --- | --- | --- |
 | TrustGate | `policy-rule-proposal` | A matching policy lesson becomes a structured warn/block finding in diff review. |
 | RepoReaper | `preflight-constraint` | The constraint is injected into the patch context as a human-promoted instruction that must not be bypassed. |
-| MergeKeeper | `merge-warning` | A match adds a hold-level merge warning with the prevention evidence. |
+| MergeKeeper | `merge-warning` | A match adds a hold-level merge warning with the prevention evidence, until the lesson's test is there and passes. |
 | ReleaseSentry | `release-gate-evidence` | A match adds a warned release check, affecting the ship decision. |
 
 These suggestions are deliberately consumer-specific. RepoMemory owns the
@@ -345,6 +361,7 @@ authentication unless otherwise noted.
 | `GET` | `/failguard/outcomes` | List outcome records and their counts; supports `repo`, `guardrail_id`, and bounded `limit`. |
 | `POST` | `/failguard/outcomes/:id` | Record a person's decision: `state` and an optional `note`. Refuses service tokens. |
 | `POST` | `/failguard/changes/result` | Record that a pull request was `merged`, `closed_unmerged` or `reopened`. |
+| `POST` | `/failguard/changes/checks` | Report what a commit did to the lessons' tests: `repo`, `change`, and `results` with `guardrail_id`, `guard` and `check`. |
 | `POST` | `/failguard/simulate` | Show which reviewed changes a lesson would have applied to. Saves nothing. |
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
@@ -430,9 +447,9 @@ pasted diff. The record holds one state:
 | State | Meaning | Decided by |
 | --- | --- | --- |
 | `matched` | The lesson may apply. Nothing else is known yet | FailGuard |
-| `compliant` | The change already follows the lesson | A person |
-| `intervention` | The change needs correction | A person |
-| `corrected` | A later commit no longer touches the lesson's files, or the fix was checked | The next check, or a person |
+| `compliant` | The change already follows the lesson | The lesson's test, or a person |
+| `intervention` | The change needs correction | The lesson's test, or a person |
+| `corrected` | A later commit no longer touches the lesson's files, or the fix was checked | The next check, the lesson's test, or a person |
 | `abandoned` | The change was dropped after an intervention | The pull request's result, or a person |
 | `overridden` | The change was let through anyway | A person |
 | `false_positive` | The lesson did not belong here | A person |
@@ -440,7 +457,8 @@ pasted diff. The record holds one state:
 
 - A record stays `matched` until there is evidence. It never counts as a success, and a
   merge alone changes nothing.
-- No service can choose a state: the decision route refuses service tokens. AI never
+- No service can choose a state: the decision route refuses service tokens. MergeKeeper
+  reports what happened to the lesson's test, and FailGuard decides from that. AI never
   sets one.
 - The next check corrects an `intervention` only when it sees another commit. The file
   coming back opens the intervention again.
@@ -455,8 +473,12 @@ pasted diff. The record holds one state:
 Where records come from:
 
 - TrustGate reviews name their change. A dry run does not.
-- MergeKeeper names the pull request but not the commit, because its file list leaves out
-  deleted files. It can create a record and cannot correct one.
+- MergeKeeper names the pull request and its commit, and reports what happened to the
+  lessons' tests. It checks again when GitHub says that a check finished, if its webhook is
+  set up.
+- When a check fails and then passes on the same commit, the outcome is `compliant`. A flaky
+  check is not a fix.
+- A new commit takes back a result that came from a test, until the test has run on it.
 - RepoReaper asks for advice before a change exists, and ReleaseSentry covers a release,
   so neither creates a record.
 - TrustGate's GitHub webhook passes on that a pull request was merged, closed or
@@ -466,7 +488,6 @@ Where records come from:
 
 ## Remaining work
 
-- Decide `compliant` and `intervention` from the guard and its GitHub check.
 - Add ReviewBee, reverted-PR, incident, and release-failure producers when their
   evidence contracts are mature.
 - Give HiveCore a suite view of candidates, guardrails, matches, recurrences,

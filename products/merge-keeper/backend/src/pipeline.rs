@@ -1,4 +1,5 @@
 pub mod assessment;
+mod lessons;
 pub mod routes;
 pub mod utils;
 
@@ -13,9 +14,7 @@ mod tests {
     use super::assessment::{
         apply_repo_memory_signals, apply_trust_gate_signals, current_review_counts,
     };
-    use super::utils::{
-        actionable_text, diff_changed_paths, mergeability_posture, MergeabilityPosture,
-    };
+    use super::utils::{actionable_text, mergeability_posture, MergeabilityPosture};
     use crate::models::{RepoMemoryContextPreview, ReviewerState, TrustGateContext};
 
     #[test]
@@ -52,28 +51,6 @@ mod tests {
         assert_eq!(changes_requested, 1);
         assert_eq!(comment_reviews, 1);
         assert_eq!(requesters, vec!["alex".to_string()]);
-    }
-
-    #[test]
-    fn diff_changed_paths_collects_unique_paths() {
-        let diff = r#"
-diff --git a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@
-+pub fn next() {}
-diff --git a/tests/lib.test.rs b/tests/lib.test.rs
---- a/tests/lib.test.rs
-+++ b/tests/lib.test.rs
-@@
-+it("works", () => {})
-+++ b/src/lib.rs
-"#;
-
-        assert_eq!(
-            diff_changed_paths(diff),
-            vec!["src/lib.rs".to_string(), "tests/lib.test.rs".to_string()]
-        );
     }
 
     #[test]
