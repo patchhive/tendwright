@@ -1,6 +1,6 @@
 // What each product is for, as one request that a fake or real GitHub can answer.
 import { resolve } from "node:path";
-import { docker } from "./container.mjs";
+import { docker, fakeIsUp } from "./container.mjs";
 import { NODE_IMAGE, TEAM } from "./forge.mjs";
 
 const FAKE_HOST = "github.test";
@@ -77,6 +77,7 @@ export function startFakeGithub(id) {
   docker("network", "create", id);
   docker("run", "--detach", "--name", `${id}-github`, "--network", id, "--network-alias", FAKE_HOST,
     "--volume", `${resolve("scripts/release-test/fake-github.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
+  fakeIsUp(`${id}-github`);
 }
 
 /** Points a container at that fake, and gives RefactorScout something to scan. */

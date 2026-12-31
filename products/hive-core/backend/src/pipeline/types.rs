@@ -370,6 +370,12 @@ pub fn build_target_url(
     Ok(url)
 }
 
+pub fn is_event_stream(response: &reqwest::Response) -> bool {
+    let kind = response.headers().get(reqwest::header::CONTENT_TYPE);
+    kind.and_then(|kind| kind.to_str().ok())
+        .is_some_and(|kind| kind.starts_with("text/event-stream"))
+}
+
 pub fn parse_response_body(text: &str) -> Value {
     if text.trim().is_empty() {
         Value::Null

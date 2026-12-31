@@ -11,10 +11,10 @@ use crate::{
     models::DispatchActionResponse,
     pipeline::{dispatch::dispatch_with_approval, governance::observe_github_rate},
     state::AppState,
+    verdict::{self, ESTIMATED_AI_CENTS},
 };
 
 const WORK_LEASE_SECONDS: u32 = 900;
-const ESTIMATED_AI_CENTS: u64 = 100;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkCycleReport {
@@ -203,6 +203,15 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
             serde_json::Value::String(mandate_id.clone()),
         );
     }
+    // What is approved is this issue, not whichever one the product likes best.
+    if item.proposal.proposed_dispatch.product_slug == "repo-reaper" {
+        if let (Some(number), Some(input)) = (
+            item.proposal.identity.issue_number(),
+            dispatch_input.as_object_mut(),
+        ) {
+            input.insert("target_issue".into(), number.into());
+        }
+    }
     let response = dispatch_with_approval(
         state,
         &item.proposal.proposed_dispatch.product_slug,
@@ -231,18 +240,19 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
             )
         }
         Ok(DispatchActionResponse::Dispatched { event, .. }) => {
-            let normalized = normalized_response(&event.response_json);
-            let actual_cents = response_cost_cents(&normalized).or(Some(ESTIMATED_AI_CENTS));
-            let _ = db::settle_work_resources(&resources, actual_cents, "Dispatch settled");
-            if event.status != "dispatched" {
-                return settle_failed(&claim, &event.error, false, json!({"event": event}));
+            let charged = verdict::charged_cents(&event);
+            let _ = db::settle_work_resources(&resources, charged, "Dispatch settled");
+            let lifecycle = verdict::lifecycle(&action_id, &event);
+            let settled = match lifecycle.kind() {
+                state @ ("blocked" | "failed") => state,
+                _ => "dispatch_settled",
             }
-            let lifecycle = lifecycle_after_dispatch(&action_id, &event.id, &normalized);
+            .to_string();
             settle_claim(
                 &claim,
                 lifecycle,
-                "dispatch_settled",
-                json!({"event": event, "normalized_response": normalized, "admission": resources.admission, "evidence": resources.evidence}),
+                &settled,
+                json!({"event": event, "normalized_response": verdict::answer(&event.response_json), "admission": resources.admission, "evidence": resources.evidence}),
             )
         }
         Ok(DispatchActionResponse::PersistenceUncertain {
@@ -334,80 +344,6 @@ fn settle_claim(
     }
 }
 
-pub(crate) fn normalized_response(value: &Value) -> Value {
-    let Some(raw) = value.get("raw").and_then(Value::as_str) else {
-        return value.clone();
-    };
-    raw.lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .filter_map(|data| serde_json::from_str::<Value>(data.trim()).ok())
-        .next_back()
-        .unwrap_or_else(|| value.clone())
-}
-
-pub(crate) fn lifecycle_after_dispatch(
-    action_id: &str,
-    action_event_id: &str,
-    response: &Value,
-) -> WorkLifecycle {
-    if let Some(pr_url) = find_string(response, &["pr_url", "html_url"]) {
-        return WorkLifecycle::Shipped {
-            pr_url,
-            shipped_at: crate::models::now_rfc3339(),
-        };
-    }
-    let receiving_run_id = find_string(response, &["run_id", "scan_id", "job_id"]);
-    let created_changes = response
-        .get("total_fixed")
-        .and_then(Value::as_u64)
-        .is_some_and(|count| count > 0);
-    if action_id == "run" && created_changes && receiving_run_id.is_some() {
-        return WorkLifecycle::Dispatched {
-            action_event_id: action_event_id.to_owned(),
-            receiving_run_id,
-            dispatched_at: crate::models::now_rfc3339(),
-        };
-    }
-    WorkLifecycle::Completed {
-        outcome: if action_id == "dry_run" {
-            "assessed"
-        } else {
-            "completed"
-        }
-        .into(),
-        completed_at: crate::models::now_rfc3339(),
-    }
-}
-
-pub(crate) fn response_cost_cents(value: &Value) -> Option<u64> {
-    ["cost", "cost_usd", "total_cost_usd"]
-        .iter()
-        .find_map(|key| {
-            value
-                .get(key)
-                .and_then(Value::as_f64)
-                .filter(|cost| cost.is_finite() && *cost >= 0.0)
-                .map(|cost| (cost * 100.0).ceil() as u64)
-        })
-}
-
-fn find_string(value: &Value, keys: &[&str]) -> Option<String> {
-    match value {
-        Value::Object(values) => {
-            for key in keys {
-                if let Some(found) = values.get(*key).and_then(Value::as_str) {
-                    if !found.trim().is_empty() {
-                        return Some(found.to_owned());
-                    }
-                }
-            }
-            values.values().find_map(|value| find_string(value, keys))
-        }
-        Value::Array(values) => values.iter().find_map(|value| find_string(value, keys)),
-        _ => None,
-    }
-}
-
 static BACKGROUND_LOOP_STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
 pub fn start_background_loop() {
@@ -427,38 +363,4 @@ pub fn start_background_loop() {
             }
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn successful_repo_reaper_write_waits_for_pr_outcome_reconciliation() {
-        let lifecycle = lifecycle_after_dispatch(
-            "run",
-            "event-1",
-            &json!({"run_id": "run-1", "total_fixed": 1}),
-        );
-        assert!(matches!(
-            lifecycle,
-            WorkLifecycle::Dispatched {
-                receiving_run_id: Some(run_id),
-                ..
-            } if run_id == "run-1"
-        ));
-    }
-
-    #[test]
-    fn dry_run_settles_as_an_assessment() {
-        let lifecycle = lifecycle_after_dispatch(
-            "dry_run",
-            "event-1",
-            &json!({"run_id": "run-1", "dry_run": true, "total_fixed": 0}),
-        );
-        assert!(matches!(
-            lifecycle,
-            WorkLifecycle::Completed { outcome, .. } if outcome == "assessed"
-        ));
-    }
 }

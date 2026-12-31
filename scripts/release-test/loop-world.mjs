@@ -38,6 +38,8 @@ export async function createWorld({ image, id, repos, ...settings }) {
     /** The same call, for a request that is expected to be refused. */
     tryHive: (path, body) => ask(HIVE + path, { key, body, method: "POST" }),
     git: forge.git,
+    /** Ask RepoReaper itself. */
+    reaper: path => ask(`/api/products/repo-reaper${path}`, { key: world.reaperKey }),
     github: forge.github,
     /** Run SQL on the suite's database, for a state that no request can bring about. */
     sql: statement => docker("run", "--rm", "--user", "10001:10001", "--volume", `${id}-data:/data`, NODE_IMAGE, "node", "-e",
@@ -84,7 +86,7 @@ export async function createWorld({ image, id, repos, ...settings }) {
 
     /** RepoReaper's own record of each issue it worked on. */
     async attempts() {
-      const reaper = path => ask(`/api/products/repo-reaper${path}`, { key: world.reaperKey });
+      const { reaper } = world;
       const { runs } = (await reaper("/runs")).body;
       const attempts = [];
       for (const { id } of runs) {

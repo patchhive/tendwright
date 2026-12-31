@@ -27,6 +27,11 @@ pub struct WorkIdentity {
 }
 
 impl WorkIdentity {
+    /// The number in `issue:7`, if this is about one issue.
+    pub fn issue_number(&self) -> Option<u64> {
+        self.subject_ref.strip_prefix("issue:")?.parse().ok()
+    }
+
     fn normalized(self) -> Result<Self, String> {
         let kind = required("kind", self.kind, 80)?.to_ascii_lowercase();
         if !kind
@@ -996,7 +1001,7 @@ pub async fn run_tick_and_dispatch(
             Ok(DispatchActionResponse::Dispatched { event, .. })
                 if event.status == "dispatched" =>
             {
-                let scan = crate::work_engine::normalized_response(&event.response_json);
+                let scan = crate::verdict::answer(&event.response_json);
                 let findings = signal_hive_findings(mandate_id, &scan);
                 let ingestion = if findings.is_empty() {
                     None

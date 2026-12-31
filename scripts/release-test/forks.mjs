@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { docker, startProduct } from "./container.mjs";
+import { docker, fakeIsUp, startProduct } from "./container.mjs";
 
 const [image] = process.argv.slice(2);
 if (!image) {
@@ -50,6 +50,7 @@ async function check(fork) {
   docker("run", "--detach", "--name", `${name}-github`, "--network", id, "--network-alias", host, "--env", `FORK=${fork}`,
     "--volume", `${forks}:/forks`,
     "--volume", `${resolve("scripts/release-test/fake-github.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
+  fakeIsUp(`${name}-github`);
   const ask = await startProduct({
     image,
     name,

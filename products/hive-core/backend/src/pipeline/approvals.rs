@@ -161,14 +161,10 @@ pub(super) async fn dispatch_approved(
     }
     if let Some(resources) = &work_resources {
         let actual = match dispatch_result.as_ref() {
-            Ok(DispatchActionResponse::Dispatched { event, .. })
-                if event.status == "dispatched" =>
-            {
-                let normalized = crate::work_engine::normalized_response(&event.response_json);
-                crate::work_engine::response_cost_cents(&normalized).or(Some(100))
+            Ok(DispatchActionResponse::Dispatched { event, .. }) => {
+                crate::verdict::charged_cents(event)
             }
-            Ok(DispatchActionResponse::Dispatched { .. })
-            | Ok(DispatchActionResponse::PersistenceUncertain { .. })
+            Ok(DispatchActionResponse::PersistenceUncertain { .. })
             | Ok(DispatchActionResponse::ApprovalRequired { .. })
             | Err(_) => None,
         };
@@ -178,7 +174,7 @@ pub(super) async fn dispatch_approved(
             if actual.is_some() {
                 "Approved work dispatch settled"
             } else {
-                "Approved work dispatch failed"
+                "Approved work dispatch cost nothing"
             },
         ) {
             tracing::error!(approval_id = %id, %error, "could not settle approved work resources");
@@ -218,21 +214,7 @@ pub(super) async fn dispatch_approved(
     if let (Some(work_item_id), DispatchActionResponse::Dispatched { event, .. }) =
         (&work_item_id, &response)
     {
-        let lifecycle = if event.status == "dispatched" {
-            let normalized = crate::work_engine::normalized_response(&event.response_json);
-            crate::work_engine::lifecycle_after_dispatch(
-                &approval.subject.action_id,
-                &event.id,
-                &normalized,
-            )
-        } else {
-            crate::conductor::WorkLifecycle::Failed {
-                reason: event.error.clone(),
-                failed_at: now_rfc3339(),
-                retryable: false,
-                next_attempt_at: None,
-            }
-        };
+        let lifecycle = crate::verdict::lifecycle(&approval.subject.action_id, event);
         db::settle_work_approval(
             &id,
             lifecycle,

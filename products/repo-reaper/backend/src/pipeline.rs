@@ -23,6 +23,7 @@ use crate::db::{
     finish_run, get_lifetime_cost, record_run_artifact, save, save_dry_stalk_run, start_run,
     wait_for_conn, RunArtifactInput, RunStart, RunStatus,
 };
+use crate::ending::{self, hold, is_held, nothing_to_fix};
 use crate::failed_issues::{hold_unchanged, text_version};
 use crate::fix_worker::{
     alog, astatus, fix_one, sse, FixAgentPools, FixIssueJob, FixParams, FixRunContext,
@@ -52,6 +53,9 @@ pub struct RunRequest {
     pub target_repo: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_selection_mode: Option<TargetSelectionMode>,
+    /// Work on this issue of `target_repo` and no other, whatever its labels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_issue: Option<u64>,
     #[serde(default)]
     pub cost_budget_usd: f64,
     #[serde(default = "default_retry_count")]
@@ -106,7 +110,7 @@ async fn claim_active_run(
     match ActiveRunGuard::claim(run_active) {
         Ok(active) => Ok(active),
         Err(error) => {
-            let _ = tx.send(sse("error", json!({ "msg": error.clone() }))).await;
+            ending::refuse(tx, ending::BUSY, &error).await;
             Err(error)
         }
     }
@@ -171,6 +175,8 @@ fn normalized_target_repo(req: &RunRequest) -> Option<String> {
     normalize_repo_name(&req.target_repo)
 }
 
+const NO_AGENTS: &str = "No agents configured";
+
 struct RunTeam {
     scout: AgentConfig,
     judges: Vec<AgentConfig>,
@@ -227,11 +233,14 @@ async fn begin_run(
     run: RunStart<'_>,
 ) -> Result<(), String> {
     let what = format!("run {}, so it did not start", run.run_id);
+    let started = json!({ "run_id": run.run_id });
     let Err(error) = save(&what, || start_run(run)).await else {
+        // A reader that loses the stream can look the run up.
+        let _ = tx.send(sse("run_started", started)).await;
         return Ok(());
     };
     let reason = format!("Could not save {what}: {error:#}");
-    let _ = tx.send(sse("error", json!({ "msg": reason }))).await;
+    ending::refuse(tx, ending::REFUSED, &reason).await;
     Err(reason)
 }
 
@@ -290,15 +299,6 @@ fn select_run_team(
     })
 }
 
-async fn emit_no_agents(tx: &mpsc::Sender<Result<Event, Infallible>>) {
-    let _ = tx
-        .send(sse(
-            "log",
-            json!({"msg":"No agents configured","type":"error"}),
-        ))
-        .await;
-}
-
 async fn score_discovered_issues(
     http: &reqwest::Client,
     issues: &mut [Value],
@@ -326,6 +326,14 @@ async fn score_discovered_issues(
     }
 }
 
+/// What a run looked at.
+struct Targets {
+    repos: Vec<Value>,
+    issues: Vec<Value>,
+    scoring_available: bool,
+}
+
+/// Err when GitHub could not be asked, or the request names no usable target.
 async fn collect_targets(
     http: &reqwest::Client,
     req: &RunRequest,
@@ -334,26 +342,54 @@ async fn collect_targets(
     tx: &mpsc::Sender<Result<Event, Infallible>>,
     run_cost: Option<&Arc<AtomicI64>>,
     hunt: Option<&str>,
-) -> (Vec<Value>, Vec<Value>, Vec<Value>, bool) {
-    let (repos, mut issues) = discover(http, req, scout, filters, tx).await;
+) -> Result<Targets, NotFound> {
+    let (repos, found) = match discover(http, req, scout, filters, tx).await {
+        Ok(found) => found,
+        Err(problem) => {
+            let _ = tx.send(alog(scout, &problem.reason, "warn")).await;
+            return Err(problem);
+        }
+    };
+    let (mut held, mut issues): (Vec<_>, Vec<_>) = found.into_iter().partition(is_held);
 
     // Before scoring, which costs money too.
-    let mut held = Vec::new();
     if let Some(run_id) = hunt {
-        held = crate::pr_limit::hold_full(http, &mut issues, run_id).await;
+        held.extend(crate::pr_limit::hold_full(http, &mut issues, run_id).await);
         if !req.retry_failed {
             held.extend(hold_unchanged(http, &mut issues, run_id).await);
         }
     }
     let scoring_available = score_discovered_issues(http, &mut issues, scout, tx, run_cost).await;
     issues.extend(held);
-    let fixable = issues
-        .iter()
-        .take(req.max_issues)
-        .cloned()
-        .collect::<Vec<_>>();
+    Ok(Targets {
+        repos,
+        issues,
+        scoring_available,
+    })
+}
 
-    (repos, issues, fixable, scoring_available)
+/// Discovery that did not work, which is not the same as finding nothing.
+struct NotFound {
+    reason: String,
+    /// It may work later.
+    retry: bool,
+}
+
+impl NotFound {
+    fn for_good(reason: impl Into<String>) -> Self {
+        let reason = reason.into();
+        Self {
+            reason,
+            retry: false,
+        }
+    }
+
+    fn for_now(reason: String) -> Self {
+        Self {
+            reason,
+            retry: true,
+        }
+    }
 }
 
 pub(crate) fn classify_write_eligibility(
@@ -363,27 +399,21 @@ pub(crate) fn classify_write_eligibility(
     max_issues: usize,
 ) -> Vec<Value> {
     let threshold = min_fixability_score.clamp(0, 100);
-    for issue in issues.iter_mut().filter(|issue| issue["status"] != "held") {
+    for issue in issues.iter_mut().filter(|issue| !is_held(issue)) {
         let score = issue["fixability_score"].as_i64().unwrap_or(0);
-        let (status, reason) = if !scoring_available {
-            (
-                "held",
-                "Scout scoring was unavailable, so write eligibility could not be established."
-                    .to_string(),
-            )
+        if !scoring_available {
+            let reason =
+                "Scout scoring was unavailable, so write eligibility could not be established.";
+            hold(issue, reason, true);
         } else if score < threshold {
-            (
-                "held",
-                format!("Below the {threshold}/100 write eligibility threshold."),
-            )
+            let reason = format!("Below the {threshold}/100 write eligibility threshold.");
+            hold(issue, &reason, false);
         } else {
-            (
-                "eligible",
-                format!("Meets the {threshold}/100 write eligibility threshold."),
-            )
-        };
-        issue["status"] = json!(status);
-        issue["eligibility_reason"] = json!(reason);
+            issue["status"] = json!("eligible");
+            issue["eligibility_reason"] = json!(format!(
+                "Meets the {threshold}/100 write eligibility threshold."
+            ));
+        }
     }
 
     issues
@@ -442,7 +472,14 @@ async fn finalize_run_with_summary(
     };
 
     let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
-    let run_status = if attempted == 0 {
+    let unfixed = ending::unfixed(run_id).await.unwrap_or_else(|error| {
+        tracing::error!(run_id, "could not read why attempts failed: {error:#}");
+        ending::Unfixed {
+            reason: format!("RepoReaper could not read why: {error:#}"),
+            refused: false,
+        }
+    });
+    let run_status = if attempted == 0 || (total_fixed == 0 && unfixed.refused) {
         RunStatus::Skipped
     } else if total_fixed == attempted as i64 {
         RunStatus::Done
@@ -482,6 +519,7 @@ async fn finalize_run_with_summary(
             json!({
                 "failed_attempts": failed_attempts,
                 "status": status,
+                "reason": if attempted == 0 { "The AI budget was spent before a patch could be tried." } else { &unfixed.reason },
                 "total_fixed": total_fixed,
                 "total_attempted": attempted,
                 "run_id": run_id,
@@ -574,24 +612,79 @@ async fn run_fix_wave(input: FixWaveInput<'_>) -> usize {
     scheduled
 }
 
+/// An issue as the rest of the run knows it.
+fn candidate(issue: &Value, repo: &str, repo_url: &Value) -> Value {
+    json!({
+        "id": issue["id"], "number": issue["number"], "title": issue["title"],
+        "body": issue["body"].as_str().unwrap_or("").chars().take(500).collect::<String>(),
+        "labels": issue["labels"].as_array().into_iter().flatten().filter_map(|label| label["name"].as_str()).collect::<Vec<_>>(),
+        "comments": issue["comments"], "created": issue["created_at"],
+        "url": issue["html_url"], "repo": repo, "repo_url": repo_url,
+        "text_version": text_version(issue),
+        "status": "queued", "fixability_score": null, "fixability_reason": "",
+    })
+}
+
+/// The one issue that was asked for, held if there is nothing left to do on it.
+async fn named_issue(
+    http: &reqwest::Client,
+    repo: &str,
+    repo_url: &Value,
+    number: u64,
+) -> Result<Value, NotFound> {
+    let path = format!("/repos/{repo}/issues/{number}");
+    let issue = match gh_get(http, &path, &[], None).await {
+        Ok(issue) => issue,
+        Err(error) => {
+            let reason = format!("Issue {repo}#{number} could not be read: {error}");
+            if !["-> 404", "-> 410"]
+                .iter()
+                .any(|gone| reason.contains(gone))
+            {
+                return Err(NotFound::for_now(reason));
+            }
+            let mut gone = json!({ "repo": repo, "number": number, "stale": true });
+            hold(&mut gone, &format!("Issue {repo}#{number} is gone."), false);
+            return Ok(gone);
+        }
+    };
+    let mut found = candidate(&issue, repo, repo_url);
+    if issue["pull_request"].is_object() {
+        let reason = format!("{repo}#{number} is a pull request, not an issue.");
+        hold(&mut found, &reason, false);
+    } else if issue["state"] == "closed" {
+        hold(
+            &mut found,
+            &format!("Issue {repo}#{number} is closed."),
+            false,
+        );
+        found["stale"] = json!(true);
+    }
+    Ok(found)
+}
+
 async fn discover(
     http: &reqwest::Client,
     req: &RunRequest,
     scout: &AgentConfig,
     filters: &RepoScopePolicy,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
-) -> (Vec<Value>, Vec<Value>) {
+) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
+    if req.target_issue.is_some()
+        && (req.target_selection_mode == Some(TargetSelectionMode::Discovery)
+            || req.target_repo.trim().is_empty())
+    {
+        return Err(NotFound::for_good(
+            "A target issue needs a target repo; nothing was started",
+        ));
+    }
+
     if req.target_selection_mode == Some(TargetSelectionMode::Direct)
         && req.target_repo.trim().is_empty()
     {
-        let _ = tx
-            .send(alog(
-                scout,
-                "Target repo mode requires an owner/repo target; autonomous discovery was not started",
-                "warn",
-            ))
-            .await;
-        return (Vec::new(), Vec::new());
+        return Err(NotFound::for_good(
+            "Target repo mode requires an owner/repo target; autonomous discovery was not started",
+        ));
     }
 
     if req.target_selection_mode == Some(TargetSelectionMode::Discovery) {
@@ -599,18 +692,13 @@ async fn discover(
     }
 
     if let Some(target_repo) = normalized_target_repo(req) {
-        return discover_target_repo(http, req, scout, &target_repo, filters, tx).await;
+        return discover_target_repo(http, req, &target_repo, filters, tx).await;
     }
 
     if !req.target_repo.trim().is_empty() {
-        let _ = tx
-            .send(alog(
-                scout,
-                "Target repo must use owner/repo format; no autonomous hunt was started",
-                "warn",
-            ))
-            .await;
-        return (Vec::new(), Vec::new());
+        return Err(NotFound::for_good(
+            "Target repo must use owner/repo format; no autonomous hunt was started",
+        ));
     }
 
     discover_repositories(http, req, scout, filters, tx).await
@@ -622,20 +710,15 @@ async fn discover_repositories(
     scout: &AgentConfig,
     filters: &RepoScopePolicy,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
-) -> (Vec<Value>, Vec<Value>) {
+) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
     let query = discovery_query(req);
     let search_limit = discovery_repository_search_limit(req.max_repos);
     let discovered = match search_repos(http, &query, search_limit).await {
         Ok(repos) => repos,
         Err(error) => {
-            let _ = tx
-                .send(alog(
-                    scout,
-                    &format!("GitHub repository discovery failed for `{query}`: {error}"),
-                    "warn",
-                ))
-                .await;
-            return (Vec::new(), Vec::new());
+            return Err(NotFound::for_now(format!(
+                "GitHub repository discovery failed for `{query}`: {error}"
+            )));
         }
     };
     let search_result_count = discovered.len();
@@ -679,15 +762,7 @@ async fn discover_repositories(
                     if iss["pull_request"].is_object() {
                         continue;
                     }
-                    all_issues.push(json!({
-                        "id": iss["id"], "number": iss["number"], "title": iss["title"],
-                        "body": iss["body"].as_str().unwrap_or("").chars().take(500).collect::<String>(),
-                        "labels": iss["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect::<Vec<_>>(),
-                        "comments": iss["comments"], "created": iss["created_at"],
-                        "url": iss["html_url"], "repo": full_name, "repo_url": repo["html_url"],
-                        "text_version": text_version(iss),
-                        "status": "queued", "fixability_score": null, "fixability_reason": "",
-                    }));
+                    all_issues.push(candidate(iss, full_name, &repo["html_url"]));
                 }
                 if all_issues.len() > before {
                     repos.push(repo);
@@ -741,7 +816,7 @@ async fn discover_repositories(
             })).collect::<Vec<_>>()}),
         ))
         .await;
-    (repos, all_issues)
+    Ok((repos, all_issues))
 }
 
 fn discovery_query(req: &RunRequest) -> String {
@@ -775,32 +850,23 @@ fn repository_noun(count: usize) -> &'static str {
 async fn discover_target_repo(
     http: &reqwest::Client,
     req: &RunRequest,
-    scout: &AgentConfig,
     target_repo: &str,
     filters: &RepoScopePolicy,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
-) -> (Vec<Value>, Vec<Value>) {
+) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
     match filters.decision(target_repo) {
         RepoScopeDecision::Allowed => {}
         decision => {
-            let _ = tx
-                .send(alog(scout, &decision.message(target_repo), "warn"))
-                .await;
-            return (Vec::new(), Vec::new());
+            return Err(NotFound::for_good(decision.message(target_repo)));
         }
     }
 
     let repo = match gh_get(http, &format!("/repos/{target_repo}"), &[], None).await {
         Ok(repo) => repo,
         Err(e) => {
-            let _ = tx
-                .send(alog(
-                    scout,
-                    &format!("Target repo {target_repo} could not be read: {e}"),
-                    "warn",
-                ))
-                .await;
-            return (Vec::new(), Vec::new());
+            return Err(NotFound::for_now(format!(
+                "Target repo {target_repo} could not be read: {e}"
+            )));
         }
     };
     let repos = vec![repo.clone()];
@@ -819,6 +885,11 @@ async fn discover_target_repo(
             }]}),
         ))
         .await;
+
+    if let Some(number) = req.target_issue {
+        let issue = named_issue(http, target_repo, &repo["html_url"], number).await?;
+        return Ok((repos, vec![issue]));
+    }
 
     let labels = req.labels.join(",");
     let per_page = req.max_issues.clamp(5, 100).to_string();
@@ -840,25 +911,17 @@ async fn discover_target_repo(
                 if iss["pull_request"].is_object() {
                     continue;
                 }
-                all_issues.push(json!({
-                    "id": iss["id"], "number": iss["number"], "title": iss["title"],
-                    "body": iss["body"].as_str().unwrap_or("").chars().take(500).collect::<String>(),
-                    "labels": iss["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect::<Vec<_>>(),
-                    "comments": iss["comments"], "created": iss["created_at"],
-                    "url": iss["html_url"], "repo": target_repo, "repo_url": repo["html_url"],
-                    "text_version": text_version(iss),
-                    "status": "queued", "fixability_score": null, "fixability_reason": "",
-                }));
+                all_issues.push(candidate(iss, target_repo, &repo["html_url"]));
             }
         }
         Err(e) => {
-            let _ = tx
-                .send(alog(scout, &format!("Skipped {target_repo}: {e}"), "warn"))
-                .await;
+            return Err(NotFound::for_now(format!(
+                "The issues of {target_repo} could not be read: {e}"
+            )));
         }
     }
 
-    (repos, all_issues)
+    Ok((repos, all_issues))
 }
 
 pub async fn dry_run(
@@ -880,8 +943,8 @@ pub async fn execute_dry_run(
     let _active = claim_active_run(state.run_active.clone(), &tx).await?;
     let agents_snap = state.agents.read().await.clone();
     let Some(team) = select_run_team(&agents_snap) else {
-        emit_no_agents(&tx).await;
-        return Err("No agents configured".into());
+        ending::refuse(&tx, ending::REFUSED, NO_AGENTS).await;
+        return Err(NO_AGENTS.into());
     };
     let filters = load_filters().await;
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
@@ -911,7 +974,7 @@ pub async fn execute_dry_run(
         ))
         .await;
 
-    let (repos, mut issues, scored, scoring_available) = collect_targets(
+    let targets = collect_targets(
         &state.http,
         &req,
         &team.scout,
@@ -921,6 +984,20 @@ pub async fn execute_dry_run(
         None,
     )
     .await;
+    let Targets {
+        repos,
+        mut issues,
+        scoring_available,
+    } = match targets {
+        Ok(targets) => targets,
+        Err(problem) => return Ok(end_without_issues(&tx, &run_id, &problem, true).await),
+    };
+    let scored = issues
+        .iter()
+        .filter(|issue| !is_held(issue))
+        .take(req.max_issues)
+        .cloned()
+        .collect::<Vec<_>>();
     let eligible = classify_write_eligibility(
         &mut issues,
         scoring_available,
@@ -1018,14 +1095,21 @@ pub async fn execute_dry_run(
         )
     })
     .await;
-    let completed_status = if no_candidates {
+    let (nothing, reason, retry) = nothing_to_fix(&issues);
+    let completed_status = if issues.is_empty() {
         RunStatus::NoCandidates
+    } else if no_candidates {
+        RunStatus::Skipped
     } else if scoring_available && analysis_available {
         RunStatus::Done
     } else {
         RunStatus::Partial
     };
-    let completed_status_label = completed_status.as_str();
+    let completed_status_label = if no_candidates {
+        nothing
+    } else {
+        completed_status.as_str()
+    };
     let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), || {
         finish_run(&run_id, 0, scored.len() as i64, rc, completed_status)
     })
@@ -1043,7 +1127,9 @@ pub async fn execute_dry_run(
                 "total_would_reap": eligible.len(),
                 "run_id": run_id,
                 "cost": rc,
-                "status": completed_status_label
+                "status": completed_status_label,
+                "reason": if no_candidates { reason.as_str() } else { "" },
+                "retry": no_candidates && retry
             }),
         ))
         .await;
@@ -1080,9 +1166,7 @@ pub async fn execute_run(
     let agents_arc = state.agents.clone();
     let _active = claim_active_run(state.run_active.clone(), &tx).await?;
     if let Some(reason) = crate::db::opt_out_list_refusal().await {
-        let _ = tx
-            .send(sse("error", json!({ "msg": reason.clone() })))
-            .await;
+        ending::refuse(&tx, ending::REFUSED, &reason).await;
         return Err(reason);
     }
 
@@ -1098,9 +1182,8 @@ pub async fn execute_run(
 
     let agents_snap = agents_arc.read().await.clone();
     let Some(team) = select_run_team(&agents_snap) else {
-        emit_no_agents(&tx).await;
-        let _ = tx.send(sse("done", json!({"total_fixed":0}))).await;
-        return Err("No agents configured".into());
+        ending::refuse(&tx, ending::REFUSED, NO_AGENTS).await;
+        return Err(NO_AGENTS.into());
     };
     let pools = Arc::new(FixAgentPools {
         judges: team.judges.clone(),
@@ -1109,7 +1192,7 @@ pub async fn execute_run(
         gatekeepers: team.gatekeepers.clone(),
     });
     if let Some(reason) = crate::readiness::hunt_refusal(&http, &pools).await {
-        let _ = tx.send(sse("error", json!({ "msg": reason }))).await;
+        ending::refuse(&tx, ending::REFUSED, &reason).await;
         return Err(reason);
     }
 
@@ -1136,11 +1219,19 @@ pub async fn execute_run(
     );
     let _ = tx.send(astatus(&team.scout.id, "working", "Hunting")).await;
 
-    let (repos, mut all_issues, _ranked, scoring_available) = with_cost_budget(
+    let targets = with_cost_budget(
         ai_budget.clone(),
         collect_targets(&http, &req, &team.scout, &filters, &tx, None, Some(&run_id)),
     )
     .await;
+    let Targets {
+        repos,
+        issues: mut all_issues,
+        scoring_available,
+    } = match targets {
+        Ok(targets) => targets,
+        Err(problem) => return Ok(end_without_issues(&tx, &run_id, &problem, false).await),
+    };
     let fixable = classify_write_eligibility(
         &mut all_issues,
         scoring_available,
@@ -1158,18 +1249,29 @@ pub async fn execute_run(
 
     if fixable.is_empty() {
         let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        let (status, reason, retry) = nothing_to_fix(&all_issues);
+        let saved = if all_issues.is_empty() {
+            RunStatus::NoCandidates
+        } else {
+            RunStatus::Skipped
+        };
+        persist_run_phase(&run_id, "triage", &reason);
         let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), || {
-            finish_run(&run_id, 0, 0, rc, RunStatus::Done)
+            finish_run(&run_id, 0, 0, rc, saved)
         })
         .await;
-        let _ = tx.send(sse("done", json!({"total_fixed":0}))).await;
+        let end = json!({
+            "status": status, "reason": reason, "retry": retry, "run_id": run_id,
+            "total_fixed": 0, "total_attempted": 0, "cost": rc,
+        });
+        let _ = tx.send(sse("done", end)).await;
         return Ok(RunExecutionResult {
             run_id,
             total_attempted: 0,
             total_fixed: 0,
             cost_usd: rc,
             dry_run: false,
-            status: "done".into(),
+            status: status.into(),
         });
     }
 
@@ -1191,6 +1293,35 @@ pub async fn execute_run(
     .await;
 
     Ok(finalize_run_with_summary(&tx, &run_id, &run_cost, attempted).await)
+}
+
+/// Nothing was scored, so nothing was spent.
+async fn end_without_issues(
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    run_id: &str,
+    problem: &NotFound,
+    dry_run: bool,
+) -> RunExecutionResult {
+    let NotFound { reason, retry } = problem;
+    persist_run_phase(run_id, "discover", reason);
+    let _ = save(&format!("the result of run {run_id}"), || {
+        finish_run(run_id, 0, 0, 0.0, RunStatus::Failed)
+    })
+    .await;
+    let status = RunStatus::Failed.as_str();
+    let end = json!({
+        "status": status, "reason": reason, "retry": retry, "run_id": run_id,
+        "dry_run": dry_run, "total_fixed": 0, "total_attempted": 0, "cost": 0.0,
+    });
+    let _ = tx.send(sse("done", end)).await;
+    RunExecutionResult {
+        run_id: run_id.into(),
+        total_attempted: 0,
+        total_fixed: 0,
+        cost_usd: 0.0,
+        dry_run,
+        status: status.into(),
+    }
 }
 
 fn normalized_run_request(mut request: RunRequest) -> RunRequest {
@@ -1268,6 +1399,7 @@ mod tests {
             search_query: String::new(),
             target_repo: String::new(),
             target_selection_mode: Some(TargetSelectionMode::Discovery),
+            target_issue: None,
             cost_budget_usd: 0.5,
             retry_count: 3,
             hivecore_mandate_id: None,

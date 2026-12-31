@@ -12,6 +12,7 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::verdict::{self, Verdict};
 use crate::{
     db,
     models::{
@@ -22,8 +23,8 @@ use crate::{
 
 use super::{
     api_error, authorized_request, build_target_url, fetch_product_auth_status,
-    fetch_product_capabilities, parse_response_body, resolve_api_url, DispatchActionInput,
-    ProductAuthStatusBody, ProductStoredAuth,
+    fetch_product_capabilities, is_event_stream, parse_response_body, resolve_api_url,
+    DispatchActionInput, ProductAuthStatusBody, ProductStoredAuth,
 };
 
 type BoxedApiError = Box<(StatusCode, Json<crate::models::ApiEnvelope<Value>>)>;
@@ -381,30 +382,50 @@ pub(crate) async fn dispatch_with_approval(
     let approval_outcome = match request.send().await {
         Ok(response) => {
             let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            event.remote_status = Some(status.as_u16());
-            event.status = if status.is_success() {
-                "dispatched".into()
-            } else {
-                "failed".into()
+            let remote_status = Some(status.as_u16());
+            let is_stream = is_event_stream(&response);
+            let text = response.text().await;
+            event.remote_status = remote_status;
+            let verdict = match &text {
+                _ if !status.is_success() => Verdict {
+                    status: verdict::FAILED,
+                    reason: format!("Product returned HTTP {status}"),
+                },
+                Ok(raw) if is_stream => verdict::of_stream(raw),
+                Ok(_) => Verdict {
+                    status: verdict::DISPATCHED,
+                    reason: String::new(),
+                },
+                Err(error) => Verdict {
+                    status: verdict::UNCERTAIN,
+                    reason: format!(
+                        "The product's answer was cut off, so nobody knows what it did: {error}"
+                    ),
+                },
             };
-            event.response_json = parse_response_body(&text);
-            if !status.is_success() {
-                event.error = format!("Product returned HTTP {status}");
-            }
-            if status.is_success() {
-                ApprovalConsumptionOutcome::Accepted {
+            event.response_json = parse_response_body(&text.unwrap_or_default());
+            event.status = verdict.status.into();
+            event.error = verdict.reason;
+            let reason = event.error.clone();
+            match verdict.status {
+                verdict::DISPATCHED => ApprovalConsumptionOutcome::Accepted {
                     remote_status: status.as_u16(),
-                }
-            } else {
-                ApprovalConsumptionOutcome::Rejected {
-                    remote_status: Some(status.as_u16()),
-                    reason: event.error.clone(),
-                }
+                },
+                verdict::UNCERTAIN => ApprovalConsumptionOutcome::Uncertain { reason },
+                _ => ApprovalConsumptionOutcome::Rejected {
+                    remote_status,
+                    reason,
+                },
             }
         }
         Err(err) => {
-            event.status = "failed".into();
+            // Without a connection the product never heard of it.
+            event.status = if err.is_connect() {
+                verdict::FAILED
+            } else {
+                verdict::UNCERTAIN
+            }
+            .into();
             // Name a timeout as a timeout. reqwest's Display for a timed-out request
             // is "error sending request for url (...)", which reads as "the product is
             // unreachable" when what actually happened is that HiveCore stopped

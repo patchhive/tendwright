@@ -13,9 +13,11 @@ const BOT = "bot";
 const world = {
   repos: {}, // "acme/calc": [{ number, title, age }]
   best: null, // the issue number the AI scores highest
-  fix: "TWO", // what the AI replaces the file's second line with
+  fix: "TWO", // what the AI replaces the file's second line with. null: a patch for another file
   onPull: "answer", // "lose": create the pull request, then fail the reply. "hang": never reply
   aiDelay: 0,
+  aiFails: false,
+  closed: [], // the numbers of issues that someone has closed
   http: false, // the host name under which git works over the network
   ...JSON.parse(process.env.WORLD ?? "{}"),
 };
@@ -112,7 +114,11 @@ function github(method, path, query, body) {
   if (method === "POST" && rest === "/merge-upstream") return mergeUpstream(full, body);
   if (method !== "GET") return [403, { message: "not a write this test expects" }];
   if (!rest) return [200, repository(full)];
-  if (rest === "/issues") return [200, (world.repos[full] ?? []).map(item => issue(full, item))];
+  const open = (world.repos[full] ?? []).filter(item => !world.closed.includes(item.number));
+  // Without the label that RepoReaper looks for by default, an issue is found only by its number.
+  if (rest === "/issues") return [200, open.filter(item => !item.unlabeled).map(item => issue(full, item))];
+  const one = world.repos[full]?.find(item => rest === `/issues/${item.number}`);
+  if (one) return [200, { ...issue(full, one), state: open.includes(one) ? "open" : "closed" }];
   if (rest === "/branches") return [200, branches(full).map(name => ({ name }))];
   if (rest === "/pulls") {
     const head = query.get("head")?.split(":")[1];
@@ -129,11 +135,19 @@ async function model({ messages }) {
   if (role.includes("triaging")) {
     return JSON.parse(prompt.slice(prompt.indexOf("["))).map(({ id, number }) => ({ id, score: number === world.best ? 99 : 90, reason: "small" }));
   }
+  if (role.includes("reviewing GitHub issues")) {
+    const best = { repo: "acme/calc", title: "Wrong line", score: 90, why: "small" };
+    return { summary: "one small fix", top_candidate: best, success_band: "high", risk: "low", recommendation: "safe to attempt", candidates: [] };
+  }
   if (role.includes("Software architect")) return ["calc.txt"];
   if (role.includes("code reviewer")) return { approved: true, confidence: 95, feedback: "good", improved_patch: null };
   if (role.includes("Fix the bug")) {
     requests.push("AI writes the patch");
     await new Promise(done => setTimeout(done, world.aiDelay));
+    if (world.fix === null) {
+      const patch = "diff --git a/gone.txt b/gone.txt\n--- a/gone.txt\n+++ b/gone.txt\n@@ -1 +1 @@\n-one\n+two\n";
+      return { explanation: "Correct a file that is not there", files_changed: ["gone.txt"], patch, confidence: 95 };
+    }
     const [, second] = prompt.match(/one\n(.+)\nthree/);
     const patch = `diff --git a/calc.txt b/calc.txt\n--- a/calc.txt\n+++ b/calc.txt\n@@ -1,3 +1,3 @@\n one\n-${second}\n+${world.fix}\n three\n`;
     return { explanation: "Correct the second line", files_changed: ["calc.txt"], patch, confidence: 95 };
@@ -190,6 +204,7 @@ createServer(async (request, response) => {
   }
   requests.push(`${request.method} ${url.pathname}`);
   if (request.headers.authorization !== "Bearer release-test") return send(401, { message: "Bad credentials" });
+  if (url.pathname === "/v1/chat/completions" && world.aiFails) return send(503, { error: { message: "overloaded" } });
   if (url.pathname === "/v1/chat/completions") {
     const content = JSON.stringify(await model(body));
     return send(200, { choices: [{ finish_reason: "stop", message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 100 } });

@@ -8,6 +8,7 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::verdict;
 use crate::{
     db,
     models::{
@@ -19,7 +20,8 @@ use crate::{
 
 use super::{
     authorized_get, authorized_request, build_target_url, fetch_product_auth_status,
-    fetch_product_capabilities, fetch_product_runs, parse_response_body, resolve_api_url,
+    fetch_product_capabilities, fetch_product_runs, is_event_stream, parse_response_body,
+    resolve_api_url,
     setup::{
         build_first_stack_response, prepare_first_stack_for_verification,
         prepare_products_for_service_token_verification,
@@ -864,8 +866,15 @@ async fn post_smoke_action(
         )
     })?;
     let status = response.status();
+    let is_stream = is_event_stream(&response);
     let text = response.text().await.unwrap_or_default();
     let evidence = smoke_response_evidence(&text);
+    if status.is_success() && is_stream {
+        let verdict = verdict::of_stream(&text);
+        if verdict.status != verdict::DISPATCHED {
+            return Err((Some(status.as_u16()), verdict.reason, evidence));
+        }
+    }
     if status.is_success() {
         Ok((status.as_u16(), evidence))
     } else {

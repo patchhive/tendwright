@@ -8,9 +8,9 @@ use std::{
 
 use patchhive_product_core::hivecore_policy::hivecore_url;
 use reqwest::Client;
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use crate::{db, pipeline::persist_run_phase, startup::poll_prs};
+use crate::{db, ending::hold, pipeline::persist_run_phase, startup::poll_prs};
 
 pub const SETTING: &str = "REAPER_MAX_OPEN_PRS_PER_OWNER";
 const DEFAULT: usize = 3;
@@ -128,8 +128,7 @@ pub async fn hold_full(http: &Client, issues: &mut Vec<Value>, run_id: &str) -> 
         }
         match &refusals[&owner] {
             Some(reason) => {
-                issue["status"] = json!("held");
-                issue["eligibility_reason"] = json!(reason);
+                hold(&mut issue, reason, true);
                 held.push(issue);
             }
             None => issues.push(issue),

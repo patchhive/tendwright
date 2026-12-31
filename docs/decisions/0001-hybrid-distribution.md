@@ -96,7 +96,7 @@ unchanged: a test-only setting points it at the fake.
 | TrustGate | Reviews a pull request's diff | passes |
 | VulnTriage | Ranks a vulnerability as "fix now" | passes |
 | RepoReaper | Opens a reviewed draft pull request (`reaper-alone.mjs`) | passes |
-| HiveCore | Starts one job in another product and records its real result | not written |
+| HiveCore | Starts jobs in RepoReaper and records what became of each (`hive-core.mjs`) | passes |
 
 The first run found a fault that the health check had missed: RefactorScout refused every scan
 in a container, because Docker makes each visitor look remote. The images now accept scans
@@ -122,7 +122,8 @@ Before the first release, each product also runs once against a real test reposi
 | RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | fixed |
 | RepoReaper has no limit of its own on open pull requests | RepoReaper | fixed |
 | RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | fixed |
-| HiveCore can record a refused or failed run as finished, and the approved issue may not be the one fixed | Tendwright | open |
+| HiveCore can record a refused or failed run as finished, and the approved issue may not be the one fixed (#67, #68) | Tendwright | fixed |
+| A crash or a lost reply can leave work without its result, or a pull request that nobody follows (#69, #106, #158, #159) | Tendwright | open |
 | A two-repository scan can fail when findings share an id | Tendwright | fixed |
 | One promoted FailGuard lesson affects every change in its repository (#201) | RepoMemory, Tendwright | fixed |
 | A FailGuard lesson cannot be retired, can replace another one, and can cover a whole repository by accident (#131, #132) | RepoMemory, Tendwright | fixed |

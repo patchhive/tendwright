@@ -67,6 +67,7 @@ pub mod pipeline;
 pub mod pr_reconciliation;
 pub mod startup;
 pub mod state;
+pub mod verdict;
 pub mod work_engine;
 
 use std::collections::HashMap;

@@ -16,9 +16,11 @@ use crate::db::{
     update_perf, IssueAttemptFinish, IssueAttemptStart, IssueAttemptStatus, RejectedPatchRecord,
     RunArtifactInput,
 };
+use crate::ending::ISSUE_CLOSED;
 use crate::failed_issues::issue_version;
 use crate::github::{
-    gh_check_duplicate, gh_find_open_linked_pr, gh_upsert_repo_reaper_issue_comment, OpenLinkedPr,
+    gh_check_duplicate, gh_find_open_linked_pr, gh_get, gh_upsert_repo_reaper_issue_comment,
+    OpenLinkedPr,
 };
 
 use super::context::{clone_issue_repo, load_enriched_issue_context, select_code_context};
@@ -129,6 +131,7 @@ fn public_hold_reason(reason: &str) -> String {
         "cancelled" => "The run was cancelled before RepoReaper could finish this attempt.".to_string(),
         "duplicate" => "An existing PatchHive branch or pull request already appears to cover this issue.".to_string(),
         "existing_pr" => "An existing open pull request is already linked to this issue, so RepoReaper will not compete with it.".to_string(),
+        ISSUE_CLOSED => "The issue was closed while RepoReaper worked on it, so no pull request was opened.".to_string(),
         "linked_pr_check_failed" => "RepoReaper could not verify whether this issue already has an open linked pull request, so it held the attempt instead of risking a duplicate PR.".to_string(),
         "no_changes" => "RepoReaper did not end with a commit-ready diff, so it did not open an empty pull request.".to_string(),
         "no_patch" => "RepoReaper could not produce a concrete patch for this issue from the available context.".to_string(),
@@ -1501,6 +1504,44 @@ pub async fn fix_one(job: FixIssueJob) {
             "risk_score": trust_gate_review.risk_score,
         }),
     );
+
+    // The attempt took a while. If GitHub does not answer here, opening the pull request fails too.
+    let path = format!("/repos/{}/issues/{}", scope.repo, scope.issue_num);
+    let closed = gh_get(&http, &path, &[], Some(&bot_token))
+        .await
+        .is_ok_and(|now| now["state"] == "closed");
+    if closed {
+        let reason = "The issue was closed before the pull request could open.";
+        let details = json!({"repo": scope.repo, "issue_number": scope.issue_num});
+        let kind = "github.issue.closed";
+        artifact(
+            &params.run_id,
+            &attempt_id,
+            "policy",
+            kind,
+            "blocked",
+            reason,
+            details,
+        );
+        update_issue_status_comment(
+            &http,
+            &issue,
+            &scope,
+            &bot_token,
+            issue_comment_held(&issue, &params.run_id, &attempt_id, ISSUE_CLOSED),
+        )
+        .await;
+        attempt_finisher
+            .skipped_with_error(
+                ISSUE_CLOSED,
+                Some(reason),
+                cost,
+                Some(&smith_review.final_patch),
+                confidence,
+            )
+            .await;
+        return;
+    }
 
     if let Err(reason) = place.still_free().await {
         artifact(
