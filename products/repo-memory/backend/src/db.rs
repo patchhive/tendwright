@@ -1,4 +1,5 @@
 use once_cell::sync::Lazy;
+use patchhive_product_core::repo_policy;
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
 use uuid::Uuid;
@@ -47,8 +48,13 @@ pub fn health_check() -> bool {
     connect().is_ok_and(|conn| patchhive_product_core::sqlite::schema_readable(&conn))
 }
 
-pub fn init_db() -> rusqlite::Result<()> {
+pub fn repository_allowed(repository: &str) -> anyhow::Result<repo_policy::Decision> {
+    repo_policy::evaluate(&*connect()?, repository, "repo-memory", "ingest")
+}
+
+pub fn init_db() -> anyhow::Result<()> {
     let conn = connect()?;
+    repo_policy::init_and_migrate(&conn, "repo-memory")?;
     conn.execute_batch(
         r#"
         CREATE TABLE IF NOT EXISTS product_meta (

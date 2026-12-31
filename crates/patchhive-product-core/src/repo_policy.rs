@@ -103,6 +103,7 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
             notes TEXT NOT NULL DEFAULT '',
             verified INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL,
+            operator_opt_out TEXT,
             PRIMARY KEY (repository, kind)
         );
 
@@ -111,7 +112,36 @@ pub fn init_schema(conn: &Connection) -> Result<()> {
         "#
     ))
     .context("could not initialise the shared repository policy schema")?;
-    Ok(())
+    add_operator_opt_out(conn)
+}
+
+/// The operator's own opt-out, kept beside a public one for the same repository.
+///
+/// Both share the row, so without this a public opt-out that comes and goes takes the
+/// operator's with it (#188).
+fn add_operator_opt_out(conn: &Connection) -> Result<()> {
+    let exists = || {
+        let sql = "SELECT 1 FROM pragma_table_info(?1) WHERE name = 'operator_opt_out'";
+        conn.query_row(sql, [TABLE], |_| Ok(())).optional()
+    };
+    if exists()?.is_some() {
+        return Ok(());
+    }
+    let added = conn.execute_batch(&format!(
+        "ALTER TABLE {TABLE} ADD COLUMN operator_opt_out TEXT"
+    ));
+    // Another program on the same database can have added it in the meantime.
+    match added {
+        Err(_) if exists()?.is_some() => Ok(()),
+        added => added.context("could not extend the shared repository policy schema"),
+    }
+}
+
+/// SQL for what `operator_opt_out` holds: where the entry in `row` came from.
+fn as_operator_opt_out(row: &str) -> String {
+    format!(
+        "json_object('source', {row}.source, 'notes', {row}.notes, 'updated_at', {row}.updated_at)"
+    )
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<RepoPolicyEntry>> {
@@ -154,7 +184,11 @@ pub fn upsert(conn: &Connection, entry: &RepoPolicyEntry) -> Result<()> {
                verified = CASE WHEN kind = 'opt_out' AND verified = 1 \
                           THEN 1 ELSE excluded.verified END, \
                updated_at = CASE WHEN kind = 'opt_out' AND verified = 1 \
-                            THEN updated_at ELSE excluded.updated_at END"
+                            THEN updated_at ELSE excluded.updated_at END, \
+               operator_opt_out = CASE \
+                 WHEN kind = 'opt_out' AND verified = 1 AND excluded.verified = 0 THEN {} \
+                 WHEN kind = 'opt_out' AND verified = 1 THEN operator_opt_out END",
+            as_operator_opt_out("excluded")
         ),
         params![
             repository,
@@ -178,9 +212,13 @@ pub fn insert_if_absent(conn: &Connection, entry: &RepoPolicyEntry) -> Result<bo
         .with_context(|| format!("repository `{}` must be owner/repo", entry.repository))?;
     let inserted = conn.execute(
         &format!(
-            "INSERT OR IGNORE INTO {TABLE} \
+            "INSERT INTO {TABLE} \
              (repository, kind, source, notes, verified, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(repository, kind) DO UPDATE SET operator_opt_out = {} \
+             WHERE kind = 'opt_out' AND verified = 1 AND excluded.verified = 0 \
+               AND operator_opt_out IS NULL",
+            as_operator_opt_out("excluded")
         ),
         params![
             repository,
@@ -205,7 +243,15 @@ pub fn remove(conn: &Connection, repository: &str, kind: PolicyKind) -> Result<b
         ),
         params![normalized, kind.as_str()],
     )?;
-    Ok(changed > 0)
+    // The owner's public opt-out stays. Only the operator's own beside it goes.
+    let own = conn.execute(
+        &format!(
+            "UPDATE {TABLE} SET operator_opt_out = NULL WHERE repository IN (?1, ?1 || '.git') \
+             AND kind = ?2 AND operator_opt_out IS NOT NULL"
+        ),
+        params![normalized, kind.as_str()],
+    )?;
+    Ok(changed + own > 0)
 }
 
 /// Apply a verified assertion from the named public opt-out authority.
@@ -226,9 +272,11 @@ pub fn upsert_verified_opt_out(
             "INSERT INTO {TABLE} (repository, kind, source, notes, verified, updated_at) \
              VALUES (?1, 'opt_out', ?2, ?3, 1, ?4) \
              ON CONFLICT(repository, kind) DO UPDATE SET \
+               operator_opt_out=CASE WHEN {TABLE}.verified = 0 THEN {} ELSE {TABLE}.operator_opt_out END, \
                source=excluded.source, notes=excluded.notes, verified=1, updated_at=excluded.updated_at \
              WHERE {TABLE}.verified = 0 OR \
-                   ({TABLE}.source = excluded.source AND {TABLE}.updated_at <= excluded.updated_at)"
+                   ({TABLE}.source = excluded.source AND {TABLE}.updated_at <= excluded.updated_at)",
+            as_operator_opt_out(TABLE)
         ),
         params![repository, source, notes, updated_at],
     )?;
@@ -236,7 +284,8 @@ pub fn upsert_verified_opt_out(
 }
 
 /// Revoke a synchronized public opt-out only when the same authority supplied it
-/// and the revocation is not older than the assertion currently stored.
+/// and the revocation is not older than the assertion currently stored. An opt-out that the
+/// operator set as well stays in force.
 pub fn revoke_verified_opt_out(
     conn: &Connection,
     repository: &str,
@@ -246,14 +295,21 @@ pub fn revoke_verified_opt_out(
     let Some(repository) = stored_repo_name(repository) else {
         return Ok(false);
     };
-    let changed = conn.execute(
+    let theirs = "repository=?1 AND kind='opt_out' AND verified=1 \
+                  AND source=?2 AND updated_at <= ?3";
+    let entry = params![repository, source, updated_at];
+    let kept = conn.execute(
         &format!(
-            "DELETE FROM {TABLE} WHERE repository=?1 AND kind='opt_out' AND verified=1 \
-             AND source=?2 AND updated_at <= ?3"
+            "UPDATE {TABLE} SET verified=0, operator_opt_out=NULL, \
+               source=json_extract(operator_opt_out, '$.source'), \
+               notes=json_extract(operator_opt_out, '$.notes'), \
+               updated_at=json_extract(operator_opt_out, '$.updated_at') \
+             WHERE {theirs} AND operator_opt_out IS NOT NULL"
         ),
-        params![repository, source, updated_at],
+        entry,
     )?;
-    Ok(changed > 0)
+    let removed = conn.execute(&format!("DELETE FROM {TABLE} WHERE {theirs}"), entry)?;
+    Ok(kept + removed > 0)
 }
 
 fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<RepoPolicyEntry> {
@@ -1249,6 +1305,75 @@ mod tests {
         );
     }
 
+    /// Whichever came first, and however the operator's got there.
+    #[test]
+    fn the_operators_opt_out_survives_a_public_one_that_comes_and_goes() {
+        const PUBLIC: &str = "patchhive.dev";
+        let opt_out = RepoPolicyEntry {
+            source: "operator".into(),
+            notes: "asked by mail".into(),
+            ..entry("owner/repo", PolicyKind::OptOut)
+        };
+        let own: [fn(&Connection, &RepoPolicyEntry); 2] = [
+            |conn, entry| upsert(conn, entry).unwrap(),
+            |conn, entry| assert!(insert_if_absent(conn, entry).unwrap()),
+        ];
+        for save in own {
+            for own_first in [true, false] {
+                let conn = conn();
+                if own_first {
+                    save(&conn, &opt_out);
+                }
+                // The public list is read again and again.
+                for at in ["2026-08-02T12:00:00Z", "2026-08-02T13:00:00Z"] {
+                    assert!(upsert_verified_opt_out(&conn, "owner/repo", PUBLIC, "", at).unwrap());
+                }
+                if !own_first {
+                    save(&conn, &opt_out);
+                }
+                assert!(list(&conn).unwrap()[0].verified);
+                assert!(revoke_verified_opt_out(
+                    &conn,
+                    "owner/repo",
+                    PUBLIC,
+                    "2026-08-03T00:00:00Z"
+                )
+                .unwrap());
+                assert_eq!(list(&conn).unwrap(), [opt_out.clone()], "{own_first}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_operator_can_take_back_only_their_own_opt_out() {
+        let conn = conn();
+        upsert(&conn, &entry("owner/repo", PolicyKind::OptOut)).unwrap();
+        upsert_verified_opt_out(&conn, "owner/repo", "patchhive.dev", "", "1").unwrap();
+        assert!(remove(&conn, "owner/repo", PolicyKind::OptOut).unwrap());
+        assert!(!remove(&conn, "owner/repo", PolicyKind::OptOut).unwrap());
+        assert!(list(&conn).unwrap()[0].verified, "the owner's stays");
+        assert!(revoke_verified_opt_out(&conn, "owner/repo", "patchhive.dev", "2").unwrap());
+        assert!(list(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_table_from_an_older_version_is_extended_once() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE {TABLE} (repository TEXT NOT NULL, kind TEXT NOT NULL, \
+             source TEXT NOT NULL DEFAULT 'operator', notes TEXT NOT NULL DEFAULT '', \
+             verified INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, \
+             PRIMARY KEY (repository, kind)); \
+             INSERT INTO {TABLE} VALUES ('owner/repo', 'opt_out', 'operator', '', 0, '1');"
+        ))
+        .unwrap();
+        init_schema(&conn).unwrap();
+        init_schema(&conn).unwrap();
+        upsert_verified_opt_out(&conn, "owner/repo", "patchhive.dev", "", "2").unwrap();
+        revoke_verified_opt_out(&conn, "owner/repo", "patchhive.dev", "3").unwrap();
+        assert_eq!(list(&conn).unwrap().len(), 1);
+    }
+
     /// A damaged table page makes the row read fail; the decision must not become "allowed".
     #[test]
     fn unreadable_policy_rows_are_an_error_not_an_empty_list() {
@@ -1295,7 +1420,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
         conn.execute(
-            &format!("INSERT INTO {TABLE} VALUES ('acme/app','surprise','x','',0,'t')"),
+            &format!("INSERT INTO {TABLE} (repository, kind, source, notes, verified, updated_at) VALUES ('acme/app','surprise','x','',0,'t')"),
             [],
         )
         .unwrap();
@@ -1317,7 +1442,7 @@ mod tests {
         let conn = conn();
         let add = |name: &str, kind: &str| {
             conn.execute(
-                &format!("INSERT INTO {TABLE} VALUES (?1, ?2, 'operator', '', 0, 't')"),
+                &format!("INSERT INTO {TABLE} (repository, kind, source, notes, verified, updated_at) VALUES (?1, ?2, 'operator', '', 0, 't')"),
                 [name, kind],
             )
             .unwrap();

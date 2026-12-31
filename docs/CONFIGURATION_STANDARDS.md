@@ -38,7 +38,7 @@ These are not product-prefixed. They appear across multiple products:
 | `PATCHHIVE_SETUP_CODE_IN_LOG` | Set `true` to log a setup code while a product has no key. Creating the first key with that code works from any address. Set by the same images. |
 | `PATCHHIVE_TEST_GITHUB_API_URL` | Release tests only. Replaces GitHub's API address with a stand-in. Accepts only names that end in `.test`, and the unified backend refuses to start with any other value. |
 | `PATCHHIVE_WEB_DIR` | Directory of built web pages for the unified backend to serve. Set by the same images. |
-| `PATCHHIVE_OPT_OUT_LIST` | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. Read by every product except RepoMemory. |
+| `PATCHHIVE_OPT_OUT_LIST` | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. Read by every product. |
 | `RUST_LOG` | Rust logging level. |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | Set `true` to allow API-key generation from non-localhost. Defaults to localhost-only. |
 | `PATCHHIVE_<OTHER>_URL` / `PATCHHIVE_<OTHER>_SERVICE_TOKEN` / `PATCHHIVE_<OTHER>_API_KEY` | Standalone-network cross-product wiring. Prefer scoped service tokens; API keys are compatibility/operator alternatives. The unified backend supplies every enabled engine's mounted URL and process-local scoped credential directly—including HiveCore fleet polling and dispatch—without duplicating raw secrets into `.env` or HiveCore settings. |

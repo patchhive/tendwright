@@ -298,7 +298,12 @@ pub async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
 }
 
 pub async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(
+        json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
+            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            db::db_path().as_ref(),
+        )}),
+    )
 }
 
 pub async fn overview() -> JsonResult<OverviewPayload> {
@@ -506,6 +511,13 @@ pub async fn ingest(
 ) -> JsonResult<IngestRecord> {
     let mut params = params.normalized();
     params.repo = checked_repo(&params.repo)?;
+    let decision = db::repository_allowed(&params.repo).map_err(internal_from_anyhow)?;
+    if !decision.allowed {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": decision.reason })),
+        ));
+    }
 
     let pulls = github::fetch_merged_pull_requests(
         &state.http,

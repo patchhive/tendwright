@@ -730,10 +730,12 @@ fn resolve_owned(
         return Ok(None);
     }
     let url = github_url(kind, repository, number);
+    // In any state: closing a pull request frees its slot, and it stays ours. "Please stop"
+    // often comes with the closing.
     let reservation = connection
         .query_row(
             "SELECT product_slug, run_id FROM pr_budget_reservations
-             WHERE lower(repository)=lower(?1) AND status='committed' AND lower(pr_url)=lower(?2)
+             WHERE lower(repository)=lower(?1) AND lower(pr_url)=lower(?2)
              ORDER BY updated_at DESC LIMIT 1",
             params![repository, url],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
