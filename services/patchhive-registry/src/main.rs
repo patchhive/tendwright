@@ -2,6 +2,8 @@ mod backup;
 mod config;
 mod contributions;
 mod db;
+mod fix_lines;
+mod later;
 mod models;
 mod opt_out_page;
 mod routes;

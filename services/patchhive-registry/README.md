@@ -38,6 +38,10 @@ are our own, separated by commas; those are counted apart. `PATCHHIVE_REGISTRY_G
 optional and needs no permissions. Without it GitHub allows 60 questions an hour, which is
 enough until more than about 50 pull requests change in one hour.
 
+30, 60 and 90 days after a merge it looks whether the lines of the fix are still there. If not, it
+names the commit that changed them, and says whether that commit calls itself a revert. Each look
+takes four or more of those questions; what doesn't fit is looked at in a later hour.
+
 The pages' font is Inter, under the license in `assets/inter-LICENSE.txt`.
 
 To host it, with a certificate and a daily copy of the database, see

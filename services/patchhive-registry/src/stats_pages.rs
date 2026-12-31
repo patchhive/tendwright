@@ -7,6 +7,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::{
     contributions::{view, Counts, Outcome, PullRequest, Shown, View, ENOUGH_FOR_A_SHARE},
+    later::Fate,
     site::{escape, icon, page, whole_page},
     state::AppState,
 };
@@ -190,7 +191,7 @@ fn list<'a>(pulls: impl Iterator<Item = &'a Shown>) -> String {
                 escape(&pull.title),
                 escape(&pull.repository),
                 pull.number,
-                history(pull),
+                history(shown),
             )
         })
         .collect();
@@ -207,16 +208,68 @@ fn badge(pull: &PullRequest) -> (&'static str, &'static str) {
     }
 }
 
-fn history(pull: &PullRequest) -> String {
+fn history(shown: &Shown) -> String {
+    let pull = &shown.pull;
     let opened = format!("opened {}", day(&pull.opened_at));
     let Some(finished) = &pull.finished_at else {
         return opened;
     };
     match pull.outcome {
         Outcome::Open => opened,
-        Outcome::Merged => format!("{opened}, merged {}", day(finished)),
+        Outcome::Merged => format!("{opened}, merged {}{}", day(finished), afterwards(shown)),
         Outcome::ClosedWithoutMerge => format!("{opened}, closed {}", day(finished)),
     }
+}
+
+fn afterwards(shown: &Shown) -> String {
+    let Some(later) = &shown.later else {
+        return String::new();
+    };
+    if let Some(change) = &later.change {
+        let what = if change.reverts {
+            "reverted"
+        } else {
+            "changed again"
+        };
+        return format!(", {what} {}", day(&change.at));
+    }
+    match later.checks.last_key_value() {
+        Some((days, Fate::StillThere)) => format!(", still there after {days} days"),
+        _ => String::new(),
+    }
+}
+
+/// Only fixes in other people's repositories.
+fn later_table(view: &View) -> String {
+    let rows: String = view
+        .others
+        .later
+        .iter()
+        .map(|counts| {
+            format!(
+                "<tr><th scope=\"row\">After {} days</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+                counts.days, counts.still_there, counts.changed, counts.reverted, counts.waiting + counts.cannot_tell
+            )
+        })
+        .collect();
+    let unclear: usize = view
+        .others
+        .later
+        .iter()
+        .map(|counts| counts.cannot_tell)
+        .sum();
+    let unclear = if unclear == 0 {
+        ""
+    } else {
+        " Some can't be told, such as when a file is too large to read."
+    };
+    format!(
+        "<section class=\"panel\"><h2>Is the fix still there?</h2><table class=\"later\">
+<thead><tr><th scope=\"col\">Merged fixes</th><th scope=\"col\">Still there</th><th scope=\"col\">Changed</th><th scope=\"col\">Reverted</th><th scope=\"col\">Not known</th></tr></thead>
+<tbody>
+{rows}</tbody></table>
+<p>Changed means that someone edited or removed a line of the fix. That can have nothing to do with the fix, so it isn't counted as a failure. A fix that isn't old enough yet counts as not known.{unclear} Only other people's repositories are in this table.</p></section>"
+    )
 }
 
 fn statistics(view: &View) -> Response {
@@ -245,12 +298,15 @@ fn statistics(view: &View) -> Response {
 <tbody>
 {}{}{}{}{}</tbody></table>
 <p>{share}</p></section>
+{}
 <section class=\"panel\"><h2>How this is counted</h2>
 <ul>
 <li>The registry asks GitHub every hour. No install reports its own numbers, so you can check each one on the <a href=\"/activity\">activity page</a>.</li>
 <li>A pull request counts for RepoReaper when it comes from {account}, from a branch that RepoReaper named, with RepoReaper's signature. Anything else that account opens is left out.</li>
 <li>One that was closed without merging stays in the count.</li>
-<li>Merged means that a maintainer accepted it. It doesn't tell whether the fix lasted.</li>
+<li>Merged means that a maintainer accepted it.</li>
+<li>After 30, 60 and 90 days the registry looks for the fix's lines in the project. When one is gone, it finds the commit that changed it. A line that moved to another file counts as changed.</li>
+<li>Reverted means that the commit itself says so.</li>
 <li>If a repository is deleted or becomes private, its pull requests go from here as well, because nobody can check them anymore.</li>
 <li>Only this account is counted. Other people's installs can't join yet, and there will be no ranking of installs or people.</li>
 </ul>
@@ -261,6 +317,7 @@ fn statistics(view: &View) -> Response {
         row("closed", "Closed without merging", |counts| counts.closed_without_merge),
         row("open", "Still open", |counts| counts.open),
         row("helped", "Repositories with a merged fix", |counts| counts.repositories_helped),
+        later_table(view),
         freshness(view),
     );
     let lead = "RepoReaper's public pull requests, counted from GitHub.";

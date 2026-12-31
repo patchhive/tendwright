@@ -65,6 +65,7 @@ impl RegistryStore {
         let conn = self.pool.get()?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(crate::contributions::SCHEMA)?;
+        conn.execute_batch(crate::later::SCHEMA)?;
         let has_github_id = conn
             .prepare(
                 "SELECT 1 FROM pragma_table_info('repository_opt_outs') WHERE name='github_id'",

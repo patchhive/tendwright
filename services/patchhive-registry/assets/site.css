@@ -123,6 +123,8 @@ tbody th { position: relative; padding-left: 18px; font-weight: 500; line-height
 tbody i { position: absolute; top: calc(50% - 3px); left: 0; }
 td, thead th + th { width: 24%; padding-left: 12px; text-align: right; }
 td { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.later td, .later thead th + th { width: 17%; }
+.later tbody th { padding-left: 0; }
 
 @media (max-width: 900px) {
   header > div { padding: 10px 16px 0; }

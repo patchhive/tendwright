@@ -2,7 +2,11 @@
 //!
 //! Only what anyone can check on GitHub counts here. No install reports a number.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{bail, ensure, Context, Result};
 use chrono::Utc;
@@ -14,6 +18,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use crate::{
     config::Watched,
     db::RegistryStore,
+    later::{self, Later, LaterCounts},
     models::{RepositoryOptOutAssertion, RepositoryOptOutState},
     state::AppState,
 };
@@ -75,6 +80,8 @@ pub struct Counts {
     pub repositories_helped: usize,
     /// Null until enough of them are finished.
     pub merged_percent: Option<usize>,
+    /// What became of the merged ones after 30, 60 and 90 days.
+    pub later: Vec<LaterCounts>,
 }
 
 /// What the site and the API show.
@@ -96,6 +103,8 @@ pub struct View {
 #[derive(Clone, Serialize)]
 pub struct Shown {
     pub own_repository: bool,
+    /// Null until the first check after a merge.
+    pub later: Option<Later>,
     #[serde(flatten)]
     pub pull: PullRequest,
 }
@@ -104,6 +113,7 @@ pub fn view(state: &AppState) -> Result<View> {
     let own = state.watched.as_ref().map_or(&[][..], |watch| &watch.own);
     let mut view = summarize(
         state.store.pull_requests()?,
+        state.store.later_checks()?,
         &state.store.repository_opt_outs_with_ids()?,
         own,
     );
@@ -113,7 +123,8 @@ pub fn view(state: &AppState) -> Result<View> {
 }
 
 fn summarize(
-    pulls: Vec<(i64, PullRequest)>,
+    pulls: Vec<(i64, i64, PullRequest)>,
+    mut checks: BTreeMap<i64, Later>,
     opted_out: &[(Option<i64>, RepositoryOptOutAssertion)],
     own: &[String],
 ) -> View {
@@ -125,7 +136,7 @@ fn summarize(
         })
     };
     let (mut named, mut ours, mut theirs, mut not_named) = (Vec::new(), Vec::new(), Vec::new(), 0);
-    for (id, pull) in pulls {
+    for (id, repository_id, pull) in pulls {
         if !pull.by_reaper {
             continue;
         }
@@ -136,12 +147,14 @@ fn summarize(
         } else {
             &mut theirs
         };
-        group.push(pull.clone());
-        if hidden(id, &pull) {
+        let later = checks.remove(&id);
+        group.push((pull.clone(), later.clone()));
+        if hidden(repository_id, &pull) {
             not_named += 1;
         } else {
             named.push(Shown {
                 own_repository,
+                later,
                 pull,
             });
         }
@@ -158,8 +171,12 @@ fn summarize(
     }
 }
 
-fn count(pulls: &[PullRequest]) -> Counts {
-    let with = |outcome| pulls.iter().filter(move |pull| pull.outcome == outcome);
+fn count(pulls: &[(PullRequest, Option<Later>)]) -> Counts {
+    let with = |outcome| {
+        pulls
+            .iter()
+            .filter(move |(pull, _)| pull.outcome == outcome)
+    };
     let merged = with(Outcome::Merged).count();
     let closed_without_merge = with(Outcome::ClosedWithoutMerge).count();
     let finished = merged + closed_without_merge;
@@ -169,21 +186,26 @@ fn count(pulls: &[PullRequest]) -> Counts {
         merged,
         closed_without_merge,
         repositories_helped: with(Outcome::Merged)
-            .map(|pull| pull.repository.to_lowercase())
+            .map(|(pull, _)| pull.repository.to_lowercase())
             .collect::<BTreeSet<_>>()
             .len(),
         merged_percent: (finished >= ENOUGH_FOR_A_SHARE).then(|| merged * 100 / finished),
+        later: later::count(with(Outcome::Merged).map(|(_, later)| later.as_ref())),
     }
 }
 
 impl RegistryStore {
-    fn pull_requests(&self) -> Result<Vec<(i64, PullRequest)>> {
+    /// Each with its own id and its repository's.
+    pub fn pull_requests(&self) -> Result<Vec<(i64, i64, PullRequest)>> {
         let conn = self.pool.get()?;
-        let mut all = conn.prepare("SELECT repository_id, record_json FROM pull_requests")?;
-        let rows = all.query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+        let mut all =
+            conn.prepare("SELECT github_id, repository_id, record_json FROM pull_requests")?;
+        let rows = all.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?))
+        })?;
         rows.map(|row| {
-            let (id, record) = row?;
-            Ok((id, serde_json::from_str(&record)?))
+            let (id, repository_id, record) = row?;
+            Ok((id, repository_id, serde_json::from_str(&record)?))
         })
         .collect()
     }
@@ -235,6 +257,11 @@ impl RegistryStore {
                 "DELETE FROM pull_requests WHERE github_id NOT IN (SELECT value FROM json_each(?1))",
                 [ids],
             )?;
+            change.execute(
+                "DELETE FROM later_checks
+                 WHERE github_id NOT IN (SELECT github_id FROM pull_requests)",
+                [],
+            )?;
         }
         change.execute(
             "INSERT OR REPLACE INTO github_reads (outcome, at) VALUES ('complete', ?1)",
@@ -253,7 +280,12 @@ pub async fn every_hour(state: Arc<AppState>) {
     loop {
         hourly.tick().await;
         match read(&state, watched).await {
-            Ok(changed) => tracing::info!(changed, "pull requests read from GitHub"),
+            Ok(changed) => {
+                tracing::info!(changed, "pull requests read from GitHub");
+                if let Err(error) = later::check_due(&state, watched).await {
+                    tracing::warn!("could not look at the merged fixes: {error:#}");
+                }
+            }
             // What was read before stays, and the pages say how old it is.
             Err(error) => tracing::warn!("could not read pull requests from GitHub: {error:#}"),
         }
@@ -373,21 +405,31 @@ async fn read(state: &AppState, watched: &Watched) -> Result<usize> {
     Ok(changed)
 }
 
-async fn ask<T: DeserializeOwned>(state: &AppState, watched: &Watched, url: &str) -> Result<T> {
+pub async fn ask<T: DeserializeOwned>(state: &AppState, watched: &Watched, url: &str) -> Result<T> {
+    send(state, watched, url, "application/vnd.github+json")
+        .await?
+        .error_for_status()?
+        .json()
+        .await
+        .context("GitHub's answer has another form")
+}
+
+pub async fn send(
+    state: &AppState,
+    watched: &Watched,
+    url: &str,
+    accept: &str,
+) -> Result<reqwest::Response> {
     let mut request = state
         .http
         .get(url)
-        .header("Accept", "application/vnd.github+json")
+        .header("Accept", accept)
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-Agent", "patchhive-registry/0.1");
     if let Some(token) = &watched.token {
         request = request.bearer_auth(token);
     }
-    let answer = request.send().await?.error_for_status()?;
-    answer
-        .json()
-        .await
-        .context("GitHub's answer has another form")
+    Ok(request.send().await?)
 }
 
 fn record(detail: Detail, account: &str) -> PullRequest {
@@ -429,7 +471,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn pull(repository: &str, outcome: Outcome) -> (i64, PullRequest) {
+    fn pull(repository: &str, outcome: Outcome) -> (i64, i64, PullRequest) {
         let state = if outcome == Outcome::Open {
             "open"
         } else {
@@ -440,7 +482,7 @@ mod tests {
         if outcome == Outcome::Merged {
             detail.merged_at = Some("2026-07-02T00:00:00Z".into());
         }
-        (7, record(detail, "bot"))
+        (1, 7, record(detail, "bot"))
     }
 
     fn detail(repository: &str) -> Detail {
@@ -482,7 +524,7 @@ mod tests {
             pull("them/b", Open),
         ];
         all.extend((0..17).map(|_| pull("them/c", ClosedWithoutMerge)));
-        let view = summarize(all.clone(), &[], &own);
+        let view = summarize(all.clone(), BTreeMap::new(), &[], &own);
         assert_eq!((view.own.merged, view.own.opened), (1, 1));
         let others = &view.others;
         assert_eq!((others.opened, others.open, others.merged), (20, 1, 2));
@@ -490,7 +532,12 @@ mod tests {
         assert_eq!(others.repositories_helped, 1);
         assert_eq!(others.merged_percent, None);
         all.push(pull("them/c", ClosedWithoutMerge));
-        assert_eq!(summarize(all, &[], &own).others.merged_percent, Some(10));
+        assert_eq!(
+            summarize(all, BTreeMap::new(), &[], &own)
+                .others
+                .merged_percent,
+            Some(10)
+        );
     }
 
     #[test]
@@ -504,14 +551,24 @@ mod tests {
             .assert_repository_opt_out("them/old", 7, "them", "")
             .unwrap();
         let listed = store.repository_opt_outs_with_ids().unwrap();
-        let view = summarize(vec![pull("them/new", Outcome::Merged)], &listed, &[]);
+        let view = summarize(
+            vec![pull("them/new", Outcome::Merged)],
+            BTreeMap::new(),
+            &listed,
+            &[],
+        );
         assert_eq!((view.others.merged, view.not_named), (1, 1));
         assert!(view.pull_requests.is_empty());
         store
             .revoke_repository_opt_out("them/new", 7, "them")
             .unwrap();
         let listed = store.repository_opt_outs_with_ids().unwrap();
-        let view = summarize(vec![pull("them/new", Outcome::Merged)], &listed, &[]);
+        let view = summarize(
+            vec![pull("them/new", Outcome::Merged)],
+            BTreeMap::new(),
+            &listed,
+            &[],
+        );
         assert_eq!((view.pull_requests.len(), view.not_named), (1, 0));
     }
 }
