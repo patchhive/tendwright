@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{read_one, read_rows, read_saved, HistoryResult, Rows};
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 use crate::models::{HistoryItem, OverviewCounts, OverviewPayload, ReleaseReadinessResult};
 
@@ -87,12 +88,10 @@ pub fn save_run(run: &ReleaseReadinessResult) -> Result<()> {
     Ok(())
 }
 
-pub fn history(limit: usize) -> Vec<HistoryItem> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-
-    let mut stmt = match conn.prepare(
+pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, repo, branch, target_version, target_tag, decision,
                score, summary, created_at, updated_at, payload
@@ -100,67 +99,45 @@ pub fn history(limit: usize) -> Vec<HistoryItem> {
         ORDER BY created_at DESC
         LIMIT ?1
         "#,
-    ) {
-        Ok(stmt) => stmt,
-        Err(_) => return Vec::new(),
-    };
-
-    stmt.query_map([limit as i64], |row| {
-        let decision: String = row.get(5)?;
-        let summary: String = row.get(7)?;
-        let payload: String = row.get(10)?;
-        let saved_run = serde_json::from_str::<ReleaseReadinessResult>(&payload)
-            .ok()
-            .map(normalize_saved_run);
-        let summary = saved_run
-            .as_ref()
-            .map(|run| run.summary.clone())
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| normalize_saved_text(&summary));
-        let metrics = saved_run
-            .as_ref()
-            .map(|run| run.metrics.clone())
-            .unwrap_or_default();
-        Ok(HistoryItem {
-            id: row.get(0)?,
-            repo: row.get(1)?,
-            branch: row.get(2)?,
-            target_version: row.get(3)?,
-            target_tag: row.get(4)?,
-            status: decision.clone(),
-            decision,
-            score: row.get::<_, i64>(6)? as u32,
-            summary,
-            metrics,
-            created_at: row.get(8)?,
-            updated_at: row.get(9)?,
-        })
-    })
-    .map(|rows| rows.flatten().collect())
-    .unwrap_or_default()
+        [limit as i64],
+        |row| {
+            let decision: String = row.get(5)?;
+            let summary: String = row.get(7)?;
+            let payload: String = row.get(10)?;
+            let saved_run = normalize_saved_run(serde_json::from_str(&payload)?);
+            let summary = if saved_run.summary.trim().is_empty() {
+                normalize_saved_text(&summary)
+            } else {
+                saved_run.summary
+            };
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                repo: row.get(1)?,
+                branch: row.get(2)?,
+                target_version: row.get(3)?,
+                target_tag: row.get(4)?,
+                status: decision.clone(),
+                decision,
+                score: row.get::<_, i64>(6)? as u32,
+                summary,
+                metrics: saved_run.metrics,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        },
+    )
 }
 
-pub fn get_run(id: &str) -> Option<ReleaseReadinessResult> {
-    let conn = connect().ok()?;
-    let payload = conn
-        .query_row(
-            "SELECT payload FROM release_sentry_runs WHERE id = ?1 LIMIT 1",
-            [id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
-
-    serde_json::from_str(&payload).ok().map(normalize_saved_run)
+pub fn get_run(id: &str) -> HistoryResult<Option<ReleaseReadinessResult>> {
+    let conn = connect()?;
+    let sql = "SELECT payload FROM release_sentry_runs WHERE id = ?1 LIMIT 1";
+    Ok(read_saved(&conn, sql, [id])?.map(normalize_saved_run))
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    let Ok(conn) = connect() else {
-        return OverviewCounts::default();
-    };
-
-    conn.query_row(
+pub fn overview_counts() -> HistoryResult<OverviewCounts> {
+    let conn = connect()?;
+    let counts = read_one(
+        &conn,
         r#"
         SELECT
           COUNT(*) AS runs,
@@ -180,18 +157,21 @@ pub fn overview_counts() -> OverviewCounts {
                 hold: row.get::<_, i64>(4)? as u32,
             })
         },
-    )
-    .unwrap_or_default()
+    )?;
+    Ok(counts.unwrap_or_default())
 }
 
-pub fn overview() -> OverviewPayload {
-    OverviewPayload {
+/// The overview, and how many of its latest entries could not be read.
+pub fn overview() -> HistoryResult<(u32, OverviewPayload)> {
+    let recent = history(6)?;
+    let overview = OverviewPayload {
         product: "ReleaseSentry by PatchHive".into(),
         tagline: "Check release readiness with CI, tags, changelog, blocker, and release evidence."
             .into(),
-        counts: overview_counts(),
-        recent_runs: history(6),
-    }
+        counts: overview_counts()?,
+        recent_runs: recent.items,
+    };
+    Ok((recent.unreadable, overview))
 }
 
 fn normalize_saved_run(mut run: ReleaseReadinessResult) -> ReleaseReadinessResult {

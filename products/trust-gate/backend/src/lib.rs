@@ -48,10 +48,12 @@ use anyhow::Result;
 use axum::{
     http::StatusCode,
     middleware,
+    response::Response,
     routing::{delete, get, post},
     Json, Router,
 };
 use once_cell::sync::OnceCell;
+use patchhive_product_core::history::{flagged, HistoryResult, Rows};
 use patchhive_product_core::rate_limit::rate_limit_middleware;
 use patchhive_product_core::specialist_routes::{
     standard_specialist_router, SpecialistRouteHandlers,
@@ -193,8 +195,16 @@ async fn health() -> Json<serde_json::Value> {
         .get()
         .map(|checks| count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
-    let reviews = db::list_reviews().unwrap_or_default();
+    // Without an answer the counts are null, not zero.
+    let reviews = db::list_reviews().ok();
+    let review_count = db::review_count().ok();
+    let rule_count = db::rule_count().ok();
+    let template_count = db::template_count().ok();
+    let db_ok = reviews.is_some()
+        && review_count.is_some()
+        && rule_count.is_some()
+        && template_count.is_some()
+        && db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
@@ -204,10 +214,10 @@ async fn health() -> Json<serde_json::Value> {
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
         "version": env!("CARGO_PKG_VERSION"),
         "product": "TrustGate by PatchHive",
-        "review_count": db::review_count(),
-        "rules_count": db::rule_count(),
-        "template_count": db::template_count(),
-        "repo_count": pipeline::unique_repos(&reviews),
+        "review_count": review_count,
+        "rules_count": rule_count,
+        "template_count": template_count,
+        "repo_count": reviews.map(|reviews| pipeline::unique_repos(&reviews.items)),
         "auth_enabled": auth_enabled(),
         "config_errors": errors,
         "db_ok": db_ok,
@@ -236,39 +246,43 @@ async fn startup_checks_route() -> Json<serde_json::Value> {
     )
 }
 
-async fn overview() -> Json<serde_json::Value> {
-    let reviews = db::list_reviews().unwrap_or_default();
+async fn overview() -> HistoryResult<Response> {
+    let Rows {
+        items: reviews,
+        unreadable,
+    } = db::list_reviews()?;
     let decision_count = |recommendation: &str| {
         reviews
             .iter()
             .filter(|review| review.recommendation == recommendation)
             .count()
     };
-    Json(json!({
+    let overview = json!({
         "counts": {
             "reviews": reviews.len(),
             "repos": pipeline::unique_repos(&reviews),
             "safe": decision_count("safe"),
             "warn": decision_count("warn"),
             "block": decision_count("block"),
-            "rules": db::rule_count(),
-            "templates": db::template_count(),
+            "rules": db::rule_count()?,
+            "templates": db::template_count()?,
         }
-    }))
+    });
+    Ok(flagged(unreadable, overview))
 }
 
-async fn list_rules() -> Json<serde_json::Value> {
-    Json(json!({
-        "rules": db::list_rules().unwrap_or_default(),
-    }))
+async fn list_rules() -> HistoryResult<Json<serde_json::Value>> {
+    Ok(Json(json!({
+        "rules": db::list_rules()?,
+    })))
 }
 
-async fn list_templates() -> Json<serde_json::Value> {
-    Json(json!({
-        "templates": db::list_report_templates().unwrap_or_default(),
+async fn list_templates() -> HistoryResult<Json<serde_json::Value>> {
+    Ok(Json(json!({
+        "templates": db::list_report_templates()?,
         "defaults": ReportTemplateSet::default(),
         "variables": report_template_variables(),
-    }))
+    })))
 }
 
 async fn save_rules(

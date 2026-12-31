@@ -206,17 +206,6 @@ async fn nothing_is_spent_when_nothing_can_be_published(night: &Night) {
     assert!(reviews().is_empty(), "a check leaves no review behind");
 }
 
-/// The fork keeps the branch of an earlier pull request for the same issue.
-fn forget_pushed_branches(night: &Night) {
-    let script = "git for-each-ref --format='delete %(refname)' refs/heads | grep -v main | git update-ref --stdin";
-    let app = night.folder.join("app");
-    let done = std::process::Command::new("sh")
-        .args(["-c", script])
-        .current_dir(app)
-        .status();
-    assert!(done.unwrap().success());
-}
-
 async fn a_reviewed_draft_is_opened(night: &Night) {
     for entry in ["button", "schedule", "webhook"] {
         forget_pushed_branches(night);

@@ -11,7 +11,10 @@
 //! expanded over ten targets is ten dispatches through the same guard, not one
 //! privileged batch.
 
+use super::types::{history_unavailable, HiveApiError};
+use axum::response::Response;
 use axum::{extract::State, http::StatusCode, Json};
+use patchhive_product_core::history::flagged;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -750,8 +753,9 @@ fn compare_gate_values(actual: &Value, expected: &Value, operator: &str) -> Resu
     }
 }
 
-pub(super) async fn list_suite_runs() -> Json<crate::models::ApiEnvelope<Vec<SuiteRun>>> {
-    Json(ok(db::suite_runs(50)))
+pub(super) async fn list_suite_runs() -> Result<Response, HiveApiError> {
+    let rows = db::suite_runs(50).map_err(history_unavailable)?;
+    Ok(flagged(rows.unreadable, ok(rows.items)))
 }
 
 pub(super) async fn suite_run_detail(id: String) -> ApiResult<SuiteRun> {

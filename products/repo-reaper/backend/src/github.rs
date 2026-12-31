@@ -5,7 +5,7 @@ use patchhive_product_core::github_auth::{
     github_write_token, verify_github_token_value, REPO_REAPER_GITHUB_TOKEN_RW,
 };
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, USER_AGENT};
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -83,6 +83,20 @@ pub async fn gh_get(
         return Err(anyhow!("GitHub GET {path} -> {status}"));
     }
     Ok(resp.json().await?)
+}
+
+/// Like [`gh_get`], where "not found" is an answer.
+async fn gh_find(http: &Client, path: &str, token: Option<&str>) -> Result<Option<Value>> {
+    let resp = http
+        .get(format!("{}{path}", github_api_base()))
+        .headers(gh_headers(token)?)
+        .send()
+        .await?;
+    match resp.status() {
+        StatusCode::NOT_FOUND => Ok(None),
+        status if status.is_success() => Ok(Some(resp.json().await?)),
+        status => Err(anyhow!("GitHub GET {path} -> {status}")),
+    }
 }
 
 /// The last check before GitHub. A run can take long enough for an owner to opt out during it.
@@ -286,49 +300,45 @@ pub async fn gh_sync_fork(
     }
 }
 
+/// Whether the bot already has an open pull request or a pushed branch for this work.
+///
+/// An error means that nobody knows. A patch that is paid for then may not be publishable.
 pub async fn gh_check_duplicate(
     http: &Client,
     repo: &str,
     branch: &str,
-    bot_user: Option<&str>,
+    user: &str,
     token: Option<&str>,
-) -> bool {
-    let user = bot_user
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| std::env::var("BOT_GITHUB_USER").unwrap_or_default());
-    let repo_name = repo.split('/').nth(1).unwrap_or(repo);
+) -> Result<bool> {
     let head = format!("{user}:{branch}");
-
-    let prs = gh_get(
+    let open = gh_get(
         http,
         &format!("/repos/{repo}/pulls"),
         &[("state", "open"), ("head", &head)],
         token,
     )
-    .await;
-    if let Ok(v) = prs {
-        if v.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-            return true;
-        }
+    .await?;
+    if open.as_array().is_some_and(|pulls| !pulls.is_empty()) {
+        return Ok(true);
     }
 
-    let branches = gh_get(
-        http,
-        &format!("/repos/{user}/{repo_name}/branches"),
-        &[],
-        token,
-    )
-    .await;
-    if let Ok(v) = branches {
-        if v.as_array()
-            .into_iter()
-            .flatten()
-            .any(|b| b["name"].as_str() == Some(branch))
-        {
-            return true;
+    let name = repo.split('/').nth(1).unwrap_or(repo);
+    let mut fork = format!("{user}/{name}");
+    let Some(found) = gh_find(http, &format!("/repos/{fork}"), token).await? else {
+        return Ok(false);
+    };
+    // The bot can have forked another repository with this name. This one's fork is then called
+    // otherwise, and only GitHub knows how.
+    if let Some(parent) = found["parent"]["full_name"].as_str() {
+        if !parent.eq_ignore_ascii_case(repo) {
+            fork = gh_fork(http, repo, token, Some(user)).await?["full_name"]
+                .as_str()
+                .ok_or_else(|| anyhow!("GitHub did not name the fork of {repo}"))?
+                .to_string();
         }
     }
-    false
+    let path = format!("/repos/{fork}/git/ref/heads/{branch}");
+    Ok(gh_find(http, &path, token).await?.is_some())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,14 +373,30 @@ fn open_linked_pr_from_issue(issue: &Value) -> Option<OpenLinkedPr> {
     })
 }
 
-fn pr_number_from_url(url: &str) -> Option<i64> {
-    let (_, tail) = url.split_once("/pulls/")?;
-    tail.split(|ch: char| !ch.is_ascii_digit())
-        .next()
-        .and_then(|value| value.parse::<i64>().ok())
+/// The repository and number in a pull request's address, on the site or in the API.
+fn pull_from_url(url: &str) -> Option<(String, i64)> {
+    let (before, tail) = url
+        .split_once("/pulls/")
+        .or_else(|| url.split_once("/pull/"))?;
+    let digits = tail.split(|ch: char| !ch.is_ascii_digit()).next()?;
+    Some((repo_at_end(before)?, digits.parse().ok()?))
 }
 
-fn collect_linked_pr_candidates(event: &Value, candidates: &mut BTreeSet<i64>) {
+fn repo_at_end(path: &str) -> Option<String> {
+    let mut parts = path.rsplit('/');
+    let (name, owner) = (parts.next()?, parts.next()?);
+    (!name.is_empty() && !owner.is_empty()).then(|| format!("{owner}/{name}"))
+}
+
+/// Whether a pull request that mentions the issue is in the issue's own repository.
+///
+/// A number means nothing in another one. `ours` holds more than one name after a rename.
+fn is_ours(url: &str, ours: &[String]) -> bool {
+    pull_from_url(url)
+        .is_none_or(|(repo, _)| ours.iter().any(|name| name.eq_ignore_ascii_case(&repo)))
+}
+
+fn collect_linked_pr_candidates(event: &Value, ours: &[String], candidates: &mut BTreeSet<i64>) {
     for value in [
         &event["source"]["issue"]["pull_request"]["url"],
         &event["source"]["issue"]["html_url"],
@@ -380,25 +406,38 @@ fn collect_linked_pr_candidates(event: &Value, candidates: &mut BTreeSet<i64>) {
         &event["pull_request"]["html_url"],
     ] {
         if let Some(url) = value.as_str() {
-            if let Some(number) = pr_number_from_url(url) {
+            if let Some((_, number)) = pull_from_url(url).filter(|_| is_ours(url, ours)) {
                 candidates.insert(number);
             }
         }
     }
 }
 
-fn open_linked_pr_from_timeline_event(event: &Value) -> Option<OpenLinkedPr> {
-    open_linked_pr_from_issue(&event["source"]["issue"])
-        .or_else(|| open_linked_pr_from_issue(&event["subject"]))
-        .or_else(|| open_linked_pr_from_issue(&event["pull_request"]))
+fn open_linked_pr_from_timeline_event(event: &Value, ours: &[String]) -> Option<OpenLinkedPr> {
+    [
+        &event["source"]["issue"],
+        &event["subject"],
+        &event["pull_request"],
+    ]
+    .into_iter()
+    .filter_map(open_linked_pr_from_issue)
+    .find(|pr| is_ours(&pr.html_url, ours))
 }
 
 pub async fn gh_find_open_linked_pr(
     http: &Client,
     repo: &str,
     number: i64,
+    issue_url: &str,
     token: Option<&str>,
 ) -> Result<Option<OpenLinkedPr>> {
+    // After a rename GitHub answers to the old name, and writes the new one.
+    let mut ours = vec![repo.to_string()];
+    ours.extend(
+        issue_url
+            .split_once("/issues/")
+            .and_then(|(before, _)| repo_at_end(before)),
+    );
     let timeline = gh_get(
         http,
         &format!("/repos/{repo}/issues/{number}/timeline"),
@@ -409,10 +448,10 @@ pub async fn gh_find_open_linked_pr(
 
     let mut candidates = BTreeSet::new();
     for event in timeline.as_array().into_iter().flatten() {
-        if let Some(pr) = open_linked_pr_from_timeline_event(event) {
+        if let Some(pr) = open_linked_pr_from_timeline_event(event, &ours) {
             return Ok(Some(pr));
         }
-        collect_linked_pr_candidates(event, &mut candidates);
+        collect_linked_pr_candidates(event, &ours, &mut candidates);
     }
 
     let client = pr_client(http, token);
@@ -706,6 +745,11 @@ mod tests {
     use serde_json::json;
     use std::collections::BTreeSet;
 
+    /// GitHub writes a repository's name the way its owner does.
+    fn ours() -> Vec<String> {
+        vec!["Acme/Project".into()]
+    }
+
     #[test]
     fn github_token_is_trimmed_before_header_construction() {
         let headers = gh_headers(Some("  github-token  ")).expect("valid headers");
@@ -740,7 +784,8 @@ mod tests {
             }
         });
 
-        let pr = open_linked_pr_from_timeline_event(&event).expect("open PR should be detected");
+        let pr = open_linked_pr_from_timeline_event(&event, &ours())
+            .expect("open PR should be detected");
         assert_eq!(pr.number, 42);
         assert_eq!(pr.title, "fix existing bug");
         assert_eq!(pr.html_url, "https://github.com/acme/project/pull/42");
@@ -764,8 +809,26 @@ mod tests {
         });
         let mut candidates = BTreeSet::new();
 
-        assert!(open_linked_pr_from_timeline_event(&event).is_none());
-        collect_linked_pr_candidates(&event, &mut candidates);
+        assert!(open_linked_pr_from_timeline_event(&event, &ours()).is_none());
+        collect_linked_pr_candidates(&event, &ours(), &mut candidates);
         assert!(candidates.contains(&42));
+    }
+
+    #[test]
+    fn a_pull_request_in_another_repository_is_no_answer() {
+        for state in ["open", "closed"] {
+            let event = json!({ "source": { "issue": {
+                "number": 42, "title": "mentions it", "state": state,
+                "html_url": "https://github.com/acme/other/pull/42",
+                "pull_request": { "url": "https://api.github.com/repos/acme/other/pulls/42" },
+            } } });
+            let mut candidates = BTreeSet::new();
+            collect_linked_pr_candidates(&event, &ours(), &mut candidates);
+            assert!(candidates.is_empty(), "{state}");
+            assert!(
+                open_linked_pr_from_timeline_event(&event, &ours()).is_none(),
+                "{state}"
+            );
+        }
     }
 }

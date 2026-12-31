@@ -171,7 +171,7 @@ function ChecksDetails({ health }) {
           <Chip tone={health.remote_fs_enabled ? "warn" : "ok"}>{health.remote_fs_enabled ? "remote FS enabled" : "localhost only"}</Chip>
           <Chip>{countLabel(health.scan_count, "scan")}</Chip>
           <Chip>{countLabel(health.repo_count, "repo")}</Chip>
-          <Chip>{health.schedules?.enabled || 0} active schedules</Chip>
+          <Chip>{health.schedules?.enabled ?? "—"} active schedules</Chip>
         </div>
         <div className="mt-3 flex flex-wrap gap-2"><Chip tone="ok">{countLabel(health.high_safety_count, "high-confidence candidate")}</Chip><Chip tone="warn">{countLabel(health.medium_safety_count, "review candidate")}</Chip></div>
       </article>

@@ -244,7 +244,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 
 | Method | Path | Handler | Description |
 |---|---|---|---|
-| POST | `/ingest` | `pipeline::ingest` | Ingest repo history from GitHub. Body: `IngestParams { repo, merged_pr_limit, issue_limit, since_days }`. Returns `IngestRecord`. |
+| POST | `/ingest` | `pipeline::ingest` | Ingest repo history from GitHub. Body: `IngestParams { repo, merged_pr_limit, issue_limit, since_days }`. Returns `IngestRecord`. Answers 403 for a repository that is excluded or opted out. |
 
 **Request shape** (`POST /ingest`):
 ```json

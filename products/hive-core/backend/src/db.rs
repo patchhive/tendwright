@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use std::collections::{BTreeMap, HashMap};
 
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
 use patchhive_product_core::hivecore_kernel::{
     evaluate_autonomy, evaluate_resource_admission, AdmissionDecision, AdmissionEvidence,
     AdmissionRequirements, AiBudgetReservationState, AiSpendEvidence, DrainState,
@@ -1124,14 +1125,20 @@ pub fn complete_suite_snapshot_cycle(
 ) -> rusqlite::Result<()> {
     let mut conn = connect()?;
     let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut runs_observed_at = runs_observed_at(&transaction)?;
     transaction.execute("DELETE FROM hive_core_product_snapshots", [])?;
     transaction.execute("DELETE FROM hive_core_product_run_snapshots", [])?;
     for product in products {
+        let mut product = product.clone();
+        product.health.runs_observed_at = match product.health.runs {
+            crate::models::Observation::Observed { .. } => Some(product.health.checked_at.clone()),
+            _ => runs_observed_at.remove(&product.slug),
+        };
         transaction.execute(
             "INSERT INTO hive_core_product_snapshots
              (product_slug, cycle_id, captured_at, snapshot_json)
              VALUES (?1, ?2, ?3, ?4)",
-            params![product.slug, cycle_id, completed_at, json_string(product)?],
+            params![product.slug, cycle_id, completed_at, json_string(&product)?],
         )?;
         let runs = match &product.health.runs {
             crate::models::Observation::Observed { .. } => {
@@ -1157,6 +1164,12 @@ pub fn complete_suite_snapshot_cycle(
             legacy_api_key_configured: product.legacy_api_key_configured,
             checked_at: product.health.checked_at.clone(),
             runs,
+            unreadable_runs: product
+                .health
+                .runs
+                .value()
+                .map_or(0, |evidence| evidence.unreadable_runs),
+            runs_observed_at: product.health.runs_observed_at.clone(),
         };
         transaction.execute(
             "INSERT INTO hive_core_product_run_snapshots
@@ -1198,6 +1211,19 @@ pub fn complete_suite_snapshot_cycle(
         [],
     )?;
     transaction.commit()
+}
+
+/// When each product's run history was last read. A snapshot that cannot be read has no say.
+fn runs_observed_at(conn: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+    let mut statement = conn.prepare(
+        "SELECT product_slug, json_extract(snapshot_json, '$.health.runs_observed_at')
+         FROM hive_core_product_snapshots WHERE json_valid(snapshot_json)",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    rows.filter_map(|row| row.map(|(slug, at)| Some((slug, at?))).transpose())
+        .collect()
 }
 
 pub fn fail_suite_snapshot_cycle(
@@ -2403,7 +2429,7 @@ fn write_action_event(conn: &Connection, event: &ProductActionEvent) -> rusqlite
     Ok(())
 }
 
-pub fn recent_action_events(limit: u32) -> rusqlite::Result<Vec<ProductActionEvent>> {
+pub fn recent_action_events(limit: u32) -> HistoryResult<Rows<ProductActionEvent>> {
     let conn = connect()?;
     load_action_events(&conn, limit)
 }
@@ -2662,11 +2688,8 @@ pub fn approval_ttl_hours() -> u32 {
 /// repositories. Collapsing happens here so nothing in the store is invisible to
 /// the editor — an allowlist entry or a public opt-out that the UI could not see
 /// would be silently dropped the next time an operator pressed save.
-pub fn repository_policies() -> Vec<RepositoryPolicy> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-    collapse_policies(&repo_policy::list(&conn).unwrap_or_default())
+pub fn repository_policies() -> Result<Vec<RepositoryPolicy>> {
+    Ok(collapse_policies(&repo_policy::list(&*connect()?)?))
 }
 
 fn collapse_policies(entries: &[repo_policy::RepoPolicyEntry]) -> Vec<RepositoryPolicy> {
@@ -3328,36 +3351,30 @@ pub fn record_runbook_run(run: &RunbookRun) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub fn runbook_runs(limit: u32) -> Vec<RunbookRun> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-    load_runbook_runs(&conn, limit).unwrap_or_default()
-}
-
-fn load_runbook_runs(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<RunbookRun>> {
-    let mut stmt = conn.prepare(
+pub fn runbook_runs(limit: u32) -> HistoryResult<Rows<RunbookRun>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, product_slug, product_title, status, started_at, finished_at, summary, steps_json
         FROM hive_core_runbook_runs
         ORDER BY started_at DESC
         LIMIT ?1
         "#,
-    )?;
-    let rows = stmt.query_map([limit], |row| {
-        let steps_json: String = row.get(7)?;
-        Ok(RunbookRun {
-            id: row.get(0)?,
-            product_slug: row.get(1)?,
-            product_title: row.get(2)?,
-            status: row.get(3)?,
-            started_at: row.get(4)?,
-            finished_at: row.get(5)?,
-            summary: row.get(6)?,
-            steps: serde_json::from_str(&steps_json).unwrap_or_default(),
-        })
-    })?;
-    rows.collect()
+        [limit],
+        |row| {
+            Ok(RunbookRun {
+                id: row.get(0)?,
+                product_slug: row.get(1)?,
+                product_title: row.get(2)?,
+                status: row.get(3)?,
+                started_at: row.get(4)?,
+                finished_at: row.get(5)?,
+                summary: row.get(6)?,
+                steps: json_column(row, 7)?,
+            })
+        },
+    )
 }
 
 pub fn latest_first_stack_smoke_run() -> Option<FirstStackSmokeRun> {
@@ -5209,13 +5226,14 @@ fn action_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProductAct
     })
 }
 
-fn load_action_events(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<ProductActionEvent>> {
-    let mut stmt = conn.prepare(&format!(
+fn load_action_events(conn: &Connection, limit: u32) -> HistoryResult<Rows<ProductActionEvent>> {
+    let sql = format!(
         "SELECT {ACTION_EVENT_COLUMNS} FROM product_action_events
          ORDER BY created_at DESC LIMIT ?1"
-    ))?;
-    let rows = stmt.query_map([limit.clamp(1, 100)], action_event_from_row)?;
-    Ok(rows.flatten().collect())
+    );
+    read_rows(conn, &sql, [limit.clamp(1, 100)], |row| {
+        Ok(action_event_from_row(row)?)
+    })
 }
 
 fn load_action_event(conn: &Connection, id: &str) -> rusqlite::Result<Option<ProductActionEvent>> {
@@ -6781,7 +6799,9 @@ mod tests {
         )
         .expect("event should insert");
 
-        let events = load_action_events(&conn, 10).expect("events should load");
+        let events = load_action_events(&conn, 10)
+            .expect("events should load")
+            .items;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].product_slug, "signal-hive");
         assert_eq!(events[0].response_json["ok"], true);

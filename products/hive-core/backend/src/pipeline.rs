@@ -1,6 +1,7 @@
 #[cfg(test)]
 use std::collections::HashMap;
 
+use patchhive_product_core::history::{HistoryResult, Rows};
 use serde_json::{json, Value};
 
 #[cfg(test)]
@@ -67,8 +68,10 @@ pub use work_ledger::{
     propose_work, work_item_detail,
 };
 
-fn hive_core_action_run_values(limit: u32) -> rusqlite::Result<Vec<Value>> {
-    Ok(crate::db::recent_action_events(limit)?
+fn hive_core_action_run_values(limit: u32) -> HistoryResult<Rows<Value>> {
+    let events = crate::db::recent_action_events(limit)?;
+    let items = events
+        .items
         .into_iter()
         .map(|event| {
             let summary = if event.error.is_empty() {
@@ -94,7 +97,11 @@ fn hive_core_action_run_values(limit: u32) -> rusqlite::Result<Vec<Value>> {
                 "raw": event,
             })
         })
-        .collect())
+        .collect();
+    Ok(Rows {
+        items,
+        unreadable: events.unreadable,
+    })
 }
 
 #[cfg(test)]
@@ -155,6 +162,7 @@ mod tests {
 
     fn unobserved_health(status: ProductHealthStatus) -> ProductHealthSnapshot {
         ProductHealthSnapshot {
+            runs_observed_at: None,
             status,
             health_endpoint: Observation::not_observed("test fixture"),
             version: Observation::not_observed("test fixture"),

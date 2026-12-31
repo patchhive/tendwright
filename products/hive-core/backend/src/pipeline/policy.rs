@@ -19,6 +19,7 @@ use crate::{
 };
 
 use super::api_error;
+use super::types::{history_unavailable, HiveApiError};
 
 type ApiResult<T> = Result<
     Json<crate::models::ApiEnvelope<T>>,
@@ -27,9 +28,8 @@ type ApiResult<T> = Result<
 type InternalApiError = Box<(StatusCode, Json<crate::models::ApiEnvelope<Value>>)>;
 type InternalApiResult<T> = Result<T, InternalApiError>;
 
-pub(super) async fn repository_policies(
-) -> Json<crate::models::ApiEnvelope<RepositoryPoliciesResponse>> {
-    Json(ok(repository_policies_response()))
+pub(super) async fn repository_policies() -> ApiResult<RepositoryPoliciesResponse> {
+    Ok(Json(ok(repository_policies_response()?)))
 }
 
 pub(super) async fn save_repository_policies(
@@ -78,10 +78,10 @@ pub(super) async fn save_repository_policies(
             format!("HiveCore could not save repository policies: {err}"),
         )
     })?;
-    Ok(Json(ok(repository_policies_response())))
+    Ok(Json(ok(repository_policies_response()?)))
 }
 
-fn repository_policies_response() -> RepositoryPoliciesResponse {
+fn repository_policies_response() -> Result<RepositoryPoliciesResponse, HiveApiError> {
     let public_opt_out_sync = match db::public_opt_out_list_status() {
         Ok(Some(state)) => Observation::observed(state),
         Ok(None) => Observation::not_observed("The public opt-out list has not been read yet."),
@@ -89,10 +89,10 @@ fn repository_policies_response() -> RepositoryPoliciesResponse {
             "Could not read the state of the public opt-out list: {error:#}"
         )),
     };
-    RepositoryPoliciesResponse {
-        policies: db::repository_policies(),
+    Ok(RepositoryPoliciesResponse {
+        policies: db::repository_policies().map_err(history_unavailable)?,
         public_opt_out_sync,
-    }
+    })
 }
 
 pub(super) async fn repository_policy_check(

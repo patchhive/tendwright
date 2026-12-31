@@ -274,8 +274,17 @@ key. RepoReaper fails closed if that configured control plane cannot answer.
 Without a HiveCore URL, RepoReaper deliberately retains standalone behavior so
 independent product deployments do not become unusable by accident.
 
+Every product refuses an excluded repository before it asks GitHub or an AI
+anything about it, with or without HiveCore. RepoMemory refuses to read its
+history, and still answers from what it saved earlier. A test calls every route
+of every product that goes to a repository
+(`services/patchhive-backend/tests/excluded_repositories.rs`).
+
+An operator's own opt-out and a verified public one are kept apart. When the
+owner takes the public one back, the operator's own still counts. A "please
+stop" on a pull request counts whether that pull request is open or closed.
+
 Not yet implemented:
 
-- the public `patchhive.dev` form over the Registry's verified owner API;
-- the public opt-out list and the repository policy in RepoMemory; and
+- the public `patchhive.dev` form over the Registry's verified owner API; and
 - rolling daily or weekly creation-rate limits separate from concurrent slots.

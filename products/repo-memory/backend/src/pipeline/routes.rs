@@ -4,9 +4,11 @@ use anyhow::Result;
 use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
+    response::Response,
     Json,
 };
 use patchhive_product_core::contract;
+use patchhive_product_core::history::{flagged, HistoryError, HistoryResult};
 use serde_json::json;
 
 use crate::{
@@ -18,8 +20,8 @@ use crate::{
     },
     db, github,
     models::{
-        ContextRequest, ContextResponse, HistoryItem, IngestParams, IngestRecord,
-        MemoryCurationUpdate, OverviewPayload, RunDiffResponse,
+        ContextRequest, ContextResponse, IngestParams, IngestRecord, MemoryCurationUpdate,
+        OverviewPayload, RunDiffResponse,
     },
     state::AppState,
     STARTUP_CHECKS,
@@ -191,9 +193,9 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     ))
 }
 
-pub async fn runs() -> Json<contract::ProductRunsResponse> {
-    let items = db::list_history(None).unwrap_or_default();
-    Json(contract::runs_from_history("repo-memory", items))
+pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
+    let history = db::list_history(None)?;
+    Ok(Json(contract::runs_from_history("repo-memory", history)))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {
@@ -273,7 +275,9 @@ pub async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
         .get()
         .map(|checks| patchhive_product_core::startup::count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
+    // Without an answer the counts are null, not zero.
+    let counts = db::overview_counts().ok();
+    let db_ok = counts.is_some() && db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
@@ -287,7 +291,7 @@ pub async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
         "config_errors": errors,
         "db_ok": db_ok,
         "db_path": db::db_path(),
-        "counts": db::overview_counts(),
+        "counts": counts,
         "github_ready": github_verified,
         "github": {
             "token_configured": patchhive_product_core::github_auth::github_token_configured(),
@@ -298,16 +302,21 @@ pub async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
 }
 
 pub async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(
+        json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
+            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            db::db_path().as_ref(),
+        )}),
+    )
 }
 
 pub async fn overview() -> JsonResult<OverviewPayload> {
     let payload = OverviewPayload {
         product: "RepoMemory by PatchHive".into(),
         tagline: "Turn merged history and review pain into durable repo memory.".into(),
-        counts: db::overview_counts(),
-        repos: db::list_known_repos().map_err(internal_error)?,
-        featured_memories: db::featured_memories(8).map_err(internal_error)?,
+        counts: db::overview_counts().map_err(HistoryError::from)?,
+        repos: db::list_known_repos().map_err(HistoryError::from)?,
+        featured_memories: db::featured_memories(8).map_err(HistoryError::from)?,
     };
 
     Ok(Json(payload))
@@ -363,8 +372,8 @@ pub async fn curate_memory(
 pub async fn context(Json(request): Json<ContextRequest>) -> JsonResult<ContextResponse> {
     let repo = checked_repo(&request.repo)?;
 
-    let latest = db::list_history(Some(&repo))
-        .map_err(internal_error)?
+    let latest = db::list_history(Some(&repo))?
+        .items
         .into_iter()
         .next()
         .ok_or_else(|| not_found("RepoMemory has no ingested history for that repo yet."))?;
@@ -455,14 +464,16 @@ pub async fn context(Json(request): Json<ContextRequest>) -> JsonResult<ContextR
     }))
 }
 
-pub async fn history(Query(query): Query<HistoryQuery>) -> JsonResult<serde_json::Value> {
-    let items: Vec<HistoryItem> =
-        db::list_history(query.repo.as_deref()).map_err(internal_error)?;
-    Ok(Json(json!({ "history": items })))
+pub async fn history(Query(query): Query<HistoryQuery>) -> HistoryResult<Response> {
+    let history = db::list_history(query.repo.as_deref())?;
+    Ok(flagged(
+        history.unreadable,
+        json!({ "history": history.items }),
+    ))
 }
 
 pub async fn history_detail(Path(id): Path<String>) -> JsonResult<IngestRecord> {
-    match db::get_history(&id).map_err(internal_error)? {
+    match db::get_history(&id).map_err(HistoryError::from)? {
         Some(run) => Ok(Json(run)),
         None => Err(not_found("RepoMemory run not found.")),
     }
@@ -470,18 +481,18 @@ pub async fn history_detail(Path(id): Path<String>) -> JsonResult<IngestRecord> 
 
 pub async fn history_diff(Path(id): Path<String>) -> JsonResult<RunDiffResponse> {
     let current = db::get_history(&id)
-        .map_err(internal_error)?
+        .map_err(HistoryError::from)?
         .ok_or_else(|| not_found("RepoMemory run not found."))?;
 
-    let previous = db::list_history(Some(&current.repo))
-        .map_err(internal_error)?
+    let previous = db::list_history(Some(&current.repo))?
+        .items
         .into_iter()
         .skip_while(|item| item.id != current.id)
         .nth(1)
         .map(|item| item.id)
         .map(|previous_id| {
             db::get_history(&previous_id)
-                .map_err(internal_error)?
+                .map_err(HistoryError::from)?
                 .ok_or_else(|| not_found("RepoMemory previous run not found."))
         })
         .transpose()?;
@@ -490,7 +501,7 @@ pub async fn history_diff(Path(id): Path<String>) -> JsonResult<RunDiffResponse>
 }
 
 pub async fn prompt_pack(Path(id): Path<String>) -> JsonResult<serde_json::Value> {
-    match db::get_history(&id).map_err(internal_error)? {
+    match db::get_history(&id).map_err(HistoryError::from)? {
         Some(run) => Ok(Json(json!({
             "id": run.id,
             "repo": run.repo,
@@ -506,6 +517,13 @@ pub async fn ingest(
 ) -> JsonResult<IngestRecord> {
     let mut params = params.normalized();
     params.repo = checked_repo(&params.repo)?;
+    let decision = db::repository_allowed(&params.repo).map_err(internal_from_anyhow)?;
+    if !decision.allowed {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": decision.reason })),
+        ));
+    }
 
     let pulls = github::fetch_merged_pull_requests(
         &state.http,

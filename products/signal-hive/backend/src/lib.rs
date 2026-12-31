@@ -49,6 +49,7 @@ use axum::{
     Json, Router,
 };
 use once_cell::sync::OnceCell;
+use patchhive_product_core::history::HistoryResult;
 use patchhive_product_core::rate_limit::rate_limit_middleware;
 use patchhive_product_core::specialist_routes::{
     standard_specialist_router, SpecialistRouteHandlers,
@@ -191,37 +192,38 @@ async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
         .get()
         .map(|checks| count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
         .unwrap_or(false);
-    let repo_lists = db::list_repo_lists().unwrap_or_default();
-    let schedules = db::list_scan_schedules().unwrap_or_default();
-    let allowlist_count = repo_lists
-        .iter()
-        .filter(|row| row.list_type == "allowlist")
-        .count();
-    let denylist_count = repo_lists
-        .iter()
-        .filter(|row| row.list_type == "denylist")
-        .count();
-    let opt_out_count = repo_lists
-        .iter()
-        .filter(|row| row.list_type == "opt_out")
-        .count();
-    let enabled_schedule_count = schedules.iter().filter(|schedule| schedule.enabled).count();
-    let next_run_at = schedules
-        .iter()
-        .filter(|schedule| schedule.enabled)
-        .map(|schedule| schedule.next_run_at.clone())
-        .min();
+    // Without an answer the counts are null, not zero.
+    let scan_count = db::scan_count().ok();
+    let repo_lists = db::list_repo_lists().ok();
+    let schedules = db::list_scan_schedules().ok();
+    let db_ok =
+        scan_count.is_some() && repo_lists.is_some() && schedules.is_some() && db::health_check();
+    let repo_lists = repo_lists.map(|rows| {
+        let count = |kind: &str| rows.iter().filter(|row| row.list_type == kind).count();
+        json!({
+            "allowlist": count("allowlist"),
+            "denylist": count("denylist"),
+            "opt_out": count("opt_out"),
+        })
+    });
+    let schedules = schedules.map(|schedules| {
+        let enabled = || schedules.iter().filter(|schedule| schedule.enabled);
+        json!({
+            "total": schedules.len(),
+            "enabled": enabled().count(),
+            "next_run_at": enabled().map(|schedule| schedule.next_run_at.clone()).min(),
+        })
+    });
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
         "version": env!("CARGO_PKG_VERSION"),
         "product": "SignalHive by PatchHive",
-        "scan_count": db::scan_count(),
+        "scan_count": scan_count,
         "auth_enabled": auth_enabled(),
         "config_errors": errors,
         "db_ok": db_ok,
@@ -232,16 +234,8 @@ async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
             "token_verified": github_verified,
         },
         "read_only": true,
-        "repo_lists": {
-            "allowlist": allowlist_count,
-            "denylist": denylist_count,
-            "opt_out": opt_out_count,
-        },
-        "schedules": {
-            "total": schedules.len(),
-            "enabled": enabled_schedule_count,
-            "next_run_at": next_run_at,
-        },
+        "repo_lists": repo_lists,
+        "schedules": schedules,
     }))
 }
 
@@ -254,28 +248,28 @@ async fn startup_checks_route() -> Json<serde_json::Value> {
     )
 }
 
-async fn repo_lists() -> Json<serde_json::Value> {
-    Json(json!({
-        "repos": db::list_repo_lists().unwrap_or_default(),
-    }))
+async fn repo_lists() -> HistoryResult<Json<serde_json::Value>> {
+    Ok(Json(json!({
+        "repos": db::list_repo_lists()?,
+    })))
 }
 
-async fn scan_presets() -> Json<serde_json::Value> {
-    Json(json!({
-        "presets": db::list_scan_presets().unwrap_or_default(),
-    }))
+async fn scan_presets() -> HistoryResult<Json<serde_json::Value>> {
+    Ok(Json(json!({
+        "presets": db::list_scan_presets()?,
+    })))
 }
 
-async fn scan_schedules() -> Json<serde_json::Value> {
-    let schedules = db::list_scan_schedules().unwrap_or_default();
+async fn scan_schedules() -> HistoryResult<Json<serde_json::Value>> {
+    let schedules = db::list_scan_schedules()?;
     let suite_schedules = schedules
         .iter()
         .map(crate::models::ScanSchedule::to_suite_schedule_record)
         .collect::<Vec<_>>();
-    Json(json!({
+    Ok(Json(json!({
         "schedules": schedules,
         "suite_schedules": suite_schedules,
-    }))
+    })))
 }
 
 #[derive(serde::Deserialize)]

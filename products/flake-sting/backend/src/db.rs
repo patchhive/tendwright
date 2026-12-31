@@ -1,9 +1,12 @@
 use anyhow::{Context, Result};
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{read_one, read_rows, read_saved, HistoryResult, Rows};
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 
-use crate::models::{compute_trend, FlakeScanResult, HistoryItem, OverviewCounts, OverviewPayload};
+use crate::models::{
+    compute_trend, FlakeScanResult, FlakeTrend, HistoryItem, OverviewCounts, OverviewPayload,
+};
 
 static DB_POOL: Lazy<SqlitePool> = Lazy::new(|| {
     SqlitePool::new(db_path(), "FlakeSting").with_pool_size_env("FLAKE_STING_DB_POOL_SIZE")
@@ -81,12 +84,10 @@ pub fn save_scan(scan: &FlakeScanResult) -> Result<()> {
     Ok(())
 }
 
-pub fn history(limit: usize) -> Vec<HistoryItem> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-
-    let mut stmt = match conn.prepare(
+pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, repo, branch, workflow_name, summary,
                flaky_signals, quarantine_candidates, created_at, payload
@@ -94,74 +95,43 @@ pub fn history(limit: usize) -> Vec<HistoryItem> {
         ORDER BY created_at DESC
         LIMIT ?1
         "#,
-    ) {
-        Ok(stmt) => stmt,
-        Err(_) => return Vec::new(),
-    };
-
-    stmt.query_map([limit as i64], |row| {
-        Ok(HistoryItem {
-            id: row.get(0)?,
-            repo: row.get(1)?,
-            branch: row.get(2)?,
-            workflow_name: row.get(3)?,
-            summary: row.get(4)?,
-            flaky_signals: row.get::<_, i64>(5)? as u32,
-            quarantine_candidates: row.get::<_, i64>(6)? as u32,
-            created_at: row.get(7)?,
-            trend: serde_json::from_str::<FlakeScanResult>(&row.get::<_, String>(8)?)
-                .ok()
-                .and_then(|scan| {
-                    previous_comparable_scan_before(
-                        &conn,
-                        &scan.repo,
-                        &scan.branch,
-                        &scan.workflow_name,
-                        &scan.created_at,
-                    )
-                    .and_then(|previous| compute_trend(&scan, Some(&previous)))
-                }),
-        })
-    })
-    .map(|rows| rows.flatten().collect())
-    .unwrap_or_default()
-}
-
-pub fn get_scan(id: &str) -> Option<FlakeScanResult> {
-    let conn = connect().ok()?;
-    let payload = conn
-        .query_row(
-            "SELECT payload FROM flake_scans WHERE id = ?1 LIMIT 1",
-            [id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
-    let mut scan = serde_json::from_str::<FlakeScanResult>(&payload).ok()?;
-    scan.trend = previous_comparable_scan_before(
-        &conn,
-        &scan.repo,
-        &scan.branch,
-        &scan.workflow_name,
-        &scan.created_at,
+        [limit as i64],
+        |row| {
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                repo: row.get(1)?,
+                branch: row.get(2)?,
+                workflow_name: row.get(3)?,
+                summary: row.get(4)?,
+                flaky_signals: row.get::<_, i64>(5)? as u32,
+                quarantine_candidates: row.get::<_, i64>(6)? as u32,
+                created_at: row.get(7)?,
+                trend: trend(&conn, &serde_json::from_str(&row.get::<_, String>(8)?)?),
+            })
+        },
     )
-    .and_then(|previous| compute_trend(&scan, Some(&previous)));
-    Some(scan)
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    let Ok(conn) = connect() else {
-        return OverviewCounts::default();
+pub fn get_scan(id: &str) -> HistoryResult<Option<FlakeScanResult>> {
+    let conn = connect()?;
+    let sql = "SELECT payload FROM flake_scans WHERE id = ?1 LIMIT 1";
+    let Some(mut scan) = read_saved::<FlakeScanResult>(&conn, sql, [id])? else {
+        return Ok(None);
     };
+    scan.trend = trend(&conn, &scan);
+    Ok(Some(scan))
+}
 
-    conn.query_row(
+pub fn overview_counts() -> HistoryResult<OverviewCounts> {
+    let conn = connect()?;
+    let counts = read_one(
+        &conn,
         r#"
         SELECT
           COUNT(*) AS scans,
           COUNT(DISTINCT repo) AS repos,
-          COALESCE(SUM(flaky_signals), 0) AS flaky_signals,
-          COALESCE(SUM(quarantine_candidates), 0) AS quarantine_candidates
+          COALESCE(SUM(CAST(flaky_signals AS INTEGER)), 0) AS flaky_signals,
+          COALESCE(SUM(CAST(quarantine_candidates AS INTEGER)), 0) AS quarantine_candidates
         FROM flake_scans
         "#,
         [],
@@ -173,17 +143,20 @@ pub fn overview_counts() -> OverviewCounts {
                 quarantine_candidates: row.get::<_, i64>(3)? as u32,
             })
         },
-    )
-    .unwrap_or_default()
+    )?;
+    Ok(counts.unwrap_or_default())
 }
 
-pub fn overview() -> OverviewPayload {
-    OverviewPayload {
+/// The overview, and how many of its latest entries could not be read.
+pub fn overview() -> HistoryResult<(u32, OverviewPayload)> {
+    let recent = history(6)?;
+    let overview = OverviewPayload {
         product: "FlakeSting by PatchHive".into(),
         tagline: "Detect, isolate, and explain flaky CI patterns before unreliable checks erode team trust.".into(),
-        counts: overview_counts(),
-        recent_scans: history(6),
-    }
+        counts: overview_counts()?,
+        recent_scans: recent.items,
+    };
+    Ok((recent.unreadable, overview))
 }
 
 pub fn latest_comparable_scan(
@@ -201,23 +174,31 @@ fn latest_comparable_scan_conn(
     branch: &str,
     workflow_name: &str,
 ) -> Option<FlakeScanResult> {
-    let payload = conn
-        .query_row(
-            r#"
+    read_saved(
+        conn,
+        r#"
             SELECT payload
             FROM flake_scans
             WHERE repo = ?1 AND branch = ?2 AND workflow_name = ?3
             ORDER BY created_at DESC
             LIMIT 1
             "#,
-            params![repo, branch, workflow_name],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
+        params![repo, branch, workflow_name],
+    )
+    .ok()
+    .flatten()
+}
 
-    serde_json::from_str(&payload).ok()
+/// How this scan compares with the one before it. A scan without one has no trend.
+fn trend(conn: &Connection, scan: &FlakeScanResult) -> Option<FlakeTrend> {
+    let previous = previous_comparable_scan_before(
+        conn,
+        &scan.repo,
+        &scan.branch,
+        &scan.workflow_name,
+        &scan.created_at,
+    )?;
+    compute_trend(scan, Some(&previous))
 }
 
 fn previous_comparable_scan_before(
@@ -227,9 +208,9 @@ fn previous_comparable_scan_before(
     workflow_name: &str,
     created_at: &str,
 ) -> Option<FlakeScanResult> {
-    let payload = conn
-        .query_row(
-            r#"
+    read_saved(
+        conn,
+        r#"
             SELECT payload
             FROM flake_scans
             WHERE repo = ?1
@@ -239,12 +220,8 @@ fn previous_comparable_scan_before(
             ORDER BY created_at DESC
             LIMIT 1
             "#,
-            params![repo, branch, workflow_name, created_at],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
-
-    serde_json::from_str(&payload).ok()
+        params![repo, branch, workflow_name, created_at],
+    )
+    .ok()
+    .flatten()
 }

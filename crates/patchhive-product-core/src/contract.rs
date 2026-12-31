@@ -5,6 +5,8 @@ use serde::{
 };
 use serde_json::Value;
 
+use crate::history::Rows;
+
 pub const CONTRACT_SCHEMA_VERSION: &str = "patchhive.product.contract.v1";
 
 /// The caller's own id for the action it asks for. With it, the caller can find out what became
@@ -324,6 +326,9 @@ pub struct ProductRunsResponse {
     pub schema_version: String,
     pub product_slug: String,
     pub runs: Vec<ProductRunSummary>,
+    /// Saved runs that could not be read, so `runs` is not the whole list.
+    #[serde(default)]
+    pub unreadable_runs: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -915,19 +920,22 @@ pub fn interval_cron_label(hours: u32) -> String {
 
 pub fn runs_from_history<T: Serialize>(
     product_slug: impl Into<String>,
-    history_items: Vec<T>,
+    history: impl Into<Rows<T>>,
 ) -> ProductRunsResponse {
-    let product_slug = product_slug.into();
-    let runs = history_items
-        .into_iter()
-        .filter_map(|item| serde_json::to_value(item).ok())
-        .map(|raw| run_summary_from_value(&raw))
-        .collect();
-
+    let Rows {
+        items,
+        mut unreadable,
+    } = history.into();
+    let mut values = Vec::with_capacity(items.len());
+    for item in items {
+        match serde_json::to_value(item) {
+            Ok(value) => values.push(value),
+            Err(_) => unreadable += 1,
+        }
+    }
     ProductRunsResponse {
-        schema_version: CONTRACT_SCHEMA_VERSION.into(),
-        product_slug,
-        runs,
+        unreadable_runs: unreadable,
+        ..runs_from_values(product_slug, values)
     }
 }
 
@@ -935,16 +943,11 @@ pub fn runs_from_values(
     product_slug: impl Into<String>,
     history_items: Vec<Value>,
 ) -> ProductRunsResponse {
-    let product_slug = product_slug.into();
-    let runs = history_items
-        .into_iter()
-        .map(|raw| run_summary_from_value(&raw))
-        .collect();
-
     ProductRunsResponse {
         schema_version: CONTRACT_SCHEMA_VERSION.into(),
-        product_slug,
-        runs,
+        product_slug: product_slug.into(),
+        runs: history_items.iter().map(run_summary_from_value).collect(),
+        unreadable_runs: 0,
     }
 }
 

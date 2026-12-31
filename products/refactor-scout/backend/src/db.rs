@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{read_one, read_rows, HistoryResult, Rows};
 use patchhive_product_core::repo_policy;
 use patchhive_product_core::scheduling::{
     self, ProductSchedule, SaveSchedule, DEFAULT_SCHEDULE_APPROVAL_POLICY,
@@ -233,9 +234,10 @@ pub fn save_scan(scan: &RefactorScanResult) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub fn get_scan(id: &str) -> Option<RefactorScanResult> {
-    let conn = connect().ok()?;
-    conn.query_row(
+pub fn get_scan(id: &str) -> HistoryResult<Option<RefactorScanResult>> {
+    let conn = connect()?;
+    read_one(
+        &conn,
         r#"
         SELECT id, created_at, repo_path, repo_name, summary,
                metrics_json, opportunities_json, warnings_json, trigger_type, schedule_name,
@@ -260,14 +262,12 @@ pub fn get_scan(id: &str) -> Option<RefactorScanResult> {
             }))
         },
     )
-    .ok()
 }
 
-pub fn history(limit: usize) -> Vec<HistoryItem> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-    let Ok(mut stmt) = conn.prepare(
+pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, created_at, repo_path, repo_name, summary, metrics_json,
                trigger_type, schedule_name, target_selection_mode
@@ -275,30 +275,24 @@ pub fn history(limit: usize) -> Vec<HistoryItem> {
         ORDER BY created_at DESC
         LIMIT ?1
         "#,
-    ) else {
-        return Vec::new();
-    };
-
-    let Ok(rows) = stmt.query_map([limit as i64], |row| {
-        let metrics: ScanMetrics = parse_json_column(row.get::<_, String>(5)?, 5)?;
-        Ok(HistoryItem {
-            id: row.get(0)?,
-            created_at: row.get(1)?,
-            repo_path: row.get(2)?,
-            repo_name: row.get(3)?,
-            summary: normalize_summary(row.get(4)?),
-            opportunities: metrics.opportunities,
-            high_safety: metrics.high_safety,
-            medium_safety: metrics.medium_safety,
-            trigger_type: row.get(6)?,
-            schedule_name: row.get(7)?,
-            target_selection_mode: parse_target_selection_mode(&row.get::<_, String>(8)?),
-        })
-    }) else {
-        return Vec::new();
-    };
-
-    rows.filter_map(Result::ok).collect()
+        [limit as i64],
+        |row| {
+            let metrics: ScanMetrics = parse_json_column(row.get::<_, String>(5)?, 5)?;
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                created_at: row.get(1)?,
+                repo_path: row.get(2)?,
+                repo_name: row.get(3)?,
+                summary: normalize_summary(row.get(4)?),
+                opportunities: metrics.opportunities,
+                high_safety: metrics.high_safety,
+                medium_safety: metrics.medium_safety,
+                trigger_type: row.get(6)?,
+                schedule_name: row.get(7)?,
+                target_selection_mode: parse_target_selection_mode(&row.get::<_, String>(8)?),
+            })
+        },
+    )
 }
 
 pub fn list_schedules() -> anyhow::Result<Vec<ProductSchedule>> {
@@ -488,34 +482,30 @@ pub fn record_schedule_result(
     scheduling::record_result(&conn, "refactor-scout", "scan", name, result)
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    let Ok(conn) = connect() else {
-        return OverviewCounts::default();
-    };
-    let Ok(mut stmt) = conn.prepare(
+/// The counts, and how many scans are missing from them because they could not be read.
+pub fn overview_counts() -> HistoryResult<(u32, OverviewCounts)> {
+    let conn = connect()?;
+    let rows = read_rows(
+        &conn,
         r#"
         SELECT repo_path, repo_name, metrics_json
         FROM refactor_scout_scans
         ORDER BY created_at DESC
         "#,
-    ) else {
-        return OverviewCounts::default();
-    };
-    let Ok(rows) = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            parse_json_column::<ScanMetrics>(row.get::<_, String>(2)?, 2)?,
-        ))
-    }) else {
-        return OverviewCounts::default();
-    };
+        [],
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                parse_json_column::<ScanMetrics>(row.get::<_, String>(2)?, 2)?,
+            ))
+        },
+    )?;
 
     let mut counts = OverviewCounts::default();
     let mut repos = HashSet::new();
 
-    for row in rows.flatten() {
-        let (repo_path, repo_name, metrics) = row;
+    for (repo_path, repo_name, metrics) in rows.items {
         counts.scans += 1;
         repos.insert(repo_path);
         counts.opportunities += metrics.opportunities;
@@ -530,7 +520,7 @@ pub fn overview_counts() -> OverviewCounts {
     }
 
     counts.repos = repos.len() as u32;
-    counts
+    Ok((rows.unreadable, counts))
 }
 
 fn parse_json_column<T: serde::de::DeserializeOwned>(

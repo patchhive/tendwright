@@ -85,7 +85,8 @@ pub async fn init_runtime() -> Result<()> {
     if backfilled > 0 {
         tracing::info!(backfilled, "compiled existing promoted FailGuard lessons");
     }
-    let checks = startup::validate_config(&reqwest::Client::new()).await;
+    let mut checks = startup::validate_config(&reqwest::Client::new()).await;
+    checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
     let _ = STARTUP_CHECKS.set(checks);
     Ok(())

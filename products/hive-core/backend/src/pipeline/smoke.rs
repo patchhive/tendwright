@@ -548,22 +548,23 @@ async fn smoke_auth_checks(
         ),
     }
 
-    let (runs_ok, runs, runs_error) = fetch_product_runs(&state.client, api_url, auth).await;
+    let runs = fetch_product_runs(&state.client, api_url, auth).await;
     push_step!(
         steps,
         &runtime.slug,
         &runtime.title,
         "service-token-runs",
-        if runs_ok { "pass" } else { "fail" },
-        if runs_ok {
+        if runs.is_ok() { "pass" } else { "fail" },
+        if runs.is_ok() {
             "Saved service token can read product-owned run history."
         } else {
             "Saved service token could not read product-owned run history."
         },
         None,
         json!({
-            "run_count": runs.len(),
-            "error": runs_error,
+            "run_count": runs.as_ref().ok().map(|body| body.runs.len()),
+            "unreadable_runs": runs.as_ref().ok().map(|body| body.unreadable_runs),
+            "error": runs.err().unwrap_or_default(),
         }),
     );
 }

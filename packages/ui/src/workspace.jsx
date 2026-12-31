@@ -416,7 +416,7 @@ export function HistoryDashboard({
       </div>
       <div className="mt-7">
         <ProgressiveList
-          empty={<div className={`py-14 text-center text-[13px] ${V3_TEXT.mute}`}>{emptyLabel}</div>}
+          empty={<div className={`py-14 text-center text-[13px] ${V3_TEXT.mute}`}>{totalCount === "unknown" ? "Saved runs could not be read." : emptyLabel}</div>}
           batchCount={batchCount}
           initialCount={initialCount}
           itemLabel={itemLabel}

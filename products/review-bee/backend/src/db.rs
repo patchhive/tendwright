@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{read_one, read_rows, read_saved, HistoryResult, Rows};
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 use crate::models::{HistoryItem, OverviewCounts, OverviewPayload, ReviewResult};
 
@@ -89,12 +90,10 @@ pub fn save_review(review: &ReviewResult) -> Result<()> {
     Ok(())
 }
 
-pub fn history(limit: usize) -> Vec<HistoryItem> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-
-    let mut stmt = match conn.prepare(
+pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, repo, pr_number, pr_title, status, summary,
                action_items, open_items, resolved_items, reviewer_count, created_at, payload
@@ -102,63 +101,53 @@ pub fn history(limit: usize) -> Vec<HistoryItem> {
         ORDER BY created_at DESC
         LIMIT ?1
         "#,
-    ) {
-        Ok(stmt) => stmt,
-        Err(_) => return Vec::new(),
-    };
-
-    stmt.query_map([limit as i64], |row| {
-        let stored_status = row.get(4)?;
-        let stored_summary = row.get(5)?;
-        let stored_reviewer_count = row.get::<_, i64>(9)? as u32;
-        let payload = row.get::<_, String>(11)?;
-        let normalized = serde_json::from_str::<ReviewResult>(&payload)
-            .ok()
-            .map(|mut review| {
-                crate::pipeline::normalize_review_result_reviewers(&mut review);
-                review
-            });
-        Ok(HistoryItem {
-            id: row.get(0)?,
-            repo: row.get(1)?,
-            pr_number: row.get(2)?,
-            pr_title: row.get(3)?,
-            status: normalized
-                .as_ref()
-                .map(|review| review.status.clone())
-                .unwrap_or(stored_status),
-            summary: normalized
-                .as_ref()
-                .map(|review| review.summary.clone())
-                .unwrap_or(stored_summary),
-            action_items: row.get::<_, i64>(6)? as u32,
-            open_items: row.get::<_, i64>(7)? as u32,
-            resolved_items: row.get::<_, i64>(8)? as u32,
-            reviewer_count: normalized
-                .as_ref()
-                .map(|review| review.metrics.reviewer_count)
-                .unwrap_or(stored_reviewer_count),
-            created_at: row.get(10)?,
-        })
-    })
-    .map(|rows| rows.flatten().collect())
-    .unwrap_or_default()
+        [limit as i64],
+        |row| {
+            let stored_status = row.get(4)?;
+            let stored_summary = row.get(5)?;
+            let stored_reviewer_count = row.get::<_, i64>(9)? as u32;
+            let payload = row.get::<_, String>(11)?;
+            let normalized =
+                serde_json::from_str::<ReviewResult>(&payload)
+                    .ok()
+                    .map(|mut review| {
+                        crate::pipeline::normalize_review_result_reviewers(&mut review);
+                        review
+                    });
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                repo: row.get(1)?,
+                pr_number: row.get(2)?,
+                pr_title: row.get(3)?,
+                status: normalized
+                    .as_ref()
+                    .map(|review| review.status.clone())
+                    .unwrap_or(stored_status),
+                summary: normalized
+                    .as_ref()
+                    .map(|review| review.summary.clone())
+                    .unwrap_or(stored_summary),
+                action_items: row.get::<_, i64>(6)? as u32,
+                open_items: row.get::<_, i64>(7)? as u32,
+                resolved_items: row.get::<_, i64>(8)? as u32,
+                reviewer_count: normalized
+                    .as_ref()
+                    .map(|review| review.metrics.reviewer_count)
+                    .unwrap_or(stored_reviewer_count),
+                created_at: row.get(10)?,
+            })
+        },
+    )
 }
 
-pub fn get_review(id: &str) -> Option<ReviewResult> {
-    let conn = connect().ok()?;
-    let payload = conn
-        .query_row(
-            "SELECT payload FROM review_runs WHERE id = ?1 LIMIT 1",
-            [id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
-    let mut review = serde_json::from_str(&payload).ok()?;
-    crate::pipeline::normalize_review_result_reviewers(&mut review);
-    Some(review)
+pub fn get_review(id: &str) -> HistoryResult<Option<ReviewResult>> {
+    let conn = connect()?;
+    let sql = "SELECT payload FROM review_runs WHERE id = ?1 LIMIT 1";
+    let mut review = read_saved(&conn, sql, [id])?;
+    if let Some(review) = review.as_mut() {
+        crate::pipeline::normalize_review_result_reviewers(review);
+    }
+    Ok(review)
 }
 
 pub fn comment_publish_verified() -> bool {
@@ -184,17 +173,15 @@ pub fn comment_publish_verified() -> bool {
     verified
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    let Ok(conn) = connect() else {
-        return OverviewCounts::default();
-    };
-
-    conn.query_row(
+pub fn overview_counts() -> HistoryResult<OverviewCounts> {
+    let conn = connect()?;
+    let counts = read_one(
+        &conn,
         r#"
         SELECT
           COUNT(*) AS reviews,
           COUNT(DISTINCT repo) AS repos,
-          COALESCE(SUM(open_items), 0) AS open_items
+          COALESCE(SUM(CAST(open_items AS INTEGER)), 0) AS open_items
         FROM review_runs
         "#,
         [],
@@ -205,15 +192,18 @@ pub fn overview_counts() -> OverviewCounts {
                 open_items: row.get::<_, i64>(2)? as u32,
             })
         },
-    )
-    .unwrap_or_default()
+    )?;
+    Ok(counts.unwrap_or_default())
 }
 
-pub fn overview() -> OverviewPayload {
-    OverviewPayload {
+/// The overview, and how many of its latest entries could not be read.
+pub fn overview() -> HistoryResult<(u32, OverviewPayload)> {
+    let recent = history(6)?;
+    let overview = OverviewPayload {
         product: "ReviewBee by PatchHive".into(),
         tagline: "Close PR review threads faster by turning reviewer comments into concrete follow-up tasks.".into(),
-        counts: overview_counts(),
-        recent_reviews: history(6),
-    }
+        counts: overview_counts()?,
+        recent_reviews: recent.items,
+    };
+    Ok((recent.unreadable, overview))
 }

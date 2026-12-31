@@ -1,8 +1,10 @@
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
+    response::Response,
     Json,
 };
+use patchhive_product_core::history::{flagged, HistoryResult, Rows};
 use patchhive_product_core::{contract, startup::count_errors};
 use serde_json::json;
 
@@ -14,7 +16,7 @@ use crate::{
         verify_token,
     },
     db, github,
-    models::{HistoryItem, OverviewPayload, ReleaseCheckRequest, ReleaseReadinessResult},
+    models::{HistoryItem, ReleaseCheckRequest, ReleaseReadinessResult},
     state::AppState,
     STARTUP_CHECKS,
 };
@@ -57,11 +59,11 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     ))
 }
 
-pub async fn runs() -> Json<contract::ProductRunsResponse> {
-    Json(contract::runs_from_history(
+pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
+    Ok(Json(contract::runs_from_history(
         "release-sentry",
-        db::history(30),
-    ))
+        db::history(30)?,
+    )))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {
@@ -141,8 +143,9 @@ pub async fn health() -> Json<serde_json::Value> {
         .get()
         .map(|checks| count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
-    let counts = db::overview_counts();
+    // Without an answer the counts are null, not zero.
+    let counts = db::overview_counts().ok();
+    let db_ok = counts.is_some() && db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
@@ -161,11 +164,11 @@ pub async fn health() -> Json<serde_json::Value> {
             "token_configured": github::github_token_configured(),
             "token_verified": github_verified,
         },
-        "run_count": counts.runs,
-        "repo_count": counts.repos,
-        "ready_count": counts.ready,
-        "watch_count": counts.watch,
-        "hold_count": counts.hold,
+        "run_count": counts.as_ref().map(|counts| counts.runs),
+        "repo_count": counts.as_ref().map(|counts| counts.repos),
+        "ready_count": counts.as_ref().map(|counts| counts.ready),
+        "watch_count": counts.as_ref().map(|counts| counts.watch),
+        "hold_count": counts.as_ref().map(|counts| counts.hold),
         "mode": "release-readiness",
     }))
 }
@@ -179,16 +182,17 @@ pub async fn startup_checks_route() -> Json<serde_json::Value> {
     )
 }
 
-pub async fn overview() -> Json<OverviewPayload> {
-    Json(db::overview())
+pub async fn overview() -> HistoryResult<Response> {
+    let (unreadable, overview) = db::overview()?;
+    Ok(flagged(unreadable, overview))
 }
 
-pub async fn history() -> Json<Vec<HistoryItem>> {
-    Json(db::history(30))
+pub async fn history() -> HistoryResult<Rows<HistoryItem>> {
+    db::history(30)
 }
 
 pub async fn history_detail(Path(id): Path<String>) -> JsonResult<ReleaseReadinessResult> {
-    db::get_run(&id)
+    db::get_run(&id)?
         .map(Json)
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "ReleaseSentry run not found"))
 }

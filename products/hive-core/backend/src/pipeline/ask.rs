@@ -136,17 +136,19 @@ async fn build_context(state: &AppState) -> Value {
         .take(80)
         .collect();
 
-    let runbooks: Vec<Value> = db::runbook_runs(10)
-        .into_iter()
-        .map(|run| {
-            json!({
-                "product": run.product_title,
-                "status": run.status,
-                "summary": run.summary,
-                "at": run.started_at,
+    let runbooks: Option<Vec<Value>> = db::runbook_runs(10).ok().map(|rows| {
+        rows.items
+            .into_iter()
+            .map(|run| {
+                json!({
+                    "product": run.product_title,
+                    "status": run.status,
+                    "summary": run.summary,
+                    "at": run.started_at,
+                })
             })
-        })
-        .collect();
+            .collect()
+    });
 
     json!({
         "generated_at": crate::models::now_rfc3339(),

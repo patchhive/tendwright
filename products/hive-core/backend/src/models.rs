@@ -277,6 +277,9 @@ pub struct CapabilitiesEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunsEvidence {
     pub run_count: u32,
+    /// Saved runs that the product could not read, so `run_count` leaves them out.
+    #[serde(default)]
+    pub unreadable_runs: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -288,6 +291,9 @@ pub struct ProductHealthSnapshot {
     pub startup_checks: Observation<StartupChecksEvidence>,
     pub capabilities: Observation<CapabilitiesEvidence>,
     pub runs: Observation<RunsEvidence>,
+    /// When the run history was last read. It stays when a later attempt fails.
+    #[serde(default)]
+    pub runs_observed_at: Option<String>,
     pub checked_at: String,
 }
 
@@ -585,6 +591,12 @@ pub struct ProductRunsSnapshotResponse {
     pub legacy_api_key_configured: bool,
     pub checked_at: String,
     pub runs: Observation<Vec<contract::ProductRunSummary>>,
+    /// Saved runs that the product could not read, so `runs` leaves them out.
+    #[serde(default)]
+    pub unreadable_runs: u32,
+    /// When the run history was last read. It stays when a later attempt fails.
+    #[serde(default)]
+    pub runs_observed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -7,6 +7,7 @@ pub mod environment;
 pub mod github_api;
 pub mod github_auth;
 pub mod github_permissions;
+pub mod history;
 pub mod hivecore_kernel;
 pub mod hivecore_policy;
 pub mod lesson_guard;

@@ -31,7 +31,7 @@ async fn a_closed_pull_request_keeps_its_last_verdict() {
             assert!(!report.attempted && report.message.contains("no longer open"));
         }
     }
-    assert_eq!(merge_keeper::db::overview_counts().runs, 7);
+    assert_eq!(merge_keeper::db::overview_counts().unwrap().runs, 7);
 
     hub.change(|world| {
         world.pull["state"] = "open".into();

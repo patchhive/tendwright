@@ -140,7 +140,7 @@ Each step can ship alone. Nothing is published before step 4.
 | 4. Release path (done, except the Raspberry Pi) | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
 | 5. Publish MergeKeeper | Jeremy approves the first publication | A new user gets a real answer by following only the install page |
 | 6. RepoReaper (done) | Shared TrustGate engine, checks before AI spending, a local pull request limit | The shared engine gives the same verdicts as TrustGate on a set with many safe and warning cases. Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
-| 7. Publish Tendwright | True results for work that HiveCore starts, plus a main-job test for HiveCore | Finished, failed and refused jobs each show as themselves |
+| 7. Publish Tendwright | True results for work that HiveCore starts, plus a main-job test for HiveCore | Finished, failed and refused jobs each show as themselves. Done 2026-12-31 (pull requests 236 and 238); only publication is left |
 | 8. Review older packaging | Measure real installs and updates of both forms | Jeremy decides what, if anything, to remove |
 
 The other products can be published after step 5 as each one clears its own blockers.

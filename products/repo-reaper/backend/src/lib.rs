@@ -317,7 +317,9 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
         .get()
         .map(|checks| count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
+    // Without an answer the cost is null, not zero.
+    let lifetime_cost = db::get_lifetime_cost().ok();
+    let db_ok = lifetime_cost.is_some() && db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
@@ -340,7 +342,7 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
             .is_none()
             .then(|| pr_limit::limit().ok()),
         "watch_mode": state.watch_mode.load(std::sync::atomic::Ordering::SeqCst),
-        "lifetime_cost": db::get_lifetime_cost(),
+        "lifetime_cost": lifetime_cost,
         "auth_enabled": auth_enabled(),
         "config_errors": errors,
         "db_ok": db_ok,

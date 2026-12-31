@@ -161,6 +161,9 @@ pub fn cors_layer() -> CorsLayer {
             HeaderName::from_static("x-api-key"),
             HeaderName::from_static("x-patchhive-setup-code"),
         ])
+        .expose_headers([HeaderName::from_static(
+            crate::history::UNREADABLE_ROWS_HEADER,
+        )])
 }
 
 fn is_patchhive_local_dev_origin(origin: &HeaderValue) -> bool {

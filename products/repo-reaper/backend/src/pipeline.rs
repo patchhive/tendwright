@@ -606,7 +606,7 @@ async fn run_fix_wave(input: FixWaveInput<'_>) -> usize {
         let _ = tx
             .send(sse(
                 "cost_update",
-                json!({"run_cost": rc, "lifetime_cost": get_lifetime_cost()}),
+                json!({"run_cost": rc, "lifetime_cost": get_lifetime_cost().ok()}),
             ))
             .await;
         if (ai_budget.is_exhausted() || (budget > 0.0 && rc >= budget))

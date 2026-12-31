@@ -99,6 +99,8 @@ fn unavailable_runs_snapshot(
         legacy_api_key_configured: false,
         checked_at: now_rfc3339(),
         runs,
+        unreadable_runs: 0,
+        runs_observed_at: None,
     }
 }
 
@@ -328,6 +330,7 @@ fn unavailable_product_runtime(
             .unwrap_or_default(),
         status: health_status.as_str().into(),
         health: ProductHealthSnapshot {
+            runs_observed_at: None,
             status: health_status,
             health_endpoint: unavailable_observation(failed, not_applicable, reason),
             version: unavailable_observation(failed, not_applicable, reason),
@@ -439,6 +442,7 @@ pub(super) async fn build_product_runtime(
     } else if !enabled {
         ProductProbeSnapshot {
             health: ProductHealthSnapshot {
+                runs_observed_at: None,
                 status: ProductHealthStatus::Disabled,
                 health_endpoint: Observation::not_applicable(
                     "Product is disabled in HiveCore settings.",
@@ -466,6 +470,7 @@ pub(super) async fn build_product_runtime(
     } else if api_url.is_empty() {
         ProductProbeSnapshot {
             health: ProductHealthSnapshot {
+                runs_observed_at: None,
                 status: ProductHealthStatus::Unconfigured,
                 health_endpoint: Observation::not_observed("Product API URL is not configured."),
                 version: Observation::not_observed(
@@ -551,6 +556,7 @@ pub(super) async fn fetch_product_health(
         db::record_product_probe(slug, latency_ms, false, &checked_at);
         return ProductProbeSnapshot {
             health: ProductHealthSnapshot {
+                runs_observed_at: None,
                 status: ProductHealthStatus::Offline,
                 checked_at,
                 health_endpoint: Observation::failed("Could not reach /health."),
@@ -579,6 +585,7 @@ pub(super) async fn fetch_product_health(
         db::record_product_probe(slug, latency_ms, false, &checked_at);
         return ProductProbeSnapshot {
             health: ProductHealthSnapshot {
+                runs_observed_at: None,
                 status: ProductHealthStatus::Offline,
                 checked_at,
                 health_endpoint: Observation::failed(format!(
@@ -709,10 +716,15 @@ pub(super) async fn fetch_product_health(
     } else {
         Observation::failed(&capabilities_error)
     };
-    let (runs_ok, recent_runs, runs_error) = fetch_product_runs(client, api_url, auth).await;
+    let fetched_runs = fetch_product_runs(client, api_url, auth).await;
+    let runs_ok = fetched_runs.is_ok();
+    let runs_error = fetched_runs.as_ref().err().cloned().unwrap_or_default();
+    let (recent_runs, unreadable_runs) =
+        fetched_runs.map_or((Vec::new(), 0), |body| (body.runs, body.unreadable_runs));
     let runs = if runs_ok {
         Observation::observed(RunsEvidence {
             run_count: recent_runs.len() as u32,
+            unreadable_runs,
         })
     } else if auth.machine_auth_configured() {
         Observation::failed(&runs_error)
@@ -821,6 +833,7 @@ pub(super) async fn fetch_product_health(
 
     ProductProbeSnapshot {
         health: ProductHealthSnapshot {
+            runs_observed_at: None,
             status,
             health_endpoint,
             version,
@@ -862,9 +875,11 @@ pub(super) fn local_hive_core_probe() -> ProductProbeSnapshot {
     .credential_requirements(["suite:control"])];
     let (recent_runs, runs_evidence) = match action_runs {
         Ok(values) => {
-            let runs = contract::runs_from_values("hive-core", values).runs;
+            let body = contract::runs_from_history("hive-core", values);
+            let runs = body.runs;
             let evidence = Observation::observed(RunsEvidence {
                 run_count: runs.len() as u32,
+                unreadable_runs: body.unreadable_runs,
             });
             (runs, evidence)
         }
@@ -875,6 +890,7 @@ pub(super) fn local_hive_core_probe() -> ProductProbeSnapshot {
     };
     ProductProbeSnapshot {
         health: ProductHealthSnapshot {
+            runs_observed_at: None,
             status: if status == "online" {
                 ProductHealthStatus::Online
             } else {

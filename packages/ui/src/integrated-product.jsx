@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { MetricCard, ProductHeader, ProductShell, ThemeToggle, V3_TEXT } from "./index.jsx";
+import { NO_HISTORY_READ, historyNotice, historyReadFailed, historyUnknown, historyWasRead, knownMetric } from "./history-read.js";
 import { DashboardControls, HistoryDashboard, ProgressiveList, StartupCheckList, useSavedDashboardViews } from "./workspace.jsx";
 
 const STATUS_CLASSES = {
@@ -66,6 +67,7 @@ function defaultPlural(noun) {
 }
 
 function countLabel(value, noun, plural = defaultPlural(noun)) {
+  if (value === null) return `unknown ${plural}`;
   const count = Number(value || 0);
   return `${count} ${count === 1 ? noun : plural}`;
 }
@@ -284,6 +286,7 @@ export function IntegratedProductApp({ apiBase, auth, config, fetcher }) {
   const [checks, setChecks] = useState([]);
   const [overview, setOverview] = useState({ counts: {} });
   const [history, setHistory] = useState([]);
+  const [historyRead, setHistoryRead] = useState(NO_HISTORY_READ);
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState("");
@@ -304,17 +307,21 @@ export function IntegratedProductApp({ apiBase, auth, config, fetcher }) {
     setLoading(true);
     setError("");
     try {
-      const [nextHealth, nextChecks, nextOverview, nextHistory] = await Promise.all([
-        readJson(await fetcher(`${apiBase}/health`)),
-        readJson(await fetcher(`${apiBase}/startup/checks`)),
-        readJson(await fetcher(`${apiBase}/overview`)),
-        readJson(await fetcher(`${apiBase}/history`)),
-      ]);
-      const list = config.historyItems ? config.historyItems(nextHistory) : Array.isArray(nextHistory) ? nextHistory : [];
-      setHealth(nextHealth);
-      setChecks(nextChecks.checks || []);
-      setOverview(nextOverview);
+      const fetchOne = async (path) => {
+        const response = await fetcher(`${apiBase}/${path}`);
+        return { response, data: await readJson(response) };
+      };
+      const loads = await Promise.allSettled(["health", "startup/checks", "overview", "history"].map(fetchOne));
+      const [nextHealth, nextChecks, nextOverview, nextHistory] = loads.map((settled) => settled.value);
+      if (nextHealth) setHealth(nextHealth.data);
+      if (nextChecks) setChecks(nextChecks.data.checks || []);
+      if (!nextOverview || !nextHistory) setHistoryRead(historyReadFailed);
+      const failed = loads.find((settled) => settled.status === "rejected");
+      if (failed) throw failed.reason;
+      const list = config.historyItems ? config.historyItems(nextHistory.data) : Array.isArray(nextHistory.data) ? nextHistory.data : [];
+      setOverview(nextOverview.data);
       setHistory(list);
+      setHistoryRead(historyWasRead(nextHistory.response));
       const requestedRunId = initialRunId.current;
       const resultId = requestedRunId || ((loadLatest || !result) ? list[0]?.id : "");
       if (resultId) {
@@ -406,7 +413,8 @@ export function IntegratedProductApp({ apiBase, auth, config, fetcher }) {
     return config.historyDashboard?.sortEntries ? [...next].sort((left, right) => config.historyDashboard.sortEntries(left, right, historyDashboard.view.sort)) : next;
   }, [config, history, historyDashboard.view, historyQuery]);
   const historyFilters = config.historyDashboard?.filters?.(history, historyDashboard.view) || [];
-  const metrics = config.metrics(result, overview, health);
+  const metrics = config.metrics(result, overview, health).map((metric) => knownMetric(metric, historyRead));
+  const notice = historyNotice(historyRead);
   const hero = config.hero(result, overview);
   const status = config.status(result, overview);
   const priorityItems = useMemo(() => {
@@ -449,6 +457,7 @@ export function IntegratedProductApp({ apiBase, auth, config, fetcher }) {
       <ProductHeader activeTab={activeTab} githubLabel={connectionLabel} icon={config.icon} onRun={run} onSignOut={auth.logout} onTabChange={setActiveTab} productName={config.name} runDisabled={running} runLabel={running ? config.runningLabel : config.runLabel} subtitle={config.subtitle} tabs={tabs} />
       <div className="mx-auto max-w-[1440px] px-3 sm:px-6 pt-6 sm:pt-10 pb-24">
         {error ? <div className="surface mb-6 px-5 py-4 text-[12px] text-red-800 dark:text-red-300">{error}</div> : null}
+        {notice ? <div className="surface mb-6 px-5 py-4 text-[12px] text-amber-800 dark:text-amber-300">{notice}</div> : null}
         {activeTab === "workspace" ? <>
           <section className="grid grid-cols-12 gap-6 items-stretch">
             <div className="surface col-span-12 lg:col-span-8 p-6 sm:p-10"><div className={`flex items-center gap-2 text-[11px] tracking-[0.2em] uppercase ${V3_TEXT.mute}`}><Sparkles size={12} style={{ color: "var(--accent-2)" }} />{config.eyebrow} · {targetLabel}</div><h1 className={`font-display mt-4 text-[44px] sm:text-[68px] leading-[0.95] tracking-[-0.03em] font-semibold ${V3_TEXT.strong}`}>{hero.lead}<br />{hero.middle} <span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2), #cbd5e1)" }}>{hero.highlight}</span></h1><p className={`mt-6 max-w-xl text-[15px] ${V3_TEXT.body} leading-relaxed`}>{config.description}</p><div className="mt-8 flex flex-wrap gap-2">{config.chips(result, health).map((value, index) => <span key={`${value}-${index}`} className={`surface-inset px-3 h-8 rounded-full text-[12px] flex items-center gap-2 ${index ? V3_TEXT.mute : V3_TEXT.strong}`}><span className="h-1.5 w-1.5 rounded-full" style={{ background: index ? "var(--text-dim)" : "var(--accent-2)" }} />{value}</span>)}</div></div>
@@ -458,9 +467,9 @@ export function IntegratedProductApp({ apiBase, auth, config, fetcher }) {
           <section className="mt-8 grid grid-cols-12 gap-6"><div className="col-span-12 lg:col-span-8"><div className="surface p-5"><div className="mb-4"><div><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>{config.queueLabel}</div><div className={`font-display text-2xl mt-0.5 ${V3_TEXT.strong}`}>{filtered.length} in view <span className={`${V3_TEXT.dim} font-normal`}>/ {queueTotal} {queueTotalLabel}</span></div></div></div>{config.dashboard ? <DashboardControls filters={dashboardFilters} onApplySavedView={dashboard.applyView} onDeleteSavedView={dashboard.deleteView} onFilterChange={dashboard.updateView} onQueryChange={setQuery} onReset={showAllQueueItems} onSaveView={dashboard.saveView} onSortChange={(nextSort) => dashboard.updateView("sort", nextSort)} query={query} savedViews={dashboard.savedViews} searchPlaceholder={config.searchPlaceholder} sort={dashboard.view.sort} sortOptions={config.dashboard.sortOptions} /> : <div className="surface-inset flex items-center gap-2 rounded-full px-3 h-9 w-full sm:w-[260px]"><Search size={13} className={V3_TEXT.dim} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={config.searchPlaceholder} className={`bg-transparent outline-none text-[12px] w-full ${V3_TEXT.strong}`} /></div>}<div className="mt-5">{loading ? <div className={`py-14 text-center ${V3_TEXT.mute}`}>Loading…</div> : <ProgressiveList batchCount={config.dashboard?.batchCount || 60} empty={<QueueEmptyState emptyLabel={config.emptyLabel} hiddenCount={hiddenQueueCount} onShowAll={showAllQueueItems} />} initialCount={config.dashboard?.initialCount || 6} itemLabel={config.dashboard?.itemLabel || "items"} items={filtered} renderItem={(item) => <ItemRow item={item} key={item.id} onOpen={(opened) => setSelected({ ...opened, runId: result?.id, runCreatedAt: result?.created_at })} />} resetKey={`${result?.id || ""}|${query}|${JSON.stringify(dashboard.view)}`} />}</div></div></div><aside className="col-span-12 lg:col-span-4 space-y-6"><div className="surface p-5 overflow-hidden"><div className="absolute -top-10 -right-10 h-32 w-32 rounded-full opacity-60 blur-2xl" style={{ backgroundImage: "var(--orb-1)" }} /><div className="relative"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Active target</div><div className={`mt-2 font-display text-[22px] font-semibold ${V3_TEXT.strong}`}>{targetLabel}</div><div className={`text-[12px] ${V3_TEXT.mute}`}>{config.targetSubtitle(result)}</div></div></div><div className="surface p-5"><div className="flex items-center justify-between mb-3"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Recent runs</div><Cpu size={13} className={V3_TEXT.mute} /></div>{history.slice(0, 4).map((entry, index) => <button key={entry.id} onClick={() => load(entry.id)} className={`w-full flex items-center justify-between py-2 text-left ${index ? "border-t" : ""}`} style={index ? { borderColor: "var(--surface-border-2)" } : undefined} type="button"><div><div className={`text-[13px] ${V3_TEXT.strong}`}>{config.historyTitle(entry)}</div><div className={`text-[11px] ${V3_TEXT.mute}`}>{timeAgo(entry.created_at)} ago</div></div><ArrowUpRight size={13} className={V3_TEXT.dim} /></button>)}</div></aside></section>
           {WorkspaceDetails ? <WorkspaceDetails health={health} onError={setError} onLoad={load} result={result} /> : null}
         </> : null}
-        {activeTab === "history" ? <HistoryDashboard dashboard={historyDashboard} filters={historyFilters} initialCount={config.historyDashboard?.initialCount || 6} items={filteredHistory} loading={loading} onQueryChange={setHistoryQuery} onRefresh={() => refresh(false)} query={historyQuery} renderItem={(entry) => <HistoryRow config={config} entry={entry} key={entry.id} onLoad={load} />} searchPlaceholder={config.historyDashboard?.searchPlaceholder || "Search run, repository, PR…"} sortOptions={config.historyDashboard?.sortOptions || [{ value: "newest", label: "Newest first" }]} totalCount={history.length} /> : null}
+        {activeTab === "history" ? <HistoryDashboard dashboard={historyDashboard} filters={historyFilters} initialCount={config.historyDashboard?.initialCount || 6} items={filteredHistory} loading={loading} onQueryChange={setHistoryQuery} onRefresh={() => refresh(false)} query={historyQuery} renderItem={(entry) => <HistoryRow config={config} entry={entry} key={entry.id} onLoad={load} />} searchPlaceholder={config.historyDashboard?.searchPlaceholder || "Search run, repository, PR…"} sortOptions={config.historyDashboard?.sortOptions || [{ value: "newest", label: "Newest first" }]} totalCount={historyUnknown(historyRead) ? "unknown" : history.length} /> : null}
         {(config.extraTabs || []).map((tab) => activeTab === tab.id ? <div key={tab.id}>{tab.render({ apiBase, auth, fetcher, form, health, history, loading, onError: setError, onLoad: load, onRefresh: () => refresh(false), result, setForm })}</div> : null)}
-        {activeTab === "checks" ? <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]"><section className="surface p-6"><div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Startup evidence</div><h1 className={`font-display mt-2 text-[42px] font-semibold ${V3_TEXT.strong}`}>System checks.</h1></div><button className={`surface-inset h-9 rounded-full px-4 text-[11px] ${V3_TEXT.body}`} disabled={loading} onClick={() => refresh(false)} type="button">{loading ? "Refreshing…" : "Refresh checks"}</button></div><div className="mt-7"><StartupCheckList checks={checks} /></div></section><aside className="space-y-6"><section className="surface p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Unified backend</div><div className={`mt-3 font-display text-[46px] font-semibold ${V3_TEXT.strong}`}>{health.status || "unknown"}</div><dl className="mt-6 space-y-3"><SideValue label="Database" value={health.db_ok ? "ready" : "unavailable"} /><SideValue label={connectionName} value={connectionValue} /><SideValue label="Runs" value={String(history.length)} /></dl></section>{ChecksDetails ? <div className="[&>section]:mt-0 [&>section]:grid-cols-1"><ChecksDetails checks={checks} health={health} history={history} /></div> : null}</aside></div> : null}
+        {activeTab === "checks" ? <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]"><section className="surface p-6"><div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Startup evidence</div><h1 className={`font-display mt-2 text-[42px] font-semibold ${V3_TEXT.strong}`}>System checks.</h1></div><button className={`surface-inset h-9 rounded-full px-4 text-[11px] ${V3_TEXT.body}`} disabled={loading} onClick={() => refresh(false)} type="button">{loading ? "Refreshing…" : "Refresh checks"}</button></div><div className="mt-7"><StartupCheckList checks={checks} /></div></section><aside className="space-y-6"><section className="surface p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Unified backend</div><div className={`mt-3 font-display text-[46px] font-semibold ${V3_TEXT.strong}`}>{health.status || "unknown"}</div><dl className="mt-6 space-y-3"><SideValue label="Database" value={health.db_ok ? "ready" : "unavailable"} /><SideValue label={connectionName} value={connectionValue} /><SideValue label="Runs" value={historyUnknown(historyRead) ? "unavailable" : String(history.length)} /></dl></section>{ChecksDetails ? <div className="[&>section]:mt-0 [&>section]:grid-cols-1"><ChecksDetails checks={checks} health={health} history={history} /></div> : null}</aside></div> : null}
         {activeTab === "sources" ? <><div className="grid grid-cols-12 gap-6"><section className="surface col-span-12 lg:col-span-8 p-6 sm:p-8"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Product intake</div><h1 className={`font-display mt-2 text-[42px] font-semibold ${V3_TEXT.strong}`}>{config.formTitle}</h1><div className="mt-7 grid grid-cols-1 sm:grid-cols-2 gap-4">{formFields.map((field) => <FormField field={field} form={form} inputRef={inputRef} key={field.key} setForm={setForm} />)}</div><button disabled={running || !canRun} onClick={run} className="mt-6 h-11 px-5 rounded-full text-[12px] font-semibold text-white disabled:opacity-50" style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))" }} type="button">{running ? config.runningLabel : config.runLabel}</button></section><aside className="surface col-span-12 lg:col-span-4 p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Connection</div><div className={`mt-3 font-display text-[36px] font-semibold ${V3_TEXT.strong}`}>{connectionLabel}</div><p className={`mt-3 text-[13px] ${V3_TEXT.body}`}>{config.sourceHelp}</p></aside></div>{SourcesDetails ? <SourcesDetails health={health} /> : null}</> : null}
       </div>
     </ProductShell>

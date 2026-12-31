@@ -1,5 +1,6 @@
 use anyhow::Result;
 use chrono::Utc;
+use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
 use rusqlite::{params, OptionalExtension};
 
 use crate::models::{
@@ -168,9 +169,10 @@ pub(crate) fn insert_repo_signal(
     Ok(())
 }
 
-pub fn list_scans() -> Result<Vec<ScanHistoryItem>> {
+pub fn list_scans() -> HistoryResult<Rows<ScanHistoryItem>> {
     let conn = connect()?;
-    let mut stmt = conn.prepare(
+    read_rows(
+        &conn,
         r#"
         SELECT id, created_at, search_query, topics_json, languages_json,
                max_repos, total_repos, total_signals, top_repo, warnings_json, trigger_type, schedule_name
@@ -178,42 +180,32 @@ pub fn list_scans() -> Result<Vec<ScanHistoryItem>> {
         ORDER BY created_at DESC
         LIMIT 25
         "#,
-    )?;
-
-    let rows = stmt.query_map([], |row| {
-        let search_query: String = row.get(2)?;
-        let target_selection_mode = ScanParams {
-            search_query: search_query.clone(),
-            ..ScanParams::default()
-        }
-        .target_selection_mode();
-        Ok(ScanHistoryItem {
-            id: row.get(0)?,
-            created_at: row.get(1)?,
-            search_query,
-            target_selection_mode,
-            topics: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(3)?)
-                .unwrap_or_default(),
-            languages: serde_json::from_str::<Vec<String>>(&row.get::<_, String>(4)?)
-                .unwrap_or_default(),
-            max_repos: row.get(5)?,
-            total_repos: row.get(6)?,
-            total_signals: row.get(7)?,
-            top_repo: row.get(8)?,
-            warning_count: consolidate_scan_warnings(
-                &serde_json::from_str::<Vec<String>>(&row.get::<_, String>(9)?).unwrap_or_default(),
-            )
-            .len() as u32,
-            trigger_type: row.get(10)?,
-            schedule_name: row.get(11)?,
-        })
-    })?;
-
-    let mut scans = Vec::new();
-    for row in rows {
-        scans.push(row?);
-    }
-    Ok(scans)
+        [],
+        |row| {
+            let search_query: String = row.get(2)?;
+            let target_selection_mode = ScanParams {
+                search_query: search_query.clone(),
+                ..ScanParams::default()
+            }
+            .target_selection_mode();
+            Ok(ScanHistoryItem {
+                id: row.get(0)?,
+                created_at: row.get(1)?,
+                search_query,
+                target_selection_mode,
+                topics: json_column(row, 3)?,
+                languages: json_column(row, 4)?,
+                max_repos: row.get(5)?,
+                total_repos: row.get(6)?,
+                total_signals: row.get(7)?,
+                top_repo: row.get(8)?,
+                warning_count: consolidate_scan_warnings(&json_column::<Vec<String>>(row, 9)?).len()
+                    as u32,
+                trigger_type: row.get(10)?,
+                schedule_name: row.get(11)?,
+            })
+        },
+    )
 }
 
 pub fn get_scan(id: &str) -> Result<Option<ScanRecord>> {
@@ -231,8 +223,8 @@ pub fn get_scan(id: &str) -> Result<Option<ScanRecord>> {
         |row| {
             let params = ScanParams {
                 search_query: row.get(1)?,
-                topics: serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or_default(),
-                languages: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+                topics: json_column(row, 2)?,
+                languages: json_column(row, 3)?,
                 min_stars: row.get(4)?,
                 max_repos: row.get(5)?,
                 issues_per_repo: row.get(6)?,
@@ -248,10 +240,7 @@ pub fn get_scan(id: &str) -> Result<Option<ScanRecord>> {
                     total_signals: row.get(9)?,
                     top_repo: row.get(10)?,
                 },
-                warnings: consolidate_scan_warnings(
-                    &serde_json::from_str::<Vec<String>>(&row.get::<_, String>(11)?)
-                        .unwrap_or_default(),
-                ),
+                warnings: consolidate_scan_warnings(&json_column::<Vec<String>>(row, 11)?),
                 repos: Vec::new(),
                 trigger_type: row.get(12)?,
                 schedule_name: row.get(13)?,
@@ -293,20 +282,18 @@ pub fn get_scan(id: &str) -> Result<Option<ScanRecord>> {
             unlabeled_issues: row.get(8)?,
             stale_bug_issues: row.get(9)?,
             stale_high_comment_issues: row.get(10)?,
-            duplicate_candidates: serde_json::from_str(&row.get::<_, String>(11)?)
-                .unwrap_or_default(),
-            recurring_bug_clusters: serde_json::from_str(&row.get::<_, String>(12)?)
-                .unwrap_or_default(),
+            duplicate_candidates: json_column(row, 11)?,
+            recurring_bug_clusters: json_column(row, 12)?,
             todo_count: row.get(13)?,
             fixme_count: row.get(14)?,
             todo_available: row.get(15)?,
             fixme_available: row.get(16)?,
             priority_score: row.get(17)?,
-            score_breakdown: serde_json::from_str(&row.get::<_, String>(18)?).unwrap_or_default(),
+            score_breakdown: json_column(row, 18)?,
             summary: row.get(19)?,
-            signals: serde_json::from_str(&row.get::<_, String>(20)?).unwrap_or_default(),
-            issue_examples: serde_json::from_str(&row.get::<_, String>(21)?).unwrap_or_default(),
-            warnings: serde_json::from_str(&row.get::<_, String>(22)?).unwrap_or_default(),
+            signals: json_column(row, 20)?,
+            issue_examples: json_column(row, 21)?,
+            warnings: json_column(row, 22)?,
             trend: None,
         })
     })?;

@@ -84,6 +84,21 @@ export type OptOutListStatus = {
 );
 
 /** One sentence on the public opt-out list, and whether it needs attention. */
+/** A product's run history. A failed read keeps the time of the last one that worked. */
+export function describeRuns(health: ProductRuntimeDetail["health"]): string {
+  const { runs } = health;
+  if (runs.state === "observed") {
+    const missing = runs.value.unreadable_runs ?? 0;
+    return missing
+      ? `${runs.value.run_count} recent · ${missing} could not be read`
+      : String(runs.value.run_count);
+  }
+  const last = health.runs_observed_at
+    ? `last read ${new Date(health.runs_observed_at).toLocaleString()}`
+    : "never read";
+  return `unavailable, ${last} · ${runs.reason}`;
+}
+
 export function describeOptOutList(sync: Observation<OptOutListStatus>): { text: string; warn: boolean } {
   if (sync.state !== "observed") return { text: sync.reason, warn: true };
   const list = sync.value;
@@ -255,7 +270,9 @@ export interface ProductRuntimeDetail {
     database_ok: RuntimeObservation<boolean>;
     startup_checks: RuntimeObservation<{ errors: number; warnings: number; infos: number }>;
     capabilities: RuntimeObservation<{ action_count: number }>;
-    runs: RuntimeObservation<{ run_count: number }>;
+    runs: RuntimeObservation<{ run_count: number; unreadable_runs?: number }>;
+    /** When the run history was last read. It stays when a later attempt fails. */
+    runs_observed_at?: string | null;
     checked_at: string;
   };
   contract_checks: ProductContractCheck[];

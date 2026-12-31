@@ -2,10 +2,12 @@ use anyhow::Result;
 use axum::{
     extract::{Path as AxumPath, State},
     http::{HeaderMap, StatusCode},
+    response::Response,
     Json,
 };
 use patchhive_product_core::contract;
 use patchhive_product_core::contract::{RunTriggerMode, TargetSelectionMode};
+use patchhive_product_core::history::{flagged, HistoryResult, Rows};
 use patchhive_product_core::startup::count_errors;
 use serde_json::json;
 
@@ -86,11 +88,11 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     ))
 }
 
-pub async fn runs() -> Json<contract::ProductRunsResponse> {
-    Json(contract::runs_from_history(
+pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
+    Ok(Json(contract::runs_from_history(
         "refactor-scout",
-        db::history(30),
-    ))
+        db::history(30)?,
+    )))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {
@@ -170,9 +172,10 @@ pub async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
         .get()
         .map(|checks| count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
-    let counts = db::overview_counts();
-    let schedules = db::list_schedules().unwrap_or_default();
+    // Without an answer the counts are null, not zero.
+    let counts = db::overview_counts().ok().map(|(_, counts)| counts);
+    let schedules = db::list_schedules().ok();
+    let db_ok = counts.is_some() && schedules.is_some() && db::health_check();
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
@@ -182,21 +185,21 @@ pub async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
         "config_errors": errors,
         "db_ok": db_ok,
         "db_path": db::db_path(),
-        "scan_count": counts.scans,
-        "repo_count": counts.repos,
-        "opportunity_count": counts.opportunities,
-        "high_safety_count": counts.high_safety,
-        "medium_safety_count": counts.medium_safety,
+        "scan_count": counts.as_ref().map(|counts| counts.scans),
+        "repo_count": counts.as_ref().map(|counts| counts.repos),
+        "opportunity_count": counts.as_ref().map(|counts| counts.opportunities),
+        "high_safety_count": counts.as_ref().map(|counts| counts.high_safety),
+        "medium_safety_count": counts.as_ref().map(|counts| counts.medium_safety),
         "allowed_roots": state.allowed_root_labels(),
         "remote_fs_enabled": state.remote_fs_enabled,
-        "schedules": {
+        "schedules": schedules.map(|schedules| json!({
             "total": schedules.len(),
             "enabled": schedules.iter().filter(|schedule| schedule.enabled).count(),
             "next_run_at": schedules.iter()
                 .filter(|schedule| schedule.enabled)
                 .map(|schedule| schedule.next_run_at.clone())
                 .min(),
-        },
+        })),
         "mode": "local-refactor-scout",
     }))
 }
@@ -210,9 +213,9 @@ pub async fn startup_checks_route() -> Json<serde_json::Value> {
     )
 }
 
-pub async fn overview(State(state): State<AppState>) -> Json<OverviewPayload> {
-    let counts = db::overview_counts();
-    Json(OverviewPayload {
+pub async fn overview(State(state): State<AppState>) -> HistoryResult<Response> {
+    let (unreadable, counts) = db::overview_counts()?;
+    let overview = OverviewPayload {
         product: "RefactorScout by PatchHive".into(),
         tagline: "Surface evidence-ranked structural review candidates before code quality drift turns expensive.".into(),
         scan_count: counts.scans,
@@ -226,23 +229,22 @@ pub async fn overview(State(state): State<AppState>) -> Json<OverviewPayload> {
         last_repo: counts.last_repo,
         allowed_roots: state.allowed_root_labels(),
         remote_fs_enabled: state.remote_fs_enabled,
-    })
+    };
+    Ok(flagged(unreadable, overview))
 }
 
-pub async fn history() -> Json<Vec<HistoryItem>> {
-    Json(db::history(30))
+pub async fn history() -> HistoryResult<Rows<HistoryItem>> {
+    db::history(30)
 }
 
 pub async fn history_detail(AxumPath(id): AxumPath<String>) -> JsonResult<RefactorScanResult> {
-    db::get_scan(&id)
+    db::get_scan(&id)?
         .map(Json)
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "RefactorScout scan not found"))
 }
 
-pub async fn scan_presets() -> Json<serde_json::Value> {
-    Json(json!({
-        "presets": db::list_scan_presets().unwrap_or_default(),
-    }))
+pub async fn scan_presets() -> HistoryResult<Json<serde_json::Value>> {
+    Ok(Json(json!({ "presets": db::list_scan_presets()? })))
 }
 
 pub async fn save_scan_preset(
@@ -273,10 +275,8 @@ pub async fn delete_scan_preset(AxumPath(name): AxumPath<String>) -> JsonResult<
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn repo_lists() -> Json<serde_json::Value> {
-    Json(json!({
-        "repos": db::list_repo_lists().unwrap_or_default(),
-    }))
+pub async fn repo_lists() -> HistoryResult<Json<serde_json::Value>> {
+    Ok(Json(json!({ "repos": db::list_repo_lists()? })))
 }
 
 pub async fn add_repo_list(Json(body): Json<RepoListBody>) -> JsonResult<serde_json::Value> {
@@ -342,16 +342,16 @@ pub async fn scan_local_repo(
     Ok(Json(result))
 }
 
-pub async fn scan_schedules() -> Json<serde_json::Value> {
-    let schedules = db::list_schedules().unwrap_or_default();
+pub async fn scan_schedules() -> HistoryResult<Json<serde_json::Value>> {
+    let schedules = db::list_schedules()?;
     let suite_schedules = schedules
         .iter()
         .map(patchhive_product_core::scheduling::ProductSchedule::to_suite_schedule_record)
         .collect::<Vec<_>>();
-    Json(json!({
+    Ok(Json(json!({
         "schedules": schedules,
         "suite_schedules": suite_schedules,
-    }))
+    })))
 }
 
 pub async fn save_scan_schedule(
