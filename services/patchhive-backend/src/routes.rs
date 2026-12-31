@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
@@ -19,7 +19,11 @@ pub fn router(state: Arc<AppState>) -> Router {
     #[cfg(feature = "hive-core")]
     let suite_routes = suite_routes
         .route("/api/products/runtime", get(products_runtime))
-        .route("/api/products/runs", get(products_runs));
+        .route("/api/products/runs", get(products_runs))
+        .route(
+            "/api/setup/github",
+            get(crate::setup::github).put(crate::setup::save_github),
+        );
     // With a web directory the front page is a product's page, not this JSON.
     let suite_routes = match web_dir {
         Some(_) => suite_routes,
@@ -32,6 +36,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     let suite_routes = suite_routes
         .route("/api/auth/status", get(auth_status))
         .route("/api/auth/login", post(login))
+        .route("/api/auth/logout", post(logout))
         .route("/api/auth/generate-key", post(generate_key))
         .route("/api/auth/session", get(session))
         .route("/api/products", get(products))
@@ -109,7 +114,7 @@ async fn health(State(state): State<Arc<AppState>>) -> (StatusCode, Json<HealthR
     (code, Json(body))
 }
 
-async fn auth_status() -> Json<AuthStatusResponse> {
+async fn auth_status(headers: HeaderMap) -> Json<AuthStatusResponse> {
     let enabled = crate::auth::auth_enabled();
     Json(AuthStatusResponse {
         auth_enabled: enabled,
@@ -117,6 +122,7 @@ async fn auth_status() -> Json<AuthStatusResponse> {
         // the operator to bootstrap rather than silently running open.
         bootstrap_required: !enabled,
         setup_code_required: !enabled && patchhive_product_core::auth::setup_code_enabled(),
+        signed_in: patchhive_product_core::suite_sign_in::signed_in(&headers),
         service_auth_enabled: false,
         suite_bootstrap_enabled: false,
     })
@@ -127,7 +133,7 @@ struct LoginRequest {
     api_key: String,
 }
 
-async fn login(Json(body): Json<LoginRequest>) -> Response {
+async fn login(headers: HeaderMap, Json(body): Json<LoginRequest>) -> Response {
     if !crate::auth::auth_enabled() {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -149,13 +155,32 @@ async fn login(Json(body): Json<LoginRequest>) -> Response {
         )
             .into_response();
     }
-    Json(serde_json::json!({ "ok": true, "auth_enabled": true })).into_response()
+    signed_in(
+        &headers,
+        serde_json::json!({ "ok": true, "auth_enabled": true }),
+    )
+}
+
+/// Answer someone who has shown the key, and keep their browser signed in.
+fn signed_in(headers: &HeaderMap, body: serde_json::Value) -> Response {
+    let mut response = Json(body).into_response();
+    let cookie = patchhive_product_core::suite_sign_in::open_session(headers);
+    if let Some(cookie) = cookie.and_then(|cookie| cookie.parse().ok()) {
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    response
+}
+
+async fn logout(headers: HeaderMap) -> impl IntoResponse {
+    let cookie = patchhive_product_core::suite_sign_in::close_session(&headers);
+    ([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT)
 }
 
 /// First-key bootstrap. Localhost-only unless PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP is
 /// set, and refuses once a key already exists so it cannot be used to reset auth.
 async fn generate_key(
-    headers: axum::http::HeaderMap,
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
     peer: patchhive_product_core::auth::ClientConnectInfo,
 ) -> Response {
     if crate::auth::auth_enabled() {
@@ -189,19 +214,16 @@ async fn generate_key(
 
     match crate::auth::generate_and_save_key() {
         Ok(key) => {
-            // HiveCore's page signs in once, with the suite key, and then calls both the
-            // suite's routes and HiveCore's own.
+            // Every product accepts this key, so none of them needs a copy.
             #[cfg(feature = "hive-core")]
-            if !hive_core::auth::auth_enabled() {
-                if let Err(error) = hive_core::auth::save_key(&key) {
-                    tracing::error!("Could not save the suite key for HiveCore: {error:#}");
-                }
-            }
-            Json(serde_json::json!({
+            crate::products::recheck_settings(&state.config).await;
+            #[cfg(not(feature = "hive-core"))]
+            let _ = &state;
+            let body = serde_json::json!({
                 "api_key": key,
                 "message": "Store this — it will not be shown again."
-            }))
-            .into_response()
+            });
+            signed_in(&headers, body)
         }
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,

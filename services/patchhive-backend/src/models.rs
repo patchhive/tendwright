@@ -17,6 +17,8 @@ pub struct AuthStatusResponse {
     pub auth_enabled: bool,
     pub bootstrap_required: bool,
     pub setup_code_required: bool,
+    /// The page's browser is signed in to Tendwright.
+    pub signed_in: bool,
     pub service_auth_enabled: bool,
     pub suite_bootstrap_enabled: bool,
 }

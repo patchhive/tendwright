@@ -168,7 +168,7 @@ fn now_rfc3339() -> String {
     Utc::now().to_rfc3339()
 }
 
-fn hash_token(token: &str) -> String {
+pub(crate) fn hash_token(token: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(token.as_bytes());
     hex::encode(hasher.finalize())
@@ -245,7 +245,7 @@ fn warned_configs() -> &'static Mutex<HashSet<String>> {
     WARNED.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-fn stored_env_value(env_var: &str) -> String {
+pub(crate) fn stored_env_value(env_var: &str) -> String {
     runtime_env_values()
         .read()
         .ok()
@@ -295,6 +295,14 @@ fn format_env_value(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+/// Save a secret to the settings file and use it from now on, without a restart.
+pub(crate) fn save_env_value(env_var: &str, value: String) -> Result<()> {
+    let path = crate::environment::canonical_env_path()
+        .context("no settings file to save to; set PATCHHIVE_ENV_FILE")?;
+    persist_env_value(&path, env_var, &value)?;
+    store_runtime_env_value(env_var, value)
+}
+
 fn persist_env_value(env_path: &Path, env_var: &str, value: &str) -> Result<()> {
     anyhow::ensure!(
         !crate::environment::supplied_by_process(env_var),
@@ -335,8 +343,9 @@ fn request_service_token(headers: &HeaderMap) -> &str {
         .unwrap_or("")
 }
 
+/// Whether a key opens this product: its own, or Tendwright's.
 pub fn auth_enabled(config: &ApiKeyAuthConfig) -> bool {
-    !stored_hash(config).is_empty()
+    !stored_hash(config).is_empty() || crate::suite_sign_in::key_hash().is_some()
 }
 
 fn parse_service_record(raw: &str) -> Option<ServiceTokenRecord> {
@@ -457,6 +466,15 @@ pub fn constant_time_secret_eq(left: &str, right: &str) -> bool {
 
 pub fn verify_token(config: &ApiKeyAuthConfig, token: &str) -> bool {
     verify_hash(token, stored_hash(config))
+        || crate::suite_sign_in::key_hash().is_some_and(|hash| verify_hash(token, hash))
+}
+
+/// Whether the request carries a key that opens this product, or a page's session.
+fn request_from_operator(config: &ApiKeyAuthConfig, headers: &HeaderMap) -> bool {
+    match request_token(headers) {
+        "" => crate::suite_sign_in::signed_in(headers),
+        token => verify_token(config, token),
+    }
 }
 
 fn verify_stored_service_token(config: &ApiKeyAuthConfig, token: &str) -> bool {
@@ -487,8 +505,7 @@ pub fn generate_and_save_key(config: &ApiKeyAuthConfig) -> Result<String> {
     Ok(key)
 }
 
-/// Accept a key that was created elsewhere, such as the suite's key for HiveCore.
-pub fn save_key(config: &ApiKeyAuthConfig, key: &str) -> Result<()> {
+fn save_key(config: &ApiKeyAuthConfig, key: &str) -> Result<()> {
     let hash = hash_token(key);
 
     // Persist first: activating a hash whose key the caller never receives locks
@@ -846,8 +863,7 @@ pub fn service_token_generation_allowed_from_peer(
     }
 
     if auth_enabled(config) {
-        let token = request_token(headers);
-        !token.is_empty() && verify_token(config, token)
+        request_from_operator(config, headers)
     } else {
         bootstrap_request_allowed_from_peer(headers, peer_addr)
     }
@@ -1117,19 +1133,10 @@ pub async fn auth_middleware(
         }
     }
 
-    let token = request_token(&headers);
-    if operator_enabled && !token.is_empty() && verify_token(config, token) {
+    if operator_enabled && request_from_operator(config, &headers) {
         let mut response = next.run(request).await;
         response.extensions_mut().insert(OperatorKeyVerified);
         return response;
-    }
-
-    if token.is_empty() && service_token.is_empty() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": config.unauthorized_message })),
-        )
-            .into_response();
     }
 
     (
@@ -1156,10 +1163,6 @@ macro_rules! define_api_key_auth_module {
 
             pub fn generate_and_save_key() -> ::anyhow::Result<String> {
                 $crate::auth::generate_and_save_key(&AUTH_CONFIG)
-            }
-
-            pub fn save_key(key: &str) -> ::anyhow::Result<()> {
-                $crate::auth::save_key(&AUTH_CONFIG, key)
             }
 
             pub fn service_auth_enabled() -> bool {

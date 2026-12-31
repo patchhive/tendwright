@@ -1,19 +1,23 @@
-use once_cell::sync::OnceCell;
 use patchhive_product_core::secrets::{validate_encryption_secret, TokenProtector};
 use patchhive_product_core::sqlite::db_path_message;
-use patchhive_product_core::startup::{StartupCheck, StartupCheckLevel};
+use patchhive_product_core::startup::{StartupCheck, StartupCheckLevel, StartupChecks};
 
 use crate::models::{SuiteBootstrapAuthoritySource, SuiteBootstrapAuthorityState};
 
-static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
+static STARTUP_CHECKS: StartupChecks = StartupChecks::new();
 
 pub fn set_startup_checks(checks: Vec<StartupCheck>) {
-    let _ = STARTUP_CHECKS.set(checks);
+    STARTUP_CHECKS.set(checks);
+}
+
+/// Look at the settings again, after one was saved while this runs.
+pub async fn recheck_settings() {
+    STARTUP_CHECKS.renew(validate_config().await);
 }
 
 pub fn startup_checks() -> Vec<StartupCheck> {
     patchhive_product_core::opt_out_list::with_current_state(
-        STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+        STARTUP_CHECKS.all(),
         crate::db::db_path().as_ref(),
     )
 }

@@ -14,6 +14,10 @@
     "./components/*": "./src/legacy-components/*",
     "./fonts.css": "./src/fonts.css",
     "./styles.css": "./src/styles.css",
+    "./brand/*": "./src/brand/*",
+    "./honeycomb": "./src/honeycomb.jsx",
+    "./suite-products": "./src/suite-products.js",
+    "./tendwright": "./src/tendwright.js",
     "./theme": "./src/theme.jsx"
   },
   "scripts": {

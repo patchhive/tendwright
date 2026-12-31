@@ -29,20 +29,19 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use once_cell::sync::OnceCell;
 use patchhive_product_core::rate_limit::rate_limit_middleware;
-use patchhive_product_core::startup::{count_errors, log_checks, StartupCheck};
+use patchhive_product_core::startup::{log_checks, StartupChecks};
 use serde_json::json;
 
 use auth::{auth_enabled, generate_and_save_key, verify_token};
 
-pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
+pub static STARTUP_CHECKS: StartupChecks = StartupChecks::new();
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
     let checks = startup::validate_config().await;
     log_checks(&checks);
-    let _ = STARTUP_CHECKS.set(checks);
+    STARTUP_CHECKS.set(checks);
     Ok(())
 }
 
@@ -94,10 +93,7 @@ async fn gen_key(headers: axum::http::HeaderMap) -> Result<Json<serde_json::Valu
 }
 
 async fn health() -> Json<serde_json::Value> {
-    let errors = STARTUP_CHECKS
-        .get()
-        .map(|checks| count_errors(checks))
-        .unwrap_or(0);
+    let errors = STARTUP_CHECKS.errors();
     let db_ok = db::health_check();
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
@@ -113,7 +109,7 @@ async fn health() -> Json<serde_json::Value> {
 }
 
 async fn startup_checks_route() -> Json<serde_json::Value> {
-    Json(json!({"checks": STARTUP_CHECKS.get().cloned().unwrap_or_default()}))
+    Json(json!({"checks": STARTUP_CHECKS.all()}))
 }
 
 async fn overview() -> Json<serde_json::Value> {

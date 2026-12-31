@@ -48,13 +48,12 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use once_cell::sync::OnceCell;
 use patchhive_product_core::history::HistoryResult;
 use patchhive_product_core::rate_limit::rate_limit_middleware;
 use patchhive_product_core::specialist_routes::{
     standard_specialist_router, SpecialistRouteHandlers,
 };
-use patchhive_product_core::startup::{count_errors, log_checks, StartupCheck};
+use patchhive_product_core::startup::{log_checks, StartupChecks};
 use serde_json::json;
 
 use crate::auth::{
@@ -65,7 +64,12 @@ use crate::auth::{
 };
 use crate::state::AppState;
 
-pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
+pub static STARTUP_CHECKS: StartupChecks = StartupChecks::new();
+
+/// Look at the settings again, after one was saved while this runs.
+pub async fn recheck_settings() {
+    STARTUP_CHECKS.renew(startup::validate_config(&reqwest::Client::new()).await);
+}
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
@@ -73,7 +77,7 @@ pub async fn init_runtime() -> Result<()> {
     let mut checks = startup::validate_config(&state.http).await;
     checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
-    let _ = STARTUP_CHECKS.set(checks);
+    STARTUP_CHECKS.set(checks);
     pipeline::start_scheduler(state);
     Ok(())
 }
@@ -188,14 +192,8 @@ async fn rotate_service_token(
 }
 
 async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
-    let errors = STARTUP_CHECKS
-        .get()
-        .map(|checks| count_errors(checks))
-        .unwrap_or(0);
-    let github_verified = STARTUP_CHECKS
-        .get()
-        .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
-        .unwrap_or(false);
+    let errors = STARTUP_CHECKS.errors();
+    let github_verified = STARTUP_CHECKS.github_verified();
     // Without an answer the counts are null, not zero.
     let scan_count = db::scan_count().ok();
     let repo_lists = db::list_repo_lists().ok();
@@ -242,7 +240,7 @@ async fn health(State(_state): State<AppState>) -> Json<serde_json::Value> {
 async fn startup_checks_route() -> Json<serde_json::Value> {
     Json(
         json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
-            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            STARTUP_CHECKS.all(),
             crate::db::db_path().as_ref(),
         )}),
     )

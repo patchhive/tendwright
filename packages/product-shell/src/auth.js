@@ -1,8 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  IN_TENDWRIGHT,
+  leaveIfSignedOut,
+  readSession,
+  signIn,
+  signOut,
+  tendwrightFetch,
+} from "@patchhivehq/ui/tendwright";
 
 const apiFetcherCache = new Map();
 
+async function fetchInTendwright(url, options) {
+  const response = await tendwrightFetch(url, options);
+  if (response.status === 401) leaveIfSignedOut();
+  return response;
+}
+
 export function createApiFetcher(apiKey) {
+  if (IN_TENDWRIGHT) return fetchInTendwright;
   const cacheKey = apiKey || "";
   if (!apiFetcherCache.has(cacheKey)) {
     apiFetcherCache.set(cacheKey, (url, opts = {}) =>
@@ -43,7 +58,49 @@ function clearStoredKey(storageKey) {
   sessionStore()?.removeItem(storageKey);
 }
 
-export function useApiKeyAuth({ apiBase, storageKey }) {
+/** In Tendwright the front page signs people in, and every product shares that session. */
+function useTendwrightAuth({ storageKey }) {
+  const [checked, setChecked] = useState(false);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    // An earlier version kept this product's own key here.
+    clearStoredKey(storageKey);
+    readSession().then(
+      ({ state }) => (state === "signed-in" ? setChecked(true) : leaveIfSignedOut()),
+      () => {
+        setAuthError("Cannot reach Tendwright.");
+        setChecked(true);
+      },
+    );
+  }, [storageKey]);
+
+  const authenticate = async (key) => {
+    await signIn(key);
+    setAuthError("");
+  };
+  const logout = async () => {
+    await signOut().catch(() => {});
+    window.location.assign("/");
+  };
+  return {
+    apiKey: "",
+    authenticate,
+    checked,
+    needsAuth: Boolean(authError),
+    login: authenticate,
+    logout,
+    authError,
+    bootstrapRequired: false,
+    setupCodeRequired: false,
+    generateKey: () => Promise.reject(new Error("Tendwright's front page makes the key.")),
+  };
+}
+
+/** Whether someone is signed in, for every product page. */
+export const useApiKeyAuth = IN_TENDWRIGHT ? useTendwrightAuth : useProductKeyAuth;
+
+function useProductKeyAuth({ apiBase, storageKey }) {
   const [apiKey, setApiKey] = useState(() => readStoredKey(storageKey));
   const [checked, setChecked] = useState(false);
   const [needsAuth, setNeedsAuth] = useState(false);

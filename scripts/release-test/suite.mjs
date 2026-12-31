@@ -50,7 +50,10 @@ export function client(name) {
   return ask;
 }
 
-/** Creates the first key of a product, or of the "suite". HiveCore uses the suite's key. */
+/**
+ * Creates Tendwright's first key, for the "suite", or a product's own. After the suite has
+ * its key, a product makes no more of its own.
+ */
 export async function createKey(name, product) {
   const code = logs(name).match(/setup code ([0-9a-f]{20})/)?.[1];
   if (!code) throw new Error("no setup code in the log");

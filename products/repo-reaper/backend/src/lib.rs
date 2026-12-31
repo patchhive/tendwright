@@ -67,7 +67,7 @@ use once_cell::sync::OnceCell;
 use patchhive_product_core::{
     contract,
     rate_limit::rate_limit_middleware,
-    startup::{count_errors, log_checks, StartupCheck},
+    startup::{log_checks, StartupChecks},
 };
 use serde_json::json;
 use tracing::info;
@@ -82,8 +82,13 @@ use crate::{
     state::AppState,
 };
 
-pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
+pub static STARTUP_CHECKS: StartupChecks = StartupChecks::new();
 static APP_STATE: OnceCell<AppState> = OnceCell::new();
+
+/// Look at the settings again, after one was saved while this runs.
+pub async fn recheck_settings() {
+    STARTUP_CHECKS.renew(startup::validate_config(&reqwest::Client::new()).await);
+}
 
 pub async fn init_runtime() -> Result<()> {
     if APP_STATE.get().is_some() {
@@ -111,7 +116,7 @@ pub async fn init_runtime() -> Result<()> {
     let mut checks = startup::validate_config(&state.http).await;
     checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
-    let _ = STARTUP_CHECKS.set(checks);
+    STARTUP_CHECKS.set(checks);
 
     let http = state.http.clone();
     let scheduler_state = state.clone();
@@ -313,17 +318,11 @@ async fn rotate_service_token(
 async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
     let agents_count = state.agents.read().await.len();
     let worker_capacity_available = state.process_worker_semaphore.available_permits();
-    let errors = STARTUP_CHECKS
-        .get()
-        .map(|checks| count_errors(checks))
-        .unwrap_or(0);
+    let errors = STARTUP_CHECKS.errors();
     // Without an answer the cost is null, not zero.
     let lifetime_cost = db::get_lifetime_cost().ok();
     let db_ok = lifetime_cost.is_some() && db::health_check();
-    let github_verified = STARTUP_CHECKS
-        .get()
-        .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
-        .unwrap_or(false);
+    let github_verified = STARTUP_CHECKS.github_verified();
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
         "version": env!("CARGO_PKG_VERSION"),
@@ -360,7 +359,7 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
 async fn startup_checks_route() -> Json<serde_json::Value> {
     Json(
         json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
-            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            STARTUP_CHECKS.all(),
             crate::db::db_path().as_ref(),
         )}),
     )

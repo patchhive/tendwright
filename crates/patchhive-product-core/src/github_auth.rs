@@ -74,6 +74,20 @@ pub fn github_token() -> Option<String> {
     github_read_token()
 }
 
+/// Save the token that every product reads GitHub with. It works at once and after a restart.
+pub fn save_github_read_token(token: &str) -> Result<()> {
+    anyhow::ensure!(
+        !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_graphic()),
+        "That does not look like a GitHub token"
+    );
+    crate::auth::save_env_value(PATCHHIVE_GITHUB_TOKEN_RO, token.to_string())
+}
+
+/// Whether the read token comes from the process, so that saving another has no effect.
+pub fn github_read_token_is_fixed() -> bool {
+    crate::environment::supplied_by_process(PATCHHIVE_GITHUB_TOKEN_RO)
+}
+
 pub fn github_token_configured() -> bool {
     resolved_github_read_token().is_some()
 }
@@ -176,8 +190,7 @@ pub async fn verify_github_token_value(client: &Client, token: &str) -> Result<G
 
 fn resolve_from_env(names: &[(&'static str, bool)]) -> Option<ResolvedGitHubToken> {
     names.iter().find_map(|(name, legacy)| {
-        std::env::var(name)
-            .ok()
+        Some(crate::auth::stored_env_value(name))
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
             .map(|value| ResolvedGitHubToken {

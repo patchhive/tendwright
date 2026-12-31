@@ -21,7 +21,7 @@ function NotFoundComponent() {
         </p>
         <div className="mt-6">
           <a
-            href="/"
+            href="/control/"
             className="inline-flex items-center justify-center rounded-md bg-[var(--honey)] px-4 py-2 font-display text-sm font-medium text-primary-foreground transition hover:brightness-110"
           >
             Go home
@@ -52,7 +52,7 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
             Try again
           </button>
           <a
-            href="/"
+            href="/control/"
             className="inline-flex items-center justify-center rounded-md border border-border bg-background px-4 py-2 font-display text-sm font-medium text-foreground transition hover:bg-accent"
           >
             Go home

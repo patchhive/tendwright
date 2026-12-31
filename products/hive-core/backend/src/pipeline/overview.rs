@@ -361,6 +361,13 @@ fn unavailable_observation<T>(failed: bool, not_applicable: bool, reason: &str) 
 }
 
 static SNAPSHOT_LOOP_STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+static SNAPSHOT_DUE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Ask every product again now, instead of at the next turn. For when their answers have
+/// just changed: the server began to listen, or a setting was saved.
+pub fn refresh_soon() {
+    SNAPSHOT_DUE.notify_one();
+}
 
 pub(crate) fn start_snapshot_loop() {
     if SNAPSHOT_LOOP_STARTED.set(()).is_err() {
@@ -370,7 +377,8 @@ pub(crate) fn start_snapshot_loop() {
         let state = AppState::new();
         loop {
             refresh_suite_snapshot(&state).await;
-            tokio::time::sleep(Duration::from_secs(snapshot_interval_seconds())).await;
+            let interval = Duration::from_secs(snapshot_interval_seconds());
+            let _ = tokio::time::timeout(interval, SNAPSHOT_DUE.notified()).await;
         }
     });
 }

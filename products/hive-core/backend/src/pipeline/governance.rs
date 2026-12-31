@@ -176,13 +176,7 @@ pub(crate) async fn observe_github_rate(
     state: &AppState,
     observed_at: String,
 ) -> Evidence<GithubRateEvidence> {
-    let token = std::env::var("PATCHHIVE_GITHUB_TOKEN_RO")
-        .ok()
-        .or_else(|| std::env::var("BOT_GITHUB_TOKEN").ok())
-        .or_else(|| std::env::var("GITHUB_TOKEN").ok())
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
-    let Some(token) = token else {
+    let Some(token) = patchhive_product_core::github_auth::github_read_token() else {
         return Evidence::NotObserved {
             reason: "PATCHHIVE_GITHUB_TOKEN_RO is not configured.".into(),
         };

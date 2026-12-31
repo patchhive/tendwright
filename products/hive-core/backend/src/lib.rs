@@ -131,6 +131,9 @@ pub fn materialized_product_runs(
 
 /// Schema, startup diagnostics, and any background work. Idempotent: the unified
 /// backend calls this once per enabled engine at boot.
+pub use pipeline::overview::refresh_soon as refresh_suite_soon;
+pub use startup::recheck_settings;
+
 pub async fn init_runtime() -> Result<()> {
     init_runtime_for_topology(DeploymentTopology::StandaloneNetwork).await
 }

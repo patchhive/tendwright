@@ -7,6 +7,7 @@ import "./styles.css";
 
 const router = createRouter({
   routeTree,
+  basepath: "/control",
   defaultPreload: "intent",
   scrollRestoration: true,
 });

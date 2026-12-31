@@ -42,21 +42,25 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use once_cell::sync::OnceCell;
 use patchhive_product_core::rate_limit::rate_limit_middleware;
 use patchhive_product_core::specialist_routes::{
     standard_specialist_router, SpecialistRouteHandlers,
 };
-use patchhive_product_core::startup::{log_checks, StartupCheck};
+use patchhive_product_core::startup::{log_checks, StartupChecks};
 
-pub static STARTUP_CHECKS: OnceCell<Vec<StartupCheck>> = OnceCell::new();
+pub static STARTUP_CHECKS: StartupChecks = StartupChecks::new();
+
+/// Look at the settings again, after one was saved while this runs.
+pub async fn recheck_settings() {
+    STARTUP_CHECKS.renew(startup::validate_config(&reqwest::Client::new()).await);
+}
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
     let mut checks = startup::validate_config(&reqwest::Client::new()).await;
     checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
-    let _ = STARTUP_CHECKS.set(checks);
+    STARTUP_CHECKS.set(checks);
     Ok(())
 }
 

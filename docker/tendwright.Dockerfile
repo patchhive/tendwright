@@ -34,14 +34,16 @@ COPY package.json package-lock.json ./
 COPY packages ./packages
 COPY products ./products
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
-# HOME_APP is served at /, and each of APPS at /apps/<slug>/.
+# HOME_APP is served at /, and each of APPS at /apps/<slug>/. With HiveCore as its home, the
+# image is Tendwright, and its pages share one sign-in.
 ARG HOME_APP
 ARG APPS=""
 RUN set -e; \
     page() { \
       api="/api/products/$1"; [ "$1" != hive-core ] || api=""; \
+      tendwright=""; [ "${HOME_APP}" != hive-core ] || tendwright=true; \
       (cd "products/$1/frontend" \
-        && VITE_API_URL="$api" npx vite build --base="$2" --outDir "/web$2" --emptyOutDir); \
+        && VITE_TENDWRIGHT="$tendwright" VITE_API_URL="$api" npx vite build --base="$2" --outDir "/web$2" --emptyOutDir); \
     }; \
     page "${HOME_APP}" /; \
     for app in ${APPS}; do page "$app" "/apps/$app/"; done

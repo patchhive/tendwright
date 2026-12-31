@@ -35,18 +35,17 @@ fn create_private_file(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Print the setup code while any selected product, or the suite, still has no key.
-pub fn announce_setup_code(config: &Config, selected: &Selected) {
+/// Print the setup code while there is still a first key to create. Tendwright has one key
+/// for everything. A product that runs alone has its own.
+pub fn announce_setup_code(selected: &Selected) {
     if !enabled("PATCHHIVE_SETUP_CODE_IN_LOG") {
         return;
     }
-    let mut waiting = selected.without_key.clone();
-    if config.product_selection.enables("hive-core")
-        && cfg!(feature = "hive-core")
-        && !crate::auth::auth_enabled()
-    {
-        waiting.insert(0, "suite");
-    }
+    let waiting = match cfg!(feature = "hive-core") {
+        true if crate::auth::auth_enabled() => Vec::new(),
+        true => vec!["Tendwright"],
+        false => selected.without_key.clone(),
+    };
     if waiting.is_empty() {
         return;
     }
