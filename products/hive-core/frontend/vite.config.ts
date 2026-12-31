@@ -12,7 +12,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
-  resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
+  resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"], preserveSymlinks: true },
   server: { port: 5183 },
   preview: { port: 4311 },
 });

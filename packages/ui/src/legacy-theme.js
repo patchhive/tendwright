@@ -21,18 +21,18 @@ export const BASE_THEME = {
 
 // Product accent palettes — import and pass to applyTheme
 export const PRODUCT_THEMES = {
-  "repo-reaper":   { "--accent": "#c41e3a", "--accent-dim": "#8b1528" }, // crimson
-  "signal-hive":   { "--accent": "#2a6aaa", "--accent-dim": "#1a4a7a" }, // blue
-  "review-bee":    { "--accent": "#d89f22", "--accent-dim": "#8f6415" }, // honey
-  "trust-gate":    { "--accent": "#8751b8", "--accent-dim": "#553174" }, // violet
-  "repo-memory":   { "--accent": "#2a8a4a", "--accent-dim": "#1a5a30" }, // green
-  "merge-keeper":  { "--accent": "#1f9f8f", "--accent-dim": "#17675e" }, // cyan
-  "flake-sting":   { "--accent": "#d96b27", "--accent-dim": "#8b4317" }, // orange
-  "dep-triage":    { "--accent": "#5f7cff", "--accent-dim": "#38458f" }, // package indigo
-  "vuln-triage":   { "--accent": "#d6406a", "--accent-dim": "#8d2746" }, // rose
-  "refactor-scout":{ "--accent": "#30a783", "--accent-dim": "#1d6d55" }, // mint
-  "release-sentry":{ "--accent": "#e0c84d", "--accent-dim": "#8a7728" }, // signal yellow
-  "hive-core":     { "--accent": "#3a9fb3", "--accent-dim": "#1d5d69" }, // teal
+  "repo-reaper":   { "--accent": "#ff4a67", "--accent-dim": "#d9294d" }, // red
+  "signal-hive":   { "--accent": "#4bbaff", "--accent-dim": "#0378b1" }, // blue
+  "review-bee":    { "--accent": "#fff7b1", "--accent-dim": "#7f7300" }, // pale yellow
+  "trust-gate":    { "--accent": "#cf9dff", "--accent-dim": "#8b5eb3" }, // violet
+  "repo-memory":   { "--accent": "#4fcf86", "--accent-dim": "#008349" }, // green
+  "merge-keeper":  { "--accent": "#55dcd3", "--accent-dim": "#0f7f79" }, // cyan
+  "flake-sting":   { "--accent": "#ff9850", "--accent-dim": "#b45903" }, // orange
+  "dep-triage":    { "--accent": "#748eff", "--accent-dim": "#546ad0" }, // package indigo
+  "vuln-triage":   { "--accent": "#ff85be", "--accent-dim": "#b74c80" }, // pink
+  "refactor-scout":{ "--accent": "#d5bea9", "--accent-dim": "#876d57" }, // sand
+  "release-sentry":{ "--accent": "#a7e43c", "--accent-dim": "#577d05" }, // lime
+  "hive-core":     { "--accent": "#ffc34f", "--accent-dim": "#946b0a" }, // honey
 };
 
 /**

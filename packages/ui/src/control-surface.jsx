@@ -57,11 +57,10 @@ export function ControlButton({
   return (
     <button
       className={primary
-        ? "h-10 rounded-full px-4 text-[12px] font-semibold text-white disabled:opacity-40"
+        ? "h-10 rounded-full px-4 text-[12px] font-semibold accent-button disabled:opacity-40"
         : `surface-inset h-10 rounded-full px-4 text-[12px] disabled:opacity-40 ${toneClass}`}
       disabled={disabled}
       onClick={onClick}
-      style={primary ? { backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))" } : undefined}
       type="button"
     >
       {children}

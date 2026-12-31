@@ -12,8 +12,12 @@
   "exports": {
     ".": "./src/index.jsx",
     "./components/*": "./src/legacy-components/*",
+    "./fonts.css": "./src/fonts.css",
     "./styles.css": "./src/styles.css",
     "./theme": "./src/theme.jsx"
+  },
+  "scripts": {
+    "test": "node --test"
   },
   "dependencies": {
     "lucide-react": "^0.575.0"

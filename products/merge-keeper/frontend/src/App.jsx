@@ -78,7 +78,7 @@ function ContextCard({ badge, children, icon: Icon, summary, title }) {
     <article className="surface p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Icon size={14} style={{ color: "var(--accent-2)" }} />
+          <Icon size={14} style={{ color: "var(--accent)" }} />
           <div className={`font-display text-[17px] font-semibold ${V3_TEXT.strong}`}>{title}</div>
         </div>
         <Chip tone={stateTone(badge)}>{badge || "context"}</Chip>
