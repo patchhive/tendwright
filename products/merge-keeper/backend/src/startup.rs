@@ -55,6 +55,12 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
         ));
     }
 
+    if !crate::pipeline::assessment::checks_required() {
+        checks.push(StartupCheck::info(
+            "MERGE_KEEPER_REQUIRE_CHECKS is off. A pull request can be ready without a single check.",
+        ));
+    }
+
     if let Some(url) = crate::integrations::review_bee_url() {
         checks.push(StartupCheck::info(format!(
             "ReviewBee integration is configured at {url}. MergeKeeper can layer active review churn into readiness."

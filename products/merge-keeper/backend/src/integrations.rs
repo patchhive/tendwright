@@ -169,16 +169,17 @@ pub fn repo_memory_configured() -> bool {
     repo_memory_url().is_some()
 }
 
+/// A peer reads the pull request from GitHub itself, and each of its requests may take 30
+/// seconds. HiveCore gives MergeKeeper ten minutes.
+const PEER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 async fn post_json<TReq: Serialize, TRes: for<'de> Deserialize<'de>>(
     client: &Client,
     url: String,
     auth: Option<PeerServiceAuth>,
     body: &TReq,
 ) -> Result<TRes> {
-    let mut request = client
-        .post(url)
-        .timeout(std::time::Duration::from_secs(30))
-        .json(body);
+    let mut request = client.post(url).timeout(PEER_TIMEOUT).json(body);
     if let Some(auth) = auth {
         request = auth.apply(request);
     }

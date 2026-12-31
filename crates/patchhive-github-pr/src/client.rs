@@ -291,9 +291,20 @@ impl GitHubPrClient {
             )
             .await?;
 
-        let status_items = statuses_value["statuses"]
+        let mut status_items = statuses_value["statuses"]
             .as_array()
+            .cloned()
             .ok_or_else(|| anyhow!("GitHub combined status response was not an array"))?;
+        // A failing status on a later page counts as much as one on the first.
+        if status_items.len() == 100 {
+            status_items = self
+                .get_paginated_array(
+                    &format!("/repos/{repo}/commits/{sha}/status"),
+                    &[],
+                    Some("statuses"),
+                )
+                .await?;
+        }
 
         let statuses = status_items
             .iter()
