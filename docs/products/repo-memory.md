@@ -33,7 +33,7 @@ When enabled, downstream products call RepoMemory through `PATCHHIVE_REPO_MEMORY
 ## Inputs
 
 - **GitHub token** (optional, via `PATCHHIVE_GITHUB_TOKEN_RO`): suite-wide classic PAT with `public_repo` for public repositories or `repo` for private repositories.
-- **Repository reference** (`owner/repo` format): target repo for ingestion.
+- **Repository reference** (`owner/repo` format): target repo for ingestion. Capitals do not matter: names are saved and returned in lowercase.
 - **Ingest parameters**: merged PR limit (5–40), issue limit (5–40), lookback window (30–730 days).
 - **FailGuard candidates** from operators, TrustGate (`warn`/`block`), RepoReaper (Smith rejection below confidence threshold), or future products.
 
@@ -117,7 +117,10 @@ main.rs                          Standalone listener and CORS wrapper
 └── pipeline.rs                  Module hub, type aliases, structs (PullBundle, SignalBucket), tests
     ├── routes.rs                All route handlers (auth, health, overview, memories, context, history, ingest, FailGuard)
     ├── memory_run.rs            Build memory run from GitHub data — extract memories, classify feedback, build summary + prompt pack
-    ├── failguard.rs             FailGuard route handlers — capture lesson, create/list/promote/dismiss candidates
+    ├── failguard.rs             FailGuard route handlers — capture lesson, list/promote/dismiss/reopen candidates
+    ├── candidate_intake.rs      Create candidates, and count each failure once
+    ├── guardrail_lifecycle.rs   Retire and restore guardrails
+    ├── guardrail_scope.rs       Decide which changes a guardrail applies to
     ├── context.rs               Context ranking — score entries by path match, token match, kind bonus, curation bonus
     ├── diff.rs                  Build run diffs — compare consecutive ingests by memory_ref
     ├── helpers.rs               Shared helpers — build_entry, build_summary, build_prompt_pack, confidence scoring
@@ -191,7 +194,7 @@ FailGuard lives in RepoMemory. It provides a review loop for bad outcomes before
 - **Sources**: operators (manual), TrustGate (`warn`/`block` -> `trustgate-warn`/`trustgate-block`), RepoReaper (Smith rejection -> `repo-reaper-rejection`), reverted PRs, ReviewBee threads.
 - **Confidence defaults**: `trustgate-block` = 86, `trustgate-warn` = 78, `repo-reaper-rejection` = 82, `reverted-pr` = 88, `reviewbee-thread` = 74, `operator` = 70.
 - **Statuses**: `open` (awaiting review), `promoted` (accepted → memory), `dismissed` (rejected).
-- **Integration**: TrustGate submits candidates automatically on `warn` or `block`. RepoReaper submits candidates when Smith rejects below configured confidence threshold. Both are best-effort and skipped when `PATCHHIVE_REPO_MEMORY_URL` is not set.
+- **Integration**: TrustGate submits candidates automatically on `warn` or `block`, unless the only findings are a guardrail match or a RepoMemory that did not answer. RepoReaper submits candidates when Smith rejects below configured confidence threshold. Both are best-effort and skipped when `PATCHHIVE_REPO_MEMORY_URL` is not set.
 - **Interpretation**: Raw candidates are durable before optional AI work. The tagged interpretation preserves observed, failed, not-observed, and unknown states; only an operator can promote it.
 
 ## API Endpoints
@@ -409,7 +412,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 ```
 
 **Error codes**:
-- `400 BAD_REQUEST` — invalid repo format, missing required fields, non-open candidate, empty title/outcome/lesson/prevention
+- `400 BAD_REQUEST` — invalid repo format, missing required fields, non-open candidate, empty title/outcome/lesson/prevention, no `affected_paths` without `"whole_repo": true`
 - `404 NOT_FOUND` — candidate ID not found
 
 ### FailGuardCandidate Fields
@@ -460,7 +463,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 
 - **`status`**: `"ok"` if no config errors and DB healthy; `"degraded"` otherwise.
 - **`config_errors`**: count of failed startup checks (from `startup::validate_config`).
-- **`db_ok`**: true if `SELECT 1` succeeds on the SQLite pool.
+- **`db_ok`**: true if the SQLite schema can be read.
 - **`github_ready`**: true if `PATCHHIVE_GITHUB_TOKEN_RO` is set.
 
 ### Logging
@@ -500,7 +503,7 @@ cargo build --release
 | Health shows `status: "degraded"` | Config errors or DB connection failure | Check `config_errors` count and `db_ok` field; inspect startup checks via `GET /startup/checks` |
 | `REPO_MEMORY_API_KEY_HASH` set but auth still fails | Hash mismatch | The hash is compared against the raw key — generate a fresh key from the UI if the stored hash is lost |
 | FailGuard candidate creation returns `400` | Missing required fields | Ensure `title`, `outcome`, and `repo` are non-empty; repo must be `owner/repo` format |
-| FailGuard promotion returns `400` | Candidate is not in `open` status | Only open candidates can be promoted or dismissed |
+| FailGuard promotion returns `400` | Candidate is not in `open` status, or the lesson names no paths | Only open candidates can be promoted or dismissed. Add `affected_paths`, or set `"whole_repo": true` |
 
 ## Related Products
 

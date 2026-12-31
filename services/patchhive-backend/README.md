@@ -34,8 +34,8 @@ credential. The target retains only its hash; the raw credential is held in
 redacted runtime configuration and disappears on restart. HiveCore uses these
 credentials for authenticated fleet snapshots and dispatch, while direct peer
 clients use them for their mounted HTTP contracts. Calls still traverse normal
-product authentication, declared scopes, rate limits, and telemetry. Do not
-copy these runtime credentials into `.env` or HiveCore settings.
+product authentication, declared scopes, and telemetry, but do not count toward
+rate limits. Do not copy these runtime credentials into `.env` or HiveCore settings.
 
 Standalone product processes remain independent. Cross-process integrations
 use explicit `PATCHHIVE_<PEER>_URL` and
@@ -385,8 +385,8 @@ rotated scoped service tokens.
 HiveCore observes capabilities, auth posture, health, startup checks, and runs
 through the products' mounted HTTP routers. The background poller materializes
 those observations in SQLite; suite runtime, run, token, dispatch-preview, and
-conformance reads use that durable snapshot. This keeps authentication, rate
-limiting, telemetry, and error behavior identical to standalone product calls
+conformance reads use that durable snapshot. This keeps authentication,
+telemetry, and error behavior identical to standalone product calls
 without browser request fan-out or direct handler bypasses.
 
 ## Shared DB
@@ -399,27 +399,13 @@ SQLite database and initializes these suite tables:
 - `product_registry_overrides` for future runtime enablement and route overrides.
 - `shared_config` for future global defaults.
 
-Product tables are product-namespaced, such as `signal_hive_scans` and
-`trust_gate_reviews`, while shared run/event indexes stay owned by the backend.
+Many product tables carry a product prefix, such as `repo_reaper_runs`. Older ones keep
+short names, such as SignalHive's `scans` and TrustGate's `reviews`. The shared run and
+event indexes stay owned by the backend.
 
-## Docker Direction
+## Product Images
 
-Standalone product repositories should eventually use the shared image with one product enabled:
-
-```yaml
-services:
-  backend:
-    image: patchhive/patchhive-backend:latest
-    environment:
-      PATCHHIVE_PRODUCTS: signal-hive
-```
-
-The full suite should use the same image with all products enabled:
-
-```yaml
-services:
-  backend:
-    image: patchhive/patchhive-backend:latest
-    environment:
-      PATCHHIVE_PRODUCTS: all
-```
+`docker/bake.hcl` builds the images that people will install: Tendwright, and one image
+each for ten products. A product image contains only that product, and all of them serve
+their web page. Nothing is published yet. See
+[Image distribution](../../docs/image-distribution.md).

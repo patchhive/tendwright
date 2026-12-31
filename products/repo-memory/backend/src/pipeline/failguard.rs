@@ -22,8 +22,8 @@ use crate::{
 
 // Import shared helpers from parent module
 use super::{
-    bad_request, build_prompt_pack, build_summary, disposition_rank, internal_error,
-    normalize_disposition, not_found, path_bucket, truncate, valid_repo, JsonError, JsonResult,
+    bad_request, build_prompt_pack, build_summary, checked_repo, disposition_rank, internal_error,
+    normalize_disposition, not_found, path_bucket, truncate, JsonError, JsonResult,
 };
 use crate::pipeline::guardrail_scope::match_guardrail_scope;
 use crate::pipeline::utils::normalize_candidate_status;
@@ -192,18 +192,13 @@ pub fn save_failguard_lesson(
     mut request: FailGuardLessonRequest,
     candidate_id: &str,
 ) -> std::result::Result<FailGuardLessonResponse, JsonError> {
-    request.repo = request.repo.trim().to_string();
+    request.repo = checked_repo(&request.repo)?;
     request.title = request.title.trim().to_string();
     request.outcome = request.outcome.trim().to_string();
     request.lesson = request.lesson.trim().to_string();
     request.prevention = request.prevention.trim().to_string();
     request.disposition = normalize_disposition(&request.disposition).to_string();
 
-    if !valid_repo(&request.repo) {
-        return Err(bad_request(
-            "RepoMemory expects repos in owner/repo format.",
-        ));
-    }
     if request.title.is_empty() {
         return Err(bad_request("FailGuard needs a short lesson title."));
     }

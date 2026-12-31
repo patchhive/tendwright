@@ -272,3 +272,36 @@ async fn an_upgrade_retires_the_guardrail_of_a_suppressed_memory() {
     backfill_promoted_guardrails().unwrap();
     assert_eq!(saved(repo)[0].3, "retired");
 }
+
+#[tokio::test]
+async fn a_lesson_applies_under_every_spelling_of_the_repository() {
+    database();
+    let guardrail = capture("Spelled/App", "Lesson", "a.rs").await;
+    for repo in ["spelled/app", "Spelled/App", "SPELLED/APP"] {
+        assert_eq!(applied(repo, "a.rs").await, (1, 1));
+        assert_eq!(saved(repo).len(), 1);
+    }
+
+    // Older versions kept the capitals, and could save one choice under each spelling.
+    let conn = rusqlite::Connection::open(db::db_path()).unwrap();
+    for table in [
+        "memory_runs",
+        "memory_entries",
+        "failguard_guardrails",
+        "memory_curations",
+    ] {
+        conn.execute(
+            &format!("UPDATE {table} SET repo = 'Spelled/App' WHERE repo = 'spelled/app'"),
+            [],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO memory_curations VALUES ('spelled/app', ?1, 'suppressed', 0, '2020-01-01 00:00:00')",
+        [&guardrail.memory_ref],
+    )
+    .unwrap();
+    db::init_db().unwrap();
+    backfill_promoted_guardrails().unwrap();
+    assert_eq!(applied("spelled/app", "a.rs").await, (1, 1));
+}

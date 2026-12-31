@@ -376,7 +376,7 @@ Error codes:
 The health endpoint provides a single diagnostic snapshot including:
 
 - **Service status**: `"ok"` or `"degraded"` based on config errors and DB health.
-- **Database**: connection check via `SELECT 1`, reports path.
+- **Database**: whether the SQLite schema can be read, reports path.
 - **GitHub readiness**: whether a token is configured and accepted by GitHub, plus separate webhook, public-URL, and unverified publishing posture.
 - **Integration status**: whether ReviewBee, TrustGate, and RepoMemory are each configured.
 - **Assessment counts**: total runs, unique repos, and breakdown by readiness state.
@@ -440,7 +440,7 @@ MergeKeeper is stronger when the rest of PatchHive is available, but it still wo
 - **TrustGate** (`PATCHHIVE_TRUST_GATE_URL`): Adds safety and policy pressure via diff-risk analysis. Calls `{url}/review/github/pr` with repo, pr_number, ai_source="mergekeeper", and publish_status=false. Contributes `trust-gate-block` (blocker) or `trust-gate-warn` (warning) signals based on recommendation.
 - **RepoMemory** (`PATCHHIVE_REPO_MEMORY_URL`): Adds repo-specific merge expectations. Uses `patchhive_product_core::repo_memory::fetch_repo_memory_context()` with changed paths and diff summary. Contributes `repo-memory-policy` (warning) signal when policy or pinned entries exist.
 
-If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic.
+If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic. A ReviewBee or TrustGate that is configured but does not answer holds the pull request.
 
 ## Related Products
 

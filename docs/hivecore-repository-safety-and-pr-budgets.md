@@ -10,10 +10,10 @@ meaningful work, uses HiveCore trust to permit sandboxed test execution,
 reserves capacity immediately before PR creation, releases failed attempts, and
 releases committed capacity when its PR monitor observes a merge or close.
 
-The Registry now owns the verified repository-owner opt-out authority and
-HiveCore atomically ingests its authenticated lifecycle feed. Other
-write-capable products must still adopt the shared typed client before their
-mutations can be described as suite-policy enforced.
+The Registry now owns the verified repository-owner opt-out authority, and every
+product except RepoMemory reads its public list. TrustGate, MergeKeeper, and
+ReviewBee check the shared repository policy before they read or comment. Only
+RepoReaper also reserves PR capacity.
 
 This document records three suite-wide controls that should exist before
 PatchHive expands autonomous outbound work:
@@ -46,7 +46,7 @@ GET    /v1/sync/repository-opt-outs
 The first two verify the presented GitHub identity and current administrator access. A
 private repository is refused, because the list is public.
 
-Every product, alone or in Tendwright, reads the public list itself
+Every product except RepoMemory, alone or in Tendwright, reads the public list itself
 (`crates/patchhive-product-core/src/opt_out_list.rs`):
 
 - The list gives the repository, its state and the time. It names no person and gives no reason.
@@ -276,5 +276,5 @@ independent product deployments do not become unusable by accident.
 Not yet implemented:
 
 - the public `patchhive.dev` form over the Registry's verified owner API;
-- enforcement clients in products other than RepoReaper; and
+- the public opt-out list and the repository policy in RepoMemory; and
 - rolling daily or weekly creation-rate limits separate from concurrent slots.

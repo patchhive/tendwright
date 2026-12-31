@@ -131,7 +131,7 @@ Optional integrations:
 - patch and test work shares the `REAPER_MAX_ACTIVE_WORKERS` process-wide capacity gate, including webhook follow-ups
 - every webhook-triggered write requires watch mode, including maintainer-feedback follow-ups
 - maintainer-feedback follow-ups add a commit to a pull request RepoReaper opened; they never open a competing pull request, only apply to pull requests RepoReaper tracks, and stop after three attempts on the same pull request
-- a follow-up commit that does not pass validation returns the pull request to draft rather than leaving unverified work presented as ready to merge
+- follow-ups only go to draft pull requests; a commit that does not pass validation is still pushed, the pull request stays a draft, and RepoReaper's comment says the tests failed or the commit is unverified
 - failed normal patch application tries `git apply --3way` before provider-backed self-healing
 - validation and pull request publication are treated as explicit gates, not incidental side effects
 - FailGuard is cross-cutting: RepoReaper can suggest candidates from Smith rejections, but RepoMemory owns review and promotion

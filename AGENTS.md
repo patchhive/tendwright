@@ -255,7 +255,8 @@ patchhive/
   conservatively. Stop, opt-out, and security language pauses the repository;
   acknowledgements receive no automated reply; substantive replies and code
   follow-ups become exact approval-gated work items. RepoReaper may update only its
-  own open draft PR under its normal cap, test, Smith, and TrustGate gates. See
+  own open draft PR under its normal cap, Smith, and TrustGate gates. Its tests run
+  first, but a failure is reported on the PR rather than blocking the push. See
   `docs/maintainer-engagement-loop.md`.
 - Maintainer-engagement webhook ingestion requires an explicit PatchHive bot
   login as well as the signing secret. Missing bot identity fails ingestion
@@ -298,8 +299,8 @@ Cargo workspace:
 Backend:
 - Rust
 - `axum`, `rusqlite`, `reqwest`, `tokio`, `serde`, `serde_json`, `chrono`, `uuid`, `anyhow`, `tracing`
-- Shared API rate limiting defaults to 300 standard requests/minute and 30 auth or mutating requests/minute; tune with `PATCHHIVE_RATE_LIMIT_MAX`, `PATCHHIVE_RATE_LIMIT_SENSITIVE_MAX`, and `PATCHHIVE_RATE_LIMIT_WINDOW_SECS`.
-- Shared SQLite pools default to 4 connections; tune with `PATCHHIVE_DB_POOL_SIZE` or a product-specific `<PRODUCT>_DB_POOL_SIZE`. Pool exhaustion fails fast instead of blocking an async runtime worker, and SQLite lock waits default to 250ms; tune the bounded wait with `PATCHHIVE_DB_BUSY_TIMEOUT_MS` (1-30000ms).
+- Shared API rate limiting defaults to 300 standard requests/minute and 30 auth or mutating requests/minute; tune with `PATCHHIVE_RATE_LIMIT_MAX`, `PATCHHIVE_RATE_LIMIT_SENSITIVE_MAX`, and `PATCHHIVE_RATE_LIMIT_WINDOW_SECS`. `/auth/status` counts as standard, webhook deliveries have a bucket of their own at the standard limit, and calls between engines in one process are not counted.
+- Shared SQLite pools default to 4 connections; tune with `PATCHHIVE_DB_POOL_SIZE` or a product-specific `<PRODUCT>_DB_POOL_SIZE`. Pool exhaustion fails fast instead of blocking an async runtime worker, and SQLite lock waits default to 250ms; tune the bounded wait with `PATCHHIVE_DB_BUSY_TIMEOUT_MS` (1-30000ms). RepoReaper's pool and the suite's own tables differ; see `docs/sqlite-connection-strategy.md`.
 - Write-capable validation uses `patchhive_product_core::validation::TestExecutionStatus`; only `passed` permits a non-draft autonomous PR.
 
 Frontend:
@@ -386,8 +387,8 @@ Shared platform guidance:
   arrays in Rust or browser code; adding a manifest must be sufficient to add the
   product to initialization, routing, catalog, and runtime display wiring.
 - All product engines are integrated and mounted in-process. HiveCore still uses
-  their HTTP contracts so product authentication, rate limiting, telemetry, and
-  error behavior match standalone operation; suite read surfaces consume its
+  their HTTP contracts so product authentication, telemetry, and error behavior
+  match standalone operation; suite read surfaces consume its
   durable background snapshots instead of calling handlers directly. Do not
   restore gateway-pending/engine-pending migration states or gateway proxy routes.
 - The unified backend passes its suite base URL, peer-product URLs, and one
@@ -400,7 +401,7 @@ Shared platform guidance:
   created at startup. The target auth layer retains only the credential hash,
   the raw value remains only in redacted caller configuration, and every call
   still traverses the product's normal HTTP auth middleware, declared dispatch
-  scopes, rate limiting, and telemetry. These credentials are intentionally
+  scopes, and telemetry. Rate limits do not count these calls. These credentials are intentionally
   non-durable and disappear on restart; do not copy them into `.env`, expose
   them through status payloads, or replace them with a middleware bypass.
 - Standalone-network peer calls continue to use explicit
@@ -411,7 +412,7 @@ Shared platform guidance:
 - The unified backend shared SQLite DB is configured with `PATCHHIVE_DB_PATH`; suite tables stay backend-owned, while product tables should be product-namespaced as engines migrate in-process.
 - The PatchHive Registry is an opt-in public evidence network and
   repository-owner opt-out authority; installation integration is outbound-only
-  from HiveCore. It may show PatchHive-operated and community installation
+  from HiveCore, and products contact it only to read the public opt-out list. It may show PatchHive-operated and community installation
   activity, but it must never introduce leaderboards, rankings, streaks,
   competitive scores, or volume rewards. GitHub-verified contribution outcomes
   and instance-reported aggregates remain visibly separate, typed
@@ -823,7 +824,7 @@ Important env vars:
 
 - FlakeSting should stay CI-trust-first and signal-first.
 - Its job is to detect flaky tests and unstable workflow behavior before teams normalize unreliable checks.
-- The MVP should work without live AI providers by reading GitHub Actions history and looking for fail/pass swings, rerun pressure, runner-specific weirdness, and repeated test instability.
+- The MVP should work without live AI providers by reading GitHub Actions history and looking for tests that both fail and pass on the same code, rerun pressure, and runner-specific weirdness.
 - FlakeSting should explain why a job or step looks flaky, not just assign a scary score.
 - The early UX should stay narrow and credible: one repo in, one ranked flaky queue out, with direct evidence back to GitHub runs.
 - FlakeSting should make MergeKeeper and broader PatchHive automation safer over time by helping teams trust their CI signal again.
@@ -868,7 +869,7 @@ Important env vars:
   product may ever do. Per-action effect and approval types on `/capabilities` describe what a specific
   dispatch does. They are different scopes.
 - `requires_operator_approval = true` means the product *has* approval-gated actions,
-  not that every mutating action is gated. RepoMemory is the clarifying case: four
+  not that every mutating action is gated. RepoMemory is the clarifying case: its
   curation actions are gated, while `suggest_failguard_candidate` is the unattended
   intake path TrustGate and RepoReaper call mid-run, and gating it would stall the
   FailGuard loop silently.
@@ -942,7 +943,7 @@ Important env vars:
 - On the TrustGate side, that means converting those lessons into future warnings, checks, or blocking guardrails.
 - The intended flow is: incident or painful failure -> captured lesson -> durable memory -> future policy.
 - FailGuard v1 is complete in RepoMemory: `POST /failguard/candidates` queues reviewable bad-outcome lessons, candidates can be promoted or dismissed, and `POST /failguard/lessons` still creates pinned `failure_pattern` policy memories directly.
-- TrustGate automatically submits FailGuard candidates for `warn` and `block` reviews when `PATCHHIVE_REPO_MEMORY_URL` is configured.
+- TrustGate automatically submits FailGuard candidates for `warn` and `block` reviews when `PATCHHIVE_REPO_MEMORY_URL` is configured, unless the only findings are a guardrail match or a RepoMemory that did not answer.
 - RepoReaper automatically submits FailGuard candidates when Smith rejects a generated patch below `MIN_REVIEW_CONFIDENCE`.
 
 ## Key Decisions
@@ -953,7 +954,7 @@ Important env vars:
 - SQLite only.
 - HiveCore should become the orchestration and global-settings layer for the specialist products.
 - Products should be buildable independently, but their APIs should converge toward shared contracts so HiveCore can coordinate them.
-- Long-term suite direction: one shared `patchhive-backend` runtime with many product frontends. HiveCore should connect to that backend as the control-plane frontend, while standalone product repos eventually launch the shared backend Docker image with only their product enabled. Product identities and workflows remain distinct, and the backend owns shared auth, product registry, credentials/config, routing, run history, and cross-product orchestration. See `docs/suite-backend-direction.md`.
+- Long-term suite direction: one shared `patchhive-backend` runtime with many product frontends. HiveCore should connect to that backend as the control-plane frontend, while each standalone product ships as its own image of that backend, built with only its product (see `docs/image-distribution.md`). Product identities and workflows remain distinct, and the backend owns shared auth, product registry, credentials/config, routing, run history, and cross-product orchestration. See `docs/suite-backend-direction.md`.
 - Product boundaries should be decided early. If a capability clearly strengthens an existing product, build it there; if it needs its own operator workflow, data contract, trust boundary, or repeated lifecycle, create it as a standalone product from the start instead of treating extraction as inevitable cleanup.
 - Long-term suite runs should be HiveCore-owned orchestration runs: every product can scan, some products can fix, and any product that naturally owns a fix type should eventually expose an explicit product-owned fix action. Scan actions stay read-only by default; fix actions are separate mutating capabilities with approval metadata, scopes, quality gates, and run history. See `docs/suite-runs-and-fix-capabilities.md`.
 - Watch Mode is a UI toggle backed by SQLite settings.
@@ -966,7 +967,8 @@ Important env vars:
   `*_repo_lists` while sharing one evaluator, which is worse than obviously separate
   stores: it looks consistent and is not, and no single product's UI could show the
   disagreement. `patchhive_product_core::repo_policy` is now the only store. Legacy
-  tables remain on disk as migration input and are not read. Precedence is opt-out →
+  tables are only migration input: each start moves the rows it can read into the
+  store and leaves the others where they are. Precedence is opt-out →
   denylist → allowlist → trust; conflicts resolve toward exclusion and are reported.
   Trust is an elevation, never a way around an exclusion, and a verified public
   opt-out cannot be cleared by any operator or product edit — including by omission,
@@ -984,7 +986,8 @@ Important env vars:
   enforcing client and fails closed when a configured HiveCore policy service
   is unavailable. The suite ceiling always wins. The Registry verifies GitHub
   repository-owner/admin authority for public opt-out assertions and revocations;
-  every product reads its public list through `patchhive_product_core::opt_out_list`,
+  every product except RepoMemory reads its public list through
+  `patchhive_product_core::opt_out_list`,
   and RepoReaper writes nothing to GitHub without a list from the last 24 hours.
   The public website form and adoption by other future write-capable products
   remain incomplete. See

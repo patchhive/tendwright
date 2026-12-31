@@ -31,8 +31,8 @@ use super::{
     diff::build_run_diff,
     memory_run::build_memory_run,
     utils::{
-        bad_request, internal_error, internal_from_anyhow, normalize_disposition, not_found,
-        upstream_error, valid_repo,
+        bad_request, checked_repo, internal_error, internal_from_anyhow, normalize_disposition,
+        not_found, upstream_error,
     },
     JsonResult, PullBundle,
 };
@@ -324,15 +324,10 @@ pub async fn memories(Query(query): Query<MemoryQuery>) -> JsonResult<serde_json
 pub async fn curate_memory(
     Json(mut update): Json<MemoryCurationUpdate>,
 ) -> JsonResult<serde_json::Value> {
-    update.repo = update.repo.trim().to_string();
+    update.repo = checked_repo(&update.repo)?;
     update.memory_ref = update.memory_ref.trim().to_string();
     update.disposition = normalize_disposition(&update.disposition).to_string();
 
-    if !valid_repo(&update.repo) {
-        return Err(bad_request(
-            "RepoMemory expects repos in owner/repo format.",
-        ));
-    }
     if update.memory_ref.is_empty() {
         return Err(bad_request(
             "RepoMemory needs a stable memory_ref to save curation.",
@@ -357,12 +352,7 @@ pub async fn curate_memory(
 }
 
 pub async fn context(Json(request): Json<ContextRequest>) -> JsonResult<ContextResponse> {
-    let repo = request.repo.trim().to_string();
-    if !valid_repo(&repo) {
-        return Err(bad_request(
-            "RepoMemory expects repos in owner/repo format.",
-        ));
-    }
+    let repo = checked_repo(&request.repo)?;
 
     let latest = db::list_history(Some(&repo))
         .map_err(internal_error)?
@@ -496,12 +486,8 @@ pub async fn ingest(
     State(state): State<AppState>,
     Json(params): Json<IngestParams>,
 ) -> JsonResult<IngestRecord> {
-    let params = params.normalized();
-    if !valid_repo(&params.repo) {
-        return Err(bad_request(
-            "RepoMemory expects repos in owner/repo format.",
-        ));
-    }
+    let mut params = params.normalized();
+    params.repo = checked_repo(&params.repo)?;
 
     let pulls = github::fetch_merged_pull_requests(
         &state.http,

@@ -111,10 +111,11 @@ run, scope, or effect cannot reuse the grant.
 
 **B4 — Closed: public opt-out authority and ingestion are implemented.**
 The Registry accepts assertions and revocations only after GitHub verifies repository-owner or
-administrator authority, retains both lifecycle states and their audit events, and exposes an
-authenticated typed feed. HiveCore synchronizes that feed into the shared repository-policy store
-atomically. Its durable sync lifecycle distinguishes not configured, running, succeeded, failed,
-and unknown; an unavailable or malformed feed never becomes permission or a reassuring success.
+administrator authority, retains both lifecycle states and their audit events, and publishes a
+public list. Every product except RepoMemory reads that list into the shared repository-policy
+store. The saved state is `off`, `read`, or `failed`, with the age of the list; an unavailable or
+malformed list never becomes permission or a reassuring success, and RepoReaper writes nothing to
+GitHub without a list from the last 24 hours.
 
 **B5 — Closed: PR lifecycle reconciliation is proactive and durable.**
 Reserved slots have a short lease and committed slots have a bounded long lease (30 days by

@@ -42,7 +42,7 @@ exposing the keyed opt-out feed. An install that reads it uses the same value as
 - `GET /v1/public/installs/:public_slug`
 - `POST /v1/repository-opt-outs` — assert an opt-out after GitHub administrator verification
 - `DELETE /v1/repository-opt-outs/:owner/:repo` — revoke an assertion after the same verification
-- `GET /v1/public/repository-opt-outs` — the list every PatchHive product reads: repository, state and time, with no person and no reason
+- `GET /v1/public/repository-opt-outs` — the list every PatchHive product except RepoMemory reads: repository, state and time, with no person and no reason
 - `GET /v1/sync/repository-opt-outs` — keyed feed with the full record, for installs older than the public list
 
 The assert and revoke routes require the repository administrator's GitHub

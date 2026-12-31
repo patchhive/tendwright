@@ -2,9 +2,10 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 use once_cell::sync::Lazy;
 use patchhive_product_core::repo_policy;
+pub use patchhive_product_core::scope_policy::normalize_repo_name;
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
 use patchhive_trust_gate_engine::store;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::{
     RepoRuleSet, ReportTemplateSet, ReviewHistoryItem, ReviewResult, SavedReportTemplateSet,
@@ -27,22 +28,6 @@ pub fn health_check() -> bool {
     connect().is_ok_and(|conn| patchhive_product_core::sqlite::schema_readable(&conn))
 }
 
-pub fn normalize_repo_name(repo: &str) -> Option<String> {
-    let trimmed = repo.trim().trim_matches('/');
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    let mut parts = trimmed.split('/');
-    let owner = parts.next()?.trim();
-    let name = parts.next()?.trim();
-    if owner.is_empty() || name.is_empty() || parts.next().is_some() {
-        return None;
-    }
-
-    Some(format!("{owner}/{name}"))
-}
-
 pub fn init_db() -> Result<()> {
     let conn = connect()?;
     repo_policy::init_and_migrate(&conn, "trust-gate")?;
@@ -58,7 +43,36 @@ pub fn init_db() -> Result<()> {
         "#,
     )
     .context("failed to initialize TrustGate schema")?;
-    Ok(())
+    ignore_repo_case(&conn).context("failed to merge TrustGate repository spellings")
+}
+
+/// GitHub ignores case in repository names, and older versions saved them as typed. When
+/// one repository was saved under two spellings, the newest rules and templates are kept.
+fn ignore_repo_case(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        r#"
+        BEGIN IMMEDIATE;
+        DELETE FROM rule_sets WHERE EXISTS (
+          SELECT 1 FROM rule_sets other
+          WHERE lower(other.repo) = lower(rule_sets.repo)
+            AND (other.updated_at, other.rowid) > (rule_sets.updated_at, rule_sets.rowid));
+        DELETE FROM report_templates WHERE EXISTS (
+          SELECT 1 FROM report_templates other
+          WHERE lower(other.repo) = lower(report_templates.repo)
+            AND (other.updated_at, other.rowid)
+              > (report_templates.updated_at, report_templates.rowid));
+        UPDATE rule_sets
+          SET repo = lower(repo), rules_json =
+            CASE WHEN json_valid(rules_json) THEN json_set(rules_json, '$.repo', lower(repo)) ELSE rules_json END
+          WHERE repo <> lower(repo);
+        UPDATE report_templates
+          SET repo = lower(repo), templates_json =
+            CASE WHEN json_valid(templates_json) THEN json_set(templates_json, '$.repo', lower(repo)) ELSE templates_json END
+          WHERE repo <> lower(repo);
+        UPDATE reviews SET repo = lower(repo) WHERE repo <> lower(repo);
+        COMMIT;
+        "#,
+    )
 }
 
 pub fn repo_scope_policy() -> Result<patchhive_product_core::scope_policy::RepoScopePolicy> {
@@ -266,4 +280,64 @@ pub fn template_count() -> usize {
             .ok()
         })
         .unwrap_or(0) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_saved_under_another_spelling_still_apply() {
+        let path = std::env::temp_dir().join(format!("trust-gate-{}.db", uuid::Uuid::new_v4()));
+        std::env::set_var("TRUST_DB_PATH", &path);
+        init_db().unwrap();
+        let save = |repo: &str, max_files: u32, updated_at: &str| {
+            save_rules(
+                repo,
+                &RepoRuleSet {
+                    repo: repo.into(),
+                    max_files,
+                    ..RepoRuleSet::default()
+                },
+            )
+            .unwrap();
+            save_report_templates(
+                repo,
+                &ReportTemplateSet {
+                    repo: repo.into(),
+                    comment_template: format!("limit {max_files}"),
+                    ..ReportTemplateSet::default()
+                },
+            )
+            .unwrap();
+            for table in ["rule_sets", "report_templates"] {
+                connect()
+                    .unwrap()
+                    .execute(
+                        &format!("UPDATE {table} SET updated_at = ?2 WHERE repo = ?1"),
+                        [repo, updated_at],
+                    )
+                    .unwrap();
+            }
+        };
+        save("Acme/App", 7, "2026-01-01T00:00:00+00:00");
+        save("Two/Names", 9, "2026-02-01T00:00:00+00:00");
+        save("two/names", 3, "2026-01-01T00:00:00+00:00");
+
+        for _ in 0..2 {
+            init_db().unwrap();
+            for (typed, max_files) in [("ACME/app", 7), ("Two/names", 9)] {
+                let repo = normalize_repo_name(typed).unwrap();
+                let rules = get_rules(&repo).unwrap().unwrap();
+                assert_eq!(
+                    (rules.repo.as_str(), rules.max_files),
+                    (repo.as_str(), max_files)
+                );
+                let templates = get_report_templates(&repo).unwrap().unwrap();
+                assert_eq!(templates.repo, repo);
+                assert_eq!(templates.comment_template, format!("limit {max_files}"));
+            }
+            assert_eq!((list_rules().unwrap().len(), template_count()), (2, 2));
+        }
+    }
 }

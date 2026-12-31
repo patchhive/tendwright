@@ -456,7 +456,7 @@ The health endpoint returns basic operational status. No Prometheus, no Kubernet
 | Field | Type | Description |
 |-------|------|-------------|
 | `status` | string | `"ok"` or `"degraded"` |
-| `version` | string | Hardcoded `"0.1.0"` |
+| `version` | string | Product version |
 | `product` | string | `"RefactorScout by PatchHive"` |
 | `auth_enabled` | bool | Whether API-key auth is configured |
 | `config_errors` | u32 | Number of startup check errors |

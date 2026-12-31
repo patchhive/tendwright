@@ -73,12 +73,10 @@ pub fn not_found(message: &str) -> super::JsonError {
     )
 }
 
-pub fn valid_repo(repo: &str) -> bool {
-    let mut parts = repo.split('/');
-    matches!(
-        (parts.next(), parts.next(), parts.next()),
-        (Some(owner), Some(name), None) if !owner.trim().is_empty() && !name.trim().is_empty()
-    )
+/// The one spelling RepoMemory saves and looks up. GitHub ignores case in names.
+pub fn checked_repo(repo: &str) -> std::result::Result<String, super::JsonError> {
+    patchhive_product_core::scope_policy::normalize_repo_name(repo)
+        .ok_or_else(|| bad_request("RepoMemory expects repos in owner/repo format."))
 }
 
 pub const STOPWORDS: &[&str] = &[

@@ -83,7 +83,7 @@ MergeKeeper is stronger when the rest of PatchHive is available, but it still wo
 - `PATCHHIVE_TRUST_GATE_URL` adds safety and policy pressure.
 - `PATCHHIVE_REPO_MEMORY_URL` adds repo-specific merge expectations.
 
-If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic.
+If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic. A ReviewBee or TrustGate that is configured but does not answer holds the pull request.
 
 ## Safety Boundary
 

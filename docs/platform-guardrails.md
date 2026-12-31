@@ -25,15 +25,16 @@ Rules:
 - If an `allowlist` is present, products should only work inside that allowlist after removing anything also present in `denylist` or `opt_out`.
 - `opt_out` should be visible in product UIs and later centralized in HiveCore.
 - Maintainer and operator opt-out signals should be durable and easy to inspect.
-- Every product reads the public opt-out list itself, also when it is installed alone.
+- Every product except RepoMemory reads the public opt-out list itself, also when it is installed alone.
 - Products should fail closed when policy data is ambiguous rather than acting aggressively.
 
 The canonical design for the public `patchhive.dev` repository-owner opt-out,
 HiveCore trusted repositories, and hierarchical PR budgets is recorded
 in [HiveCore repository safety and PR budgets](hivecore-repository-safety-and-pr-budgets.md).
 Local repository policy, trusted-repository enforcement, and atomic hierarchical
-PR budgets are implemented. The verified public `patchhive.dev` opt-out service
-remains future work.
+PR budgets are implemented, and so is the registry service that verifies and lists
+public opt-outs. Hosting it at `registry.patchhive.dev` and the `patchhive.dev` form
+remain future work.
 
 ## 2. Reputation And Output Limits
 

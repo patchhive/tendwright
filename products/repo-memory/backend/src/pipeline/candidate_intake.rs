@@ -14,7 +14,7 @@ use crate::{
 };
 
 use super::failguard::{build_failguard_candidate, clean_failguard_items, normalize_source_type};
-use super::{bad_request, internal_error, valid_repo, JsonResult};
+use super::{bad_request, checked_repo, internal_error, JsonResult};
 
 /// What happened to a report.
 enum Intake {
@@ -34,7 +34,7 @@ pub async fn create_failguard_candidate(
     State(state): State<AppState>,
     Json(mut request): Json<FailGuardCandidateRequest>,
 ) -> JsonResult<FailGuardCandidateResponse> {
-    request.repo = request.repo.trim().to_string();
+    request.repo = checked_repo(&request.repo)?;
     request.title = request.title.trim().to_string();
     request.outcome = request.outcome.trim().to_string();
     request.lesson = request.lesson.trim().to_string();
@@ -42,11 +42,6 @@ pub async fn create_failguard_candidate(
     request.source_type = normalize_source_type(&request.source_type);
     request.source_ref = request.source_ref.trim().to_string();
 
-    if !valid_repo(&request.repo) {
-        return Err(bad_request(
-            "RepoMemory expects repos in owner/repo format.",
-        ));
-    }
     if request.title.is_empty() {
         return Err(bad_request("FailGuard candidates need a short title."));
     }
