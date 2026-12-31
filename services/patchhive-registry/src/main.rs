@@ -1,11 +1,13 @@
 mod backup;
 mod config;
+mod contributions;
 mod db;
 mod models;
 mod opt_out_page;
 mod routes;
 mod site;
 mod state;
+mod stats_pages;
 
 use anyhow::{ensure, Result};
 use axum::{middleware, Router};
@@ -50,12 +52,14 @@ async fn serve() -> Result<()> {
     let db_path = config.db_path.clone();
     let state = Arc::new(AppState::new(config)?);
     tokio::spawn(backup::every_day(db_path));
+    tokio::spawn(contributions::every_hour(state.clone()));
 
     let app = Router::new()
         .merge(routes::router())
         .layer(patchhive_product_core::startup::cors_layer())
         // The site's own pages answer no other site.
         .merge(site::router())
+        .merge(stats_pages::router())
         .merge(opt_out_page::router())
         .layer(middleware::from_fn(rate_limit_middleware))
         .with_state(state);

@@ -16,6 +16,10 @@ services:
       PATCHHIVE_REGISTRY_PUBLIC_URL: ${REGISTRY_SITE:-https://tendwright.patchhive.dev}
       PATCHHIVE_REGISTRY_GITHUB_CLIENT_ID: ${REGISTRY_GITHUB_CLIENT_ID:-}
       PATCHHIVE_REGISTRY_GITHUB_CLIENT_SECRET: ${REGISTRY_GITHUB_CLIENT_SECRET:-}
+      # Whose pull requests the site counts, and whose repositories are our own.
+      PATCHHIVE_REGISTRY_ACCOUNT: ${REGISTRY_ACCOUNT:-patchhive}
+      PATCHHIVE_REGISTRY_OWN_OWNERS: ${REGISTRY_OWN_OWNERS:-patchhive,coe0718}
+      PATCHHIVE_REGISTRY_GITHUB_TOKEN: ${REGISTRY_GITHUB_TOKEN:-}
       # Only Caddy reaches this port, so its word on who the visitor is can be trusted.
       PATCHHIVE_TRUST_PROXY: "true"
     volumes:

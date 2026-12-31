@@ -1,0 +1,281 @@
+//! The pages that show what RepoReaper's pull requests came to.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::{extract::State, http::StatusCode, response::Response, routing::get, Router};
+use chrono::{DateTime, TimeDelta, Utc};
+
+use crate::{
+    contributions::{view, Counts, Outcome, PullRequest, Shown, View, ENOUGH_FOR_A_SHARE},
+    site::{escape, page},
+    state::AppState,
+};
+
+type Site = State<Arc<AppState>>;
+
+pub fn router() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/", get(|site: Site| show(site, OVERVIEW, overview)))
+        .route(
+            "/activity",
+            get(|site: Site| show(site, "Activity", activity)),
+        )
+        .route(
+            "/statistics",
+            get(|site: Site| show(site, "Statistics", statistics)),
+        )
+        .route(
+            "/milestones",
+            get(|site: Site| show(site, "Milestones", milestones)),
+        )
+}
+
+const OVERVIEW: &str = "Small fixes for open source, in plain sight";
+/// More than anyone scrolls through. The API has them all.
+const SHOWN: usize = 100;
+
+async fn show(State(state): Site, title: &str, body: fn(&View) -> String) -> Response {
+    let made: Result<View> = view(&state);
+    match made {
+        Ok(view) => page(
+            StatusCode::OK,
+            title,
+            &format!("{}\n{}", body(&view), freshness(&view)),
+        ),
+        Err(error) => {
+            tracing::error!("the pull requests could not be shown: {error:#}");
+            let text =
+                "<p class=\"card bad\">The registry can't read its own records right now.</p>";
+            page(StatusCode::INTERNAL_SERVER_ERROR, title, text)
+        }
+    }
+}
+
+fn overview(view: &View) -> String {
+    let latest: Vec<&Shown> = view
+        .pull_requests
+        .iter()
+        .filter(|shown| !shown.own_repository)
+        .take(3)
+        .collect();
+    let latest = if latest.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<h2>Latest pull requests</h2>\n{}\n<p><a href=\"/activity\">All activity</a></p>",
+            list(latest.into_iter())
+        )
+    };
+    let first = first_merge(view).map_or(String::new(), |pull| {
+        format!("<h2>First milestone</h2>\n{}", first_merge_card(pull))
+    });
+    format!(
+        "<p class=\"lead\">RepoReaper is a part of Tendwright. It looks for open issues it can fix and offers the maintainers a pull request. This is what came of them, including the ones that were closed without merging.</p>\n{}\n{first}\n{latest}",
+        tiles(&view.others)
+    )
+}
+
+fn tiles(counts: &Counts) -> String {
+    let tile = |number: usize, one: &str, many: &str| {
+        let words = if number == 1 { one } else { many };
+        format!("<div><dt>{words}</dt><dd>{number}</dd></div>")
+    };
+    format!(
+        "<dl class=\"tiles\">{}{}{}{}</dl>\n<p class=\"note\">In repositories of other people. Our own are <a href=\"/statistics\">counted apart</a>.</p>",
+        tile(counts.merged, "fix merged", "fixes merged"),
+        tile(counts.repositories_helped, "project helped", "projects helped"),
+        tile(counts.open, "waiting for an answer", "waiting for an answer"),
+        tile(counts.closed_without_merge, "closed without merging", "closed without merging"),
+    )
+}
+
+fn activity(view: &View) -> String {
+    let mut text = String::from(
+        "<p class=\"lead\">Every public pull request that RepoReaper opened, newest first.</p>",
+    );
+    if view.pull_requests.is_empty() {
+        text += "<p class=\"card\">There is nothing to show yet.</p>";
+    } else {
+        text += &list(view.pull_requests.iter().take(SHOWN));
+    }
+    if view.pull_requests.len() > SHOWN {
+        text += &format!("<p class=\"note\">These are the newest {SHOWN}. <a href=\"/v1/public/contributions\">The data</a> has all of them.</p>");
+    }
+    if view.not_named > 0 {
+        text += &format!(
+            "<p class=\"note\">{} more in repositories that opted out. They are counted and not named.</p>",
+            view.not_named
+        );
+    }
+    text
+}
+
+fn list<'a>(pulls: impl Iterator<Item = &'a Shown>) -> String {
+    let rows: String = pulls
+        .map(|shown| {
+            let pull = &shown.pull;
+            let (class, word) = badge(pull);
+            let own = if shown.own_repository {
+                " · our own repository"
+            } else {
+                ""
+            };
+            format!(
+                "<li><span class=\"badge {class}\">{word}</span><div><a href=\"{}\">{}</a><p>{} #{}{own} · {}</p></div></li>\n",
+                escape(&pull.url),
+                escape(&pull.title),
+                escape(&pull.repository),
+                pull.number,
+                history(pull),
+            )
+        })
+        .collect();
+    format!("<ul class=\"pulls\">\n{rows}</ul>")
+}
+
+fn badge(pull: &PullRequest) -> (&'static str, &'static str) {
+    match pull.outcome {
+        Outcome::Merged => ("merged", "Merged"),
+        Outcome::ClosedWithoutMerge => ("closed", "Closed"),
+        Outcome::Open if pull.draft => ("open", "Draft"),
+        Outcome::Open => ("open", "Open"),
+    }
+}
+
+fn history(pull: &PullRequest) -> String {
+    let opened = format!("opened {}", day(&pull.opened_at));
+    let Some(finished) = &pull.finished_at else {
+        return opened;
+    };
+    match pull.outcome {
+        Outcome::Open => opened,
+        Outcome::Merged => format!("{opened}, merged {}", day(finished)),
+        Outcome::ClosedWithoutMerge => format!("{opened}, closed {}", day(finished)),
+    }
+}
+
+fn statistics(view: &View) -> String {
+    let row = |name: &str, number: fn(&Counts) -> usize| {
+        format!(
+            "<tr><th scope=\"row\">{name}</th><td>{}</td><td>{}</td></tr>\n",
+            number(&view.others),
+            number(&view.own)
+        )
+    };
+    let finished = view.others.merged + view.others.closed_without_merge;
+    let share = match view.others.merged_percent {
+        Some(percent) => format!("Of the {finished} finished pull requests in other people's repositories, {percent}% were merged."),
+        None => format!("A percentage appears here once {ENOUGH_FOR_A_SHARE} pull requests in other people's repositories are finished. So far it's {finished}, and a share of so few would mean little."),
+    };
+    let account = view
+        .account
+        .as_deref()
+        .map_or("the watched account".into(), |name| {
+            let name = escape(name);
+            format!("<a href=\"https://github.com/{name}\">{name}</a>")
+        });
+    format!(
+        "<p class=\"lead\">RepoReaper's public pull requests, counted from GitHub.</p>
+<div class=\"wide\"><table>
+<thead><tr><th scope=\"col\">Pull requests</th><th scope=\"col\">Other people's repositories</th><th scope=\"col\">Our own</th></tr></thead>
+<tbody>
+{}{}{}{}{}</tbody></table></div>
+<p>{share}</p>
+<h2>How this is counted</h2>
+<ul>
+<li>The registry asks GitHub every hour. No install reports its own numbers, so you can check each one on the <a href=\"/activity\">activity page</a>.</li>
+<li>A pull request counts for RepoReaper when it comes from {account}, from a branch that RepoReaper named, with RepoReaper's signature. Anything else that account opens is left out.</li>
+<li>One that was closed without merging stays in the count.</li>
+<li>Merged means that a maintainer accepted it. It doesn't tell whether the fix lasted.</li>
+<li>If a repository is deleted or becomes private, its pull requests go from here as well, because nobody can check them anymore.</li>
+<li>Only this account is counted. Other people's installs can't join yet, and there will be no ranking of installs or people.</li>
+</ul>
+<p>The same numbers as <a href=\"/v1/public/contributions\">data</a>.</p>",
+        row("Opened", |counts| counts.opened),
+        row("Merged", |counts| counts.merged),
+        row("Closed without merging", |counts| counts.closed_without_merge),
+        row("Still open", |counts| counts.open),
+        row("Repositories with a merged fix", |counts| counts.repositories_helped),
+    )
+}
+
+/// Shown only while GitHub says that it was merged.
+fn first_merge(view: &View) -> Option<&PullRequest> {
+    view.pull_requests
+        .iter()
+        .map(|shown| &shown.pull)
+        .find(|pull| {
+            pull.repository.eq_ignore_ascii_case("VIAME/VIAME")
+                && pull.number == 264
+                && pull.outcome == Outcome::Merged
+        })
+}
+
+fn first_merge_card(pull: &PullRequest) -> String {
+    let merged = pull.finished_at.as_deref().map_or(String::new(), day);
+    let by = pull.merged_by.as_deref().map_or(String::new(), |name| {
+        let name = escape(name);
+        format!(" by <a href=\"https://github.com/{name}\">{name}</a>")
+    });
+    format!(
+        "<div class=\"card milestone\">
+<p class=\"when\">{merged}</p>
+<h3>RepoReaper's first merged fix</h3>
+<p>In <a href=\"{}\">{} #{}</a>, a pipeline for finding Arctic seals crashed on a misspelled filter name. RepoReaper corrected the one line, and the pull request was merged{by}.</p>
+<p><a href=\"/milestones\">What happened next</a></p>
+</div>",
+        escape(&pull.url),
+        escape(&pull.repository),
+        pull.number
+    )
+}
+
+fn milestones(view: &View) -> String {
+    let lead = "<p class=\"lead\">Firsts worth remembering. Each one links to its proof.</p>";
+    let Some(pull) = first_merge(view) else {
+        return format!("{lead}\n<p class=\"card\">There is nothing to show yet.</p>");
+    };
+    let card = first_merge_card(pull).replace(
+        "<p><a href=\"/milestones\">What happened next</a></p>\n",
+        "<p>The <a href=\"https://github.com/VIAME/VIAME/issues/245\">issue</a> had been open since 21 April. It was closed as completed one second after the merge.</p>
+<p>RepoReaper had not run the project's tests, and said so in the pull request.</p>
+<p><b>Afterwards:</b> on 1 September the maintainer <a href=\"https://github.com/VIAME/VIAME/commit/17533356184ca04104f1b2f11aa0034e62a0c6b0\">changed the line again</a>, because the filter had been renamed elsewhere in the project. The same commit corrected the original misspelling in a second file, which RepoReaper had missed.</p>\n",
+    );
+    format!("{lead}\n{card}")
+}
+
+fn freshness(view: &View) -> String {
+    let text = match &view.checked_at {
+        _ if view.account.is_none() => {
+            "This registry isn't set up to read pull requests from GitHub.".into()
+        }
+        None => "GitHub hasn't been read completely yet, so numbers may be missing.".into(),
+        Some(at) => {
+            let old = DateTime::parse_from_rfc3339(at)
+                .map_or(true, |at| Utc::now() - at.to_utc() > TimeDelta::hours(24));
+            let time = moment(at);
+            if old {
+                format!("<b>These numbers are out of date.</b> GitHub was last read {time}.")
+            } else {
+                format!("Read from GitHub {time}.")
+            }
+        }
+    };
+    format!("<p class=\"note\">{text}</p>")
+}
+
+fn day(time: &str) -> String {
+    written(time, "%-d %B %Y")
+}
+
+fn moment(time: &str) -> String {
+    written(time, "%-d %B %Y at %H:%M UTC")
+}
+
+fn written(time: &str, form: &str) -> String {
+    DateTime::parse_from_rfc3339(time).map_or_else(
+        |_| "at an unknown time".into(),
+        |at| at.to_utc().format(form).to_string(),
+    )
+}

@@ -38,6 +38,7 @@ pub fn router() -> Router<Arc<AppState>> {
             delete(revoke_repository_opt_out),
         )
         .route("/v1/public/repository-opt-outs", get(public_opt_out_list))
+        .route("/v1/public/contributions", get(public_contributions))
         // Keyed, with people and reasons in it. Installs older than the public list use it.
         .route("/v1/sync/repository-opt-outs", get(repository_opt_out_feed))
 }
@@ -125,6 +126,13 @@ async fn public_opt_out_list(
     };
     // A cache may take over some of the reading, and must not hide a new opt-out for long.
     Ok(([(CACHE_CONTROL, "public, max-age=60")], Json(list)))
+}
+
+async fn public_contributions(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, ApiError> {
+    let view = crate::contributions::view(&state).map_err(internal_error)?;
+    Ok(([(CACHE_CONTROL, "public, max-age=60")], Json(view)))
 }
 
 async fn repository_opt_out_feed(

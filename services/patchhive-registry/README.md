@@ -32,6 +32,12 @@ On an address that other machines can reach, installs can register only with the
 `PATCHHIVE_REGISTRY_REGISTRATION_KEY`. Without one, registration is closed and everything
 else works.
 
+The site counts the public pull requests of the GitHub account in `PATCHHIVE_REGISTRY_ACCOUNT`.
+It asks GitHub every hour. `PATCHHIVE_REGISTRY_OWN_OWNERS` lists the owners whose repositories
+are our own, separated by commas; those are counted apart. `PATCHHIVE_REGISTRY_GITHUB_TOKEN` is
+optional and needs no permissions. Without it GitHub allows 60 questions an hour, which is
+enough until more than about 50 pull requests change in one hour.
+
 To host it, with a certificate and a daily copy of the database, see
 [Hosting the registry](../../docs/registry-hosting.md).
 
@@ -42,6 +48,8 @@ exposing the keyed opt-out feed. An install that reads it uses the same value as
 ## API
 
 - `GET /health` — 503 when the database cannot be read
+- `GET /`, `/activity`, `/statistics` and `/milestones` — what RepoReaper's public pull requests came to
+- `GET /v1/public/contributions` — the same as data
 - `GET /opt-out` — the page where owners opt out by signing in with GitHub
 - `POST /v1/installs/register`
 - `POST /v1/installs/:install_id/heartbeat`

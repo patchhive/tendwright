@@ -2,7 +2,6 @@ use anyhow::{ensure, Context, Result};
 use reqwest::Url;
 use std::{net::SocketAddr, path::PathBuf};
 
-#[derive(Clone, Debug)]
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub db_path: PathBuf,
@@ -10,6 +9,18 @@ pub struct Config {
     pub opt_out_sync_key: Option<String>,
     /// Without it, the opt-out page says that signing in is not possible yet.
     pub sign_in: Option<SignIn>,
+    /// Without it, the site has no numbers to show.
+    pub watched: Option<Watched>,
+}
+
+/// The GitHub account whose pull requests the site counts.
+#[derive(Clone)]
+pub struct Watched {
+    pub account: String,
+    /// Owners of our own repositories, in lowercase. Those are counted apart.
+    pub own: Vec<String>,
+    /// GitHub answers without one too, only less often.
+    pub token: Option<String>,
 }
 
 /// Who may register an install.
@@ -28,12 +39,6 @@ pub struct SignIn {
     pub client_secret: String,
     /// Where visitors reach this registry, such as `https://tendwright.patchhive.dev`.
     pub public_url: Url,
-}
-
-impl std::fmt::Debug for SignIn {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SignIn({} at {})", self.client_id, self.public_url)
-    }
 }
 
 const PUBLIC_URL: &str = "PATCHHIVE_REGISTRY_PUBLIC_URL";
@@ -65,6 +70,17 @@ impl Config {
                 setting(CLIENT_ID),
                 setting(CLIENT_SECRET),
             )?,
+            watched: setting("PATCHHIVE_REGISTRY_ACCOUNT").map(|account| Watched {
+                own: setting("PATCHHIVE_REGISTRY_OWN_OWNERS")
+                    .unwrap_or_default()
+                    .split(',')
+                    .chain([account.as_str()])
+                    .map(|owner| owner.trim().to_lowercase())
+                    .filter(|owner| !owner.is_empty())
+                    .collect(),
+                token: setting("PATCHHIVE_REGISTRY_GITHUB_TOKEN"),
+                account,
+            }),
         })
     }
 

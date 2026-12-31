@@ -131,11 +131,12 @@ The hosted-service MVP currently implements install registration,
 per-install update credentials, authenticated heartbeat and smoke ingestion,
 sanitized public-demo reads, GitHub-verified repository-owner opt-out
 assertions/revocations, the page where owners make them by signing in with GitHub,
-the public opt-out list, and the keyed opt-out feed. [Hosting the
+the public opt-out list, the keyed opt-out feed, and the site with PatchHive's own
+pull requests, each read from GitHub. [Hosting the
 registry](registry-hosting.md) explains how to put it online.
 
-It does not yet implement HiveCore publishing, contribution ingestion and
-GitHub reconciliation, verified PR statistics, unlisted profiles, credential
+It does not yet implement HiveCore publishing, contributions of community
+installations, checks of whether a merged fix lasted, unlisted profiles, credential
 rotation, visibility management, install unpublish/deletion, Maintenance Brief
 publication, or live `patchhive.dev` consumption. The website must not imply
 that any of those are live, and checked-in fixtures must be labeled as demo

@@ -10,7 +10,7 @@ use axum::{
         },
         StatusCode,
     },
-    response::{IntoResponse, Redirect, Response},
+    response::{IntoResponse, Response},
     routing::get,
     Router,
 };
@@ -30,7 +30,6 @@ pub fn router() -> Router<Arc<AppState>> {
         get(move || async move { (headers, content) })
     };
     Router::new()
-        .route("/", get(|| async { Redirect::temporary("/opt-out") }))
         .route(
             "/site.css",
             asset("text/css; charset=utf-8", STYLE.as_bytes()),
@@ -62,7 +61,7 @@ pub fn page(status: StatusCode, title: &str, body: &str) -> Response {
 <body>
 <header>
 <a class="brand" href="/"><img src="/icon.webp" alt="" width="44" height="42"><span>Tendwright <b>registry</b></span></a>
-<nav aria-label="Site"><a href="/opt-out">Opt out</a> <a href="https://github.com/patchhive/tendwright">Source</a></nav>
+<nav aria-label="Site"><a href="/activity">Activity</a> <a href="/statistics">Statistics</a> <a href="/milestones">Milestones</a> <a href="/opt-out">Opt out</a> <a href="https://github.com/patchhive/tendwright">Source</a></nav>
 </header>
 <main>
 <h1>{title}</h1>
