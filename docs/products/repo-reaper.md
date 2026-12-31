@@ -66,7 +66,7 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
 ### Phase 1 — Scan (Scout)
 - If `target_repo` is supplied, reads that exact `owner/repo` and collects matching open issues there
 - If autonomous discovery is selected, queries GitHub search API (`GET /search/repositories`) with language, star minimum, and an optional explicit search query; a blank override does not inject a hidden topic
-- Applies allowlist / denylist / opt-out filters from the `repo_lists` table
+- Applies allowlist / denylist / opt-out filters from the shared `patchhive_repo_policy` table
 - Treats `max_repos` as an output cap, not a search-effort cap: it may inspect a bounded oversample of repository results to find work in at most that many repositories
 - Collects matching open issues until the repository or issue cap is filled, or the bounded search is exhausted
 - AI-scores each issue (0–100) for fixability
@@ -172,7 +172,7 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 
 ### Repo Filters (via API)
 
-Three list types, stored in the `repo_lists` SQLite table:
+Three list types, stored in the shared `patchhive_repo_policy` SQLite table:
 
 - **allowlist** — only scan these repos (overrides search)
 - **denylist** / **blocklist** — exclude specific repos
@@ -227,6 +227,7 @@ Run history keeps these modes visible:
   one exists, RepoReaper records a held attempt and does not open a competing PR.
   If the linked-PR check cannot be verified, RepoReaper holds instead of risking
   duplicate maintainer noise.
+- **Public opt-out list**: RepoReaper writes nothing to GitHub without a list from the last 24 hours, and nothing to a repository on it. It checks before a run, before each fix, and before each GitHub write.
 - **File system confinement**: `collect_files_selective` validates that all paths stay within the repo root; any path that canonicalizes outside is silently skipped
 - **No secrets in output**: API keys are masked in config responses
 - **Temporary work directories**: cleaned up after each attempt
@@ -473,6 +474,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `RETRY_COUNT` | ❌ | `2` | Patch/test retries per issue |
 | `REAPER_MAX_ACTIVE_WORKERS` | ❌ | `3` | Process-wide cap shared by manual, scheduled, webhook, patch, and test workers |
 | `WEBHOOK_SECRET` | ❌ | — | GitHub webhook secret |
+| `PATCHHIVE_OPT_OUT_LIST` | ❌ | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. Shown as a warning in the startup checks |
 | `REAPER_API_KEY_HASH` | ❌ | — | Pre-seeded auth hash (else UI generates) |
 | `REAPER_SERVICE_TOKEN_HASH` | ❌ | — | Service-token hash for HiveCore |
 | `REAPER_ENCRYPTION_KEY` | ❌ | — | Encrypt active-team API keys and bot token overrides in SQLite |
@@ -599,9 +601,9 @@ The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` wi
 | `runs` | Run metadata (id, started_at, finished_at, total_fixed, total_attempted, total_cost_usd, status, config_json) |
 | `issue_attempts` | Per-issue attempt tracking (run_id, issue_number, status, skip_reason, pr_url, pr_number, agent assignments, cost, confidence, patch_diff) |
 | `pr_tracking` | PR lifecycle (pr_number, repo, state, merged, review_state, last_checked) |
-| `scheduled_runs` | Cron-based run schedules (cron_expr, config_json, enabled, last_run, next_run) |
+| `patchhive_product_schedules` | Run schedules, shared with every product in the same database |
 | `team_presets` | Saved agent team configurations |
-| `repo_lists` | Allowlist/denylist/opt-out entries |
+| `patchhive_repo_policy` | Allowlist/denylist/opt-out entries, shared with every product in the same database |
 | `perf` | Agent performance metrics (agent_name, provider, model, role, outcome, cost) |
 | `settings` | Key-value settings (watch_mode) |
 
@@ -724,21 +726,29 @@ every one of these holds:
 | The message receives an exact operator approval | `operator_approval_required` |
 | RepoReaper opened the pull request (present in `repo_reaper_pr_tracking`) | `not_our_pull_request` |
 | The pull request is open and unmerged | `pull_request_closed` |
+| The pull request is a draft | `pull_request_not_draft` |
 | Fewer than three follow-ups already attempted on it | `follow_up_cap_reached` |
 | Repository policy permits automated writes | `repository_blocked` |
+| The public opt-out list is from the last 24 hours, or turned off | `opt_out_list_outdated` |
 | A Reaper agent is configured | `no_reaper_agent` |
+| A Smith agent is configured | `no_smith_agent` |
+| Smith approves the corrected patch | `smith_rejected` |
 | The corrected patch reaches `MIN_REVIEW_CONFIDENCE` | `confidence_below_floor` |
+| TrustGate finds the final diff safe | `trust_gate_rejected` |
 
 Every refusal is recorded as run evidence, so a follow-up that does not happen is visible in History and to HiveCore rather than silent. The cap is consumed when the attempt starts, so a failed follow-up cannot be retried indefinitely by re-commenting.
 
-Automated follow-up commits are draft-only. Validation runs before the commit is
-pushed; a failing validation does not publish the follow-up. Ready-for-review
-pull requests require an operator-controlled path rather than an automatic draft
-state change.
+Automated follow-up commits go to draft pull requests only. Validation runs before
+the commit is pushed, but its result does not hold the commit back: when tests
+fail, are disabled, or find no usable runner, RepoReaper still pushes, the pull
+request stays a draft, and its comment there says the tests failed or the commit
+is unverified. A ready-for-review pull request is refused, including one
+RepoReaper opened that way because its tests passed. RepoReaper does not turn it
+back into a draft to make room for the follow-up.
 
 ### Scheduled Runs
 
-Schedules are stored in the `scheduled_runs` table with a cron expression and JSON config. The scheduler runs on a 60-second tick. Three preset cron expressions are available:
+Schedules are stored in the shared `patchhive_product_schedules` table with a cron expression and JSON config. The scheduler runs on a 60-second tick. Three preset cron expressions are available:
 
 | Preset | Expression |
 |--------|-----------|

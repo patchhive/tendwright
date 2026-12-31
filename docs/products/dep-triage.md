@@ -34,7 +34,7 @@ DepTriage Backend
     ├── 2. For each PR, fetch changed files
     ├── 3. Filter to dependency PRs (keyword match + manifest-only heuristics)
     ├── 4. Analyze each dependency PR (ecosystem, package name, version range, source tool)
-    ├── 5. Optionally fetch Dependabot alerts (limit 100)
+    ├── 5. Optionally fetch every open Dependabot alert
     ├── 6. Group related PRs and alerts by package (ecosystem:package key)
     ├── 7. Score each group: severity, update kind, runtime impact, staleness, multiplicity
     ├── 8. Recommend per group: update_now / watch / ignore_for_now

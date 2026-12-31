@@ -675,7 +675,7 @@ FlakeSting's only monitoring endpoint is `GET /health`, which provides:
 | `product` | `string` | Product display name |
 | `auth_enabled` | `bool` | Whether API-key auth is configured |
 | `config_errors` | `number` | Count of startup config check errors |
-| `db_ok` | `bool` | Whether SQLite responds to `SELECT 1` |
+| `db_ok` | `bool` | Whether the SQLite schema can be read |
 | `db_path` | `string` | Resolved database path |
 | `github_ready` | `bool` | Whether a GitHub token is configured |
 | `scan_count` | `number` | Total scans in database |

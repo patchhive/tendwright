@@ -364,6 +364,7 @@ Failing conclusions: `failure`, `cancelled`, `timed_out`, `action_required`, `st
 | Condition | Status |
 |---|---|
 | 1+ open issue matching blocker labels (case-insensitive substring match, excludes PRs) | `block` |
+| Open issues could not be read | `warn` |
 | No matches | `pass` |
 
 ### 6. Changelog (`key: "changelog"`)
@@ -593,7 +594,7 @@ with SQLite on a mounted volume. For production:
 | Security posture import (VulnTriage) | ❌ Future |
 | CI flakiness integration (FlakeSting) | ❌ Future |
 | Release checklist presets | ❌ Future |
-| RepoMemory promoted FailGuard evidence | ✅ Implemented — matching guardrails add a warned release check and record the match |
+| RepoMemory promoted FailGuard evidence | ✅ Implemented — matching guardrails add a warned release check and record the match. A RepoMemory that is configured but does not answer warns too |
 | Broader RepoMemory release convention lookup | ❌ Future |
 | Cross-product signal aggregation | ❌ Future |
 | Manual release hold / unhold UI | ❌ Future |

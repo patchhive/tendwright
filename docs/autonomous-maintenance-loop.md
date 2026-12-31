@@ -299,10 +299,12 @@ is complete and the tree is clean:
 7. rerun current-binary startup checks, release-gate smoke, and API probes, then
    retain their evidence in HiveCore.
 
-Optional webhook secrets, public deep-link URLs, and the public opt-out registry
-must be explicitly classified for the chosen deployment. They do not become
-local sandbox blockers merely because they are absent, but neither may a
-deployment claim webhook, public-link, or public-opt-out coverage without them.
+Optional webhook secrets and public deep-link URLs must be explicitly classified
+for the chosen deployment. They do not become local sandbox blockers merely
+because they are absent, but neither may a deployment claim webhook or
+public-link coverage without them. The public opt-out list does block Phase B:
+RepoReaper writes nothing to GitHub without a list from the last 24 hours.
+`PATCHHIVE_OPT_OUT_LIST=off` lifts that and gives up public opt-out coverage.
 
 This readiness gate is required before further autonomous-loop development.
 After it and the export/release script audit pass, prove the loop in two phases

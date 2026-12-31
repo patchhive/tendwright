@@ -26,8 +26,9 @@ Use a classic PAT with:
 - `repo` when private repositories are intentionally in scope;
 - `security_events` in addition when code-scanning or Dependabot alert reads
   require it;
-- `workflow` only on RepoReaper's dedicated credential when RepoReaper is
-  explicitly allowed to change files under `.github/workflows`.
+- `workflow` only on RepoReaper's dedicated credential, when RepoReaper is
+  explicitly allowed to change files under `.github/workflows`, or when GitHub
+  refuses to update a fork because the original changed its workflows.
 
 GitHub classic PAT scopes are not truly read-only. `public_repo` and `repo`
 authorize more than reads. PatchHive enforces the read boundary in code by

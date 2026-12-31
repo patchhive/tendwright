@@ -162,13 +162,14 @@ RepoMemory failure_pattern   compiled guardrail
 
 ## What TrustGate submits
 
-TrustGate submits a candidate for a `warn` or `block` review. A guardrail match is not a
-new failure, so it is left out, and a review with no other finding submits nothing. When
+TrustGate submits a candidate for a `warn` or `block` review. A guardrail match or
+a RepoMemory that did not answer is not a new failure, so it is left out, and a review
+with no other finding submits nothing. When
 no single file is marked, as with missing tests, the candidate names the changed files.
 
 ## Candidate correlation
 
-Candidates are correlated while they remain open. The correlation key is
+Candidates are correlated while they are open or dismissed. The correlation key is
 repository-scoped and derives from the normalized producer type, outcome title,
 and first affected path bucket. When a matching outcome arrives again,
 FailGuard:

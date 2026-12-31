@@ -33,7 +33,7 @@ FailGuard remains cross-cutting: TrustGate can suggest candidates, but RepoMemor
 5. Score and classify: any blocking finding → `block`; any warning finding → `warn`; otherwise → `safe`.
 6. Save the full review result to SQLite history.
 7. Publish back to GitHub (when configured): a maintained PR comment plus a status signal—a commit status for PATs or a native check run for GitHub App authentication.
-8. Submit FailGuard candidates to RepoMemory for `warn` and `block` outcomes when RepoMemory is configured.
+8. Submit FailGuard candidates to RepoMemory for `warn` and `block` outcomes when RepoMemory is configured. A guardrail match or a RepoMemory that did not answer is not a new failure, so a review with no other finding submits nothing.
 
 GitHub review and signed-webhook actions publish their decision evidence
 automatically. TrustGate advertises those actions as automatic external writes;
@@ -387,11 +387,11 @@ All endpoints return errors as JSON with a single `error` string field:
 
 - `status`: `"ok"` if zero config errors and DB is healthy; `"degraded"` otherwise.
 - `config_errors`: count of error-level startup checks.
-- `db_ok`: boolean from SQLite `SELECT 1` probe.
+- `db_ok`: whether the SQLite schema can be read.
 
 ### Startup Checks (`GET /startup/checks`)
 
-Validates at boot: DB path, auth status, GitHub token, webhook secret, public URL, RepoMemory URL. Each check is `"info"` or `"warn"` level. No error-level checks block startup.
+Validates at boot: DB path, auth status, GitHub token, webhook secret, public URL, RepoMemory URL, public opt-out list. No check blocks startup.
 
 ### Logging
 
@@ -453,7 +453,7 @@ HiveCore can surface TrustGate health, capabilities, run history, and contract s
 | Native GitHub check run not appearing | Publishing uses a PAT | PATs publish commit statuses; install and authenticate a GitHub App only if native check runs are required |
 | `POST /auth/generate-key` returns error | Auth already bootstrapped or request not from localhost | Key generation is one-shot; use `TRUST_API_KEY_HASH` for pre-seeding |
 | Reviews return "no findings" unexpectedly | Rules too permissive or diff is docs-only | Check saved rules for the repo via `GET /rules`; try with inline rules |
-| RepoMemory context not appearing in reviews | `PATCHHIVE_REPO_MEMORY_URL` not set or unreachable | Check the URL and API key; RepoMemory failures are non-fatal (logged as warning) |
+| RepoMemory context not appearing in reviews | `PATCHHIVE_REPO_MEMORY_URL` not set or unreachable | Check the URL and API key; if RepoMemory is configured but does not answer, the review goes on with a `repo_memory_unavailable` warning, so it is `warn` at best |
 | `POST /review` returns `400` for valid diff | Missing or malformed `repo` field | TrustGate requires `owner/repo` format |
 | DB errors at startup | SQLite path not writable or disk full | Check `TRUST_DB_PATH` directory permissions |
 | High memory usage | Large diff with many files | Scope budget defaults limit to 12 files; unusually large diffs may increase memory |
