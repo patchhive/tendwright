@@ -22,10 +22,31 @@ workflow, and API namespace. Share stable shell and interaction primitives;
 keep product copy, evidence, forms, controls, actions, and safety decisions in
 the product.
 
-Use `IntegratedProductApp` for the standard workspace, history, checks, and
-sources flow. Products with a genuinely different workflow may compose the
-same `ProductShell`, controls, history, list, timeline, and diagnostics
-primitives directly.
+Two shared pages exist while the products are rebuilt one by one:
+
+- `ProductPage` is the Honeycomb page: a hero with the wave, figures, sections in the
+  sidebar, history, checks and scan settings. MergeKeeper uses it. A product gives it a
+  config with its text, form and tiles, and its own `Workspace`.
+- `IntegratedProductApp` is the earlier page. The other products keep it until they are
+  rebuilt. Both take their data from the same `useProductApp` hook.
+
+Products with a genuinely different workflow may compose the same `ProductShell`,
+controls, history, list, timeline, and diagnostics primitives directly.
+
+## Sidebar
+
+`AppFrame` puts the sidebar beside a page. In Tendwright it lists HiveCore and every
+product that is switched on. In a product that runs alone it lists only that product's own
+sections, and no page names another product before someone opens the optional connections.
+
+- On a wide screen it is expanded, compact or hidden, and the browser remembers which.
+  Ctrl+B or ⌘B hides it and brings it back, except while someone is typing.
+- Under 1100 pixels it is a drawer. Escape, a tap beside it or a choice closes it.
+- Focus moves into the menu when it opens and to the menu button when it closes.
+- Pinned products come first, in an order that dragging or the arrow keys change.
+- Tendwright reopens the last product used, but only on a new visit to its own address.
+- The status beside a product comes from `GET /api/products/hive-core/home`. If that fails,
+  every status is unknown. An old one is never shown as current.
 
 ## Required behavior
 
@@ -50,6 +71,9 @@ primitives directly.
   service integration in a **Controls** tab when supported.
 - Label target selection **Target repo** and **Autonomous discovery** and store
   them as `direct` and `discovery`; never infer discovery from an empty target.
+- Mark a startup check about another product that is not connected with the code
+  `optional_connection`, so that a product running alone can fold it away.
+- Say "Unknown" for a figure that could not be read, never zero.
 - Keep startup checks and operational summaries in independent responsive
   columns. Do not stretch compact cards to match the tallest column.
 - Render GitHub as verified only after authenticated identity verification.

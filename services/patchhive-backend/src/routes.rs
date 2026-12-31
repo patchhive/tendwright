@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::{header, HeaderMap, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{any, get, post},
     Json, Router,
@@ -15,6 +16,7 @@ use crate::{
 pub fn router(state: Arc<AppState>) -> Router {
     let selection = state.config.product_selection.clone();
     let web_dir = state.config.web_dir.clone();
+    let recheck = axum::middleware::from_fn_with_state(state.clone(), recheck_after_first_key);
     let suite_routes = Router::new();
     #[cfg(feature = "hive-core")]
     let suite_routes = suite_routes
@@ -76,11 +78,25 @@ pub fn router(state: Arc<AppState>) -> Router {
         };
     }
     for_each_product!(mount_all);
-    let app = product_routes.merge(suite_routes);
+    let app = product_routes.merge(suite_routes).layer(recheck);
     match web_dir {
         Some(dir) => app.fallback_service(crate::web::pages(&dir)),
         None => app,
     }
+}
+
+/// A first key changes what the products' startup checks should say.
+async fn recheck_after_first_key(
+    State(state): State<Arc<AppState>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let makes_key = request.uri().path().ends_with("/auth/generate-key");
+    let response = next.run(request).await;
+    if makes_key && response.status().is_success() {
+        crate::products::recheck_settings(&state.config).await;
+    }
+    response
 }
 
 async fn root() -> Json<HealthResponse> {
@@ -179,7 +195,6 @@ async fn logout(headers: HeaderMap) -> impl IntoResponse {
 /// First-key bootstrap. Localhost-only unless PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP is
 /// set, and refuses once a key already exists so it cannot be used to reset auth.
 async fn generate_key(
-    State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     peer: patchhive_product_core::auth::ClientConnectInfo,
 ) -> Response {
@@ -215,10 +230,6 @@ async fn generate_key(
     match crate::auth::generate_and_save_key() {
         Ok(key) => {
             // Every product accepts this key, so none of them needs a copy.
-            #[cfg(feature = "hive-core")]
-            crate::products::recheck_settings(&state.config).await;
-            #[cfg(not(feature = "hive-core"))]
-            let _ = &state;
             let body = serde_json::json!({
                 "api_key": key,
                 "message": "Store this — it will not be shown again."

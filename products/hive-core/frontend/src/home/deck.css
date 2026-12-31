@@ -1,0 +1,21 @@
+/* The front page's honeycomb and lists. */
+.home-comb { flex: 1; min-width: 0; }
+.home-comb .honeycomb { --cell: clamp(88px, 6.6vw, 104px); }
+.home-comb .honeycomb-cell > img { width: 88%; margin: auto; }
+.home-comb .honeycomb-cell .comb-dot { width: 6px; height: 6px; }
+.home-comb .honeycomb-cell .comb-dot[data-status="degraded"] { width: 8px; height: 7px; }
+.lists-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-height: 74px; padding: 6px 0; }
+.lists-filter { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; }
+.lists-end { padding: 14px 4px 0; border-top: 1px solid var(--surface-border); }
+.lists-end a { color: var(--text-strong); font-weight: 600; }
+.fleet-facts { margin-bottom: 14px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.status-words { display: flex; flex: none; align-items: center; gap: 8px; color: var(--text-body); font-size: 13px; font-weight: 600; }
+.notice-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.entry-detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+@media (max-width: 760px) {
+  .home-comb { width: 100%; margin-top: 8px; }
+  .home-comb .honeycomb { --cell: min(20vw, 92px); }
+  .home-comb .honeycomb-name { font-size: 10px; letter-spacing: -.03em; }
+  .comb-hero:has(.home-comb) { padding-inline: 14px; }
+  .pause-words { display: none; }
+}

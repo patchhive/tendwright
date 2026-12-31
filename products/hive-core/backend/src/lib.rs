@@ -111,6 +111,13 @@ pub fn in_process_product_auth(slug: &str) -> Option<PeerServiceAuth> {
         .cloned()
 }
 
+/// Whether this server runs the product. A separate HiveCore cannot know, and assumes so.
+pub(crate) fn serves(slug: &str) -> bool {
+    slug == "hive-core"
+        || runtime_topology() != DeploymentTopology::UnifiedInProcess
+        || in_process_product_auth(slug).is_some()
+}
+
 pub fn materialized_products() -> Vec<models::ProductRuntimeItem> {
     pipeline::overview::materialized_runtime_products(&AppState::new())
 }
@@ -192,6 +199,7 @@ pub fn router() -> Router {
         .route("/runs", get(pipeline::runs))
         .route("/runs/{id}", get(pipeline::run_detail))
         .route("/overview", get(pipeline::overview))
+        .route("/home", get(pipeline::home::home))
         .route("/products", get(pipeline::products))
         .route("/setup/first-stack", get(pipeline::first_stack_status))
         .route(

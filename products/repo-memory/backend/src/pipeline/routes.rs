@@ -195,7 +195,10 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
 
 pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
     let history = db::list_history(None)?;
-    Ok(Json(contract::runs_from_history("repo-memory", history)))
+    Ok(Json(contract::finished_runs_from_history(
+        "repo-memory",
+        history,
+    )))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {

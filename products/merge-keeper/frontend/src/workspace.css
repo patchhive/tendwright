@@ -1,0 +1,31 @@
+/* MergeKeeper's own views: the board of decisions, the gates and the opinions. */
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+.board[data-single] { grid-template-columns: minmax(0, 1fr); }
+.board > section { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--surface-border-2); border-radius: 12px; background: var(--surface-dim); }
+.board h3 { display: flex; justify-content: space-between; padding: 2px 4px 4px; }
+.board h3 > span:last-child { color: var(--text-mute); font-variant-numeric: tabular-nums; }
+.board > section > p { padding: 6px 4px 10px; }
+.board-card { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--surface-border); border-left: 3px solid var(--tone); border-radius: 10px; background: var(--surface); color: var(--text-mute); font-size: 13px; line-height: 1.45; text-align: left; }
+.board-card b { color: var(--text-strong); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.board-card small { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.board-card:hover { border-color: var(--text-dim); border-left-color: var(--tone); }
+.board-card[aria-current] { border-color: var(--accent); border-left-color: var(--tone); box-shadow: 0 0 0 1px var(--accent); }
+
+.decision-summary { max-width: 860px; color: var(--text-body); font-size: 15px; line-height: 1.6; }
+.gates { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 18px 0; padding: 0; list-style: none; }
+.gates li { position: relative; display: grid; align-content: start; gap: 5px; padding: 15px 14px 13px; border: 1px solid var(--surface-border); border-top: 4px solid var(--tone); border-radius: 10px; background: color-mix(in srgb, var(--tone) 6%, var(--surface)); }
+.gates b { color: var(--text-strong); font-size: 14px; }
+.gates small { color: var(--text-mute); font-size: 13px; line-height: 1.45; }
+@media (max-width: 900px) {
+  .gates { grid-template-columns: minmax(0, 1fr); }
+  .gates li { grid-template-columns: 1fr auto; border-top-width: 1px; border-left: 4px solid var(--tone); padding: 11px 14px; }
+  .gates small { grid-column: 1 / -1; }
+}
+.opinions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px; }
+.opinions article { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 15px; border: 1px solid var(--surface-border); border-top: 3px solid var(--accent); border-radius: 12px; font-size: 14px; line-height: 1.55; }
+.opinions h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.report-actions { padding-top: 4px; }
+.report-actions > button { min-height: 36px; border-radius: 9px; font-size: 13px; color: var(--text-strong); }
+.report-preview { margin-top: 14px; }
+.report-preview summary { color: var(--text-strong); font-size: 14px; font-weight: 600; cursor: pointer; }
+.data-path { margin-top: 12px; overflow-wrap: anywhere; }

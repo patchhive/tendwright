@@ -60,7 +60,7 @@ function TendwrightGate({ children }: { children: ReactNode }) {
   }
   return (
     <main className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
-      {phase === "checking" ? "Opening HiveCore…" : "Tendwright does not answer. Check that it is running, then reload."}
+      {phase === "checking" ? "Opening HiveCore…" : "Tendwright does not answer, or had too many requests in the last minute. Wait a moment, then reload."}
     </main>
   );
 }

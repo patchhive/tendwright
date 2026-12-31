@@ -68,8 +68,10 @@ function useTendwrightAuth({ storageKey }) {
     clearStoredKey(storageKey);
     readSession().then(
       ({ state }) => (state === "signed-in" ? setChecked(true) : leaveIfSignedOut()),
-      () => {
-        setAuthError("Cannot reach Tendwright.");
+      ({ waitSeconds }) => {
+        setAuthError(waitSeconds
+          ? `Tendwright had too many requests in the last minute. Try again in ${waitSeconds} seconds.`
+          : "Tendwright does not answer. Check that it is running, then try again.");
         setChecked(true);
       },
     );

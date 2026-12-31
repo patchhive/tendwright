@@ -71,10 +71,11 @@ async fn main() -> Result<()> {
     patchhive_product_core::github_api::check_github_api_setting()?;
     let bind_addr = config.bind_addr;
     let mut ai_gateway = ai_gateway_process::LocalAiGatewayProcess::start().await?;
-    products::init_enabled_products(&config).await?;
-    // A build with HiveCore is Tendwright, whose key opens every product.
+    // A build with HiveCore is Tendwright, whose key opens every product. Each product looks
+    // at its sign-in when it starts, so this comes first.
     #[cfg(feature = "hive-core")]
     patchhive_product_core::suite_sign_in::enable(SUITE_KEY_VARIABLE);
+    products::init_enabled_products(&config).await?;
     let selected = products::selected(&config);
     anyhow::ensure!(
         selected.count > 0,

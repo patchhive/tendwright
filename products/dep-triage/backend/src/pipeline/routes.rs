@@ -55,10 +55,12 @@ pub async fn capabilities() -> Json<patchhive_product_core::contract::ProductCap
 }
 
 pub async fn runs() -> HistoryResult<Json<patchhive_product_core::contract::ProductRunsResponse>> {
-    Ok(Json(patchhive_product_core::contract::runs_from_history(
-        "dep-triage",
-        db::history(30)?,
-    )))
+    Ok(Json(
+        patchhive_product_core::contract::finished_runs_from_history(
+            "dep-triage",
+            db::history(30)?,
+        ),
+    ))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {

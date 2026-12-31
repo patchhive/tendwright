@@ -939,6 +939,21 @@ pub fn runs_from_history<T: Serialize>(
     }
 }
 
+/// For a product that saves a run only once it has its result. Such a row says what the
+/// product decided, but not that the run ended, so nobody could count it as complete.
+pub fn finished_runs_from_history<T: Serialize>(
+    product_slug: impl Into<String>,
+    history: impl Into<Rows<T>>,
+) -> ProductRunsResponse {
+    let mut response = runs_from_history(product_slug, history);
+    for run in &mut response.runs {
+        if run.lifecycle_status == RunLifecycleStatus::Unknown {
+            run.lifecycle_status = RunLifecycleStatus::Completed;
+        }
+    }
+    response
+}
+
 pub fn runs_from_values(
     product_slug: impl Into<String>,
     history_items: Vec<Value>,
@@ -1077,9 +1092,9 @@ fn numeric_summary(raw: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        action, cadence_from_hours, capabilities, interval_cron_label, parse_dispatch_input,
-        run_events_response, runs_from_values, ActionEffect, ActionSafety, ApprovalPolicy,
-        ProductRunArtifact, ProductRunEvent, RetainedEvidencePage, RunEventLevel,
+        action, cadence_from_hours, capabilities, finished_runs_from_history, interval_cron_label,
+        parse_dispatch_input, run_events_response, runs_from_values, ActionEffect, ActionSafety,
+        ApprovalPolicy, ProductRunArtifact, ProductRunEvent, RetainedEvidencePage, RunEventLevel,
         RunLifecycleStatus, RunTriggerMode, ScheduleExecutionState, SuiteScheduleRecord,
         TargetSelectionMode,
     };
@@ -1396,6 +1411,18 @@ mod tests {
         assert_eq!(runs.runs[0].lifecycle_status, RunLifecycleStatus::Unknown);
         assert_eq!(runs.runs[0].title, "patchhive/example");
         assert_eq!(runs.runs[0].detail_path, "/runs/scan_123");
+    }
+
+    #[test]
+    fn a_run_that_is_saved_with_its_result_is_complete() {
+        let history = vec![
+            json!({ "id": "decided", "readiness": "blocked" }),
+            json!({ "id": "stopped", "run_status": "failed" }),
+        ];
+        let runs = finished_runs_from_history("merge-keeper", history).runs;
+        assert_eq!(runs[0].status, "blocked");
+        assert_eq!(runs[0].lifecycle_status, RunLifecycleStatus::Completed);
+        assert_eq!(runs[1].lifecycle_status, RunLifecycleStatus::Failed);
     }
 
     #[test]

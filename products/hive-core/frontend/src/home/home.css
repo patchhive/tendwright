@@ -4,3 +4,4 @@
 @source "../../../../../packages/ui/src";
 @custom-variant dark (&:is(.dark, .dark *));
 @import "./setup.css";
+@import "./deck.css";

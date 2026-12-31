@@ -492,10 +492,8 @@ pub async fn fetch_product_runs(
         return Err(format!("/runs returned HTTP {status}: {reason}"));
     }
 
-    let mut body = response
+    response
         .json::<contract::ProductRunsResponse>()
         .await
-        .map_err(|err| format!("Could not parse /runs: {err}"))?;
-    body.runs.truncate(6);
-    Ok(body)
+        .map_err(|err| format!("Could not parse /runs: {err}"))
 }

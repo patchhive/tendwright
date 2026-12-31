@@ -153,7 +153,7 @@ fn startup_check(db_path: &Path) -> StartupCheck {
             }
         }
         _ => StartupCheck::warn(format!(
-            "There is no recent public opt-out list. Reading goes on, but RepoReaper writes nothing to GitHub until there is one.{failure}"
+            "There is no recent public opt-out list. Reading goes on, but no pull request is opened until there is one.{failure}"
         ))
         .with_identity(CHECK, "missing"),
     }

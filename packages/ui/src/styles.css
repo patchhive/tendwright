@@ -1,5 +1,7 @@
 @import "./fonts.css";
 @import "./honeycomb.css";
+@import "./frame.css";
+@import "./page.css";
 
 :root {
   --page-bg: #eceef1;

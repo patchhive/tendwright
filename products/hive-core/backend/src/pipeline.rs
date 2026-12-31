@@ -12,6 +12,7 @@ mod approvals;
 mod ask;
 pub mod dispatch;
 pub(crate) mod governance;
+pub(crate) mod home;
 mod mandates;
 pub(crate) mod operations;
 pub(crate) mod overview;

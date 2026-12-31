@@ -54,7 +54,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
 }
 
 pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
-    Ok(Json(contract::runs_from_history(
+    Ok(Json(contract::finished_runs_from_history(
         "vuln-triage",
         db::history(30)?,
     )))

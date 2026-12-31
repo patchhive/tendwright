@@ -20,7 +20,12 @@ export function tendwrightFetch(url, options = {}) {
 export async function tendwrightJson(url, options) {
   const response = await tendwrightFetch(url, options);
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || data.error || `The server answered ${response.status}.`);
+  if (!response.ok) {
+    const error = new Error(data.message || data.error || `The server answered ${response.status}.`);
+    // Only a server that limits requests says how long to wait, and it is running.
+    error.waitSeconds = response.status === 429 ? Number(data.retry_after_seconds) || 60 : 0;
+    throw error;
+  }
   return data;
 }
 

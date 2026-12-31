@@ -63,6 +63,17 @@ FlakeSting  DepTriage   VulnTriage RefactorScout  ReleaseSentry
 
 ---
 
+### Front page
+
+Tendwright opens on HiveCore's front page, a honeycomb with one cell for each product that
+is switched on. Before there is a key it shows first-run setup, and before someone has
+signed in it shows the sign-in. See [One sign-in](../decisions/0002-one-sign-in.md). The
+page also lists what needs a decision, recent activity and every product, and it pauses or
+resumes all work.
+
+Approvals, runs, mandates and HiveCore's other sections are still the earlier deck, now at
+`/control/`. The sidebar opens each of them at its place.
+
 ## Core Workflow
 
 ```
@@ -216,6 +227,7 @@ canonical policy store; see
 | `GET` | `/engagements/:id` | Operator API key | Read one engagement and its audit events |
 | `POST` | `/engagements/:id/decision` | Operator API key | Record no-response/pause/resolution or propose an exact reply/follow-up |
 | `POST` | `/webhooks/github/engagements` | Public, signed | Ingest supported GitHub maintainer-message deliveries |
+| `GET` | `/home` | Operator API key | One small answer for the front page and the sidebar: product status, counts, waiting approvals, recent runs and the suite pause. A part that could not be read is null |
 | `GET` | `/events` | Operator API key | Read the unified durable work, dispatch, and outcome ledger |
 | `GET` | `/blast-radius/:slug` | Operator API key | Read work-ledger-derived impact counts for one product |
 | `GET` | `/governance` | Operator API key | Read topology, pause, smoke, resource, rate, and reputation evidence |

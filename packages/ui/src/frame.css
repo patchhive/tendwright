@@ -1,0 +1,129 @@
+/* The sidebar and the page beside it. */
+.comb-frame { --side: 236px; min-height: 100vh; background: var(--page-bg); color: var(--text-body); }
+.comb-frame[data-side="compact"] { --side: 68px; }
+.comb-frame[data-side="hidden"], .comb-frame[data-drawer] { --side: 0px; }
+.comb-page { min-width: 0; margin-left: var(--side); }
+.comb-side {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 236px;
+  padding: 0 14px;
+  border-right: 1px solid var(--surface-border);
+  background: var(--side-bg);
+  color: var(--text-body);
+  font-size: 14px;
+}
+.comb-frame { --side-bg: #ffffff; }
+.dark .comb-frame { --side-bg: #101419; }
+[data-side="compact"] .comb-side { width: 68px; padding: 0 11px; }
+[data-side="hidden"] .comb-side, [data-drawer] .comb-side { transform: translateX(-100%); visibility: hidden; }
+[data-drawer] .comb-side { width: min(284px, 86vw); }
+[data-open] .comb-side { transform: none; visibility: visible; }
+.comb-shade { position: fixed; inset: 0; z-index: 30; background: rgb(3 6 9 / .73); }
+
+.comb-brand { display: flex; flex: none; align-items: center; height: 72px; }
+.comb-brand-link { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; color: var(--text-strong); text-decoration: none; }
+.comb-brand-link img { width: 44px; height: 44px; object-fit: contain; }
+.comb-wordmark { overflow: hidden; font-size: 21px; font-weight: 700; letter-spacing: -.045em; text-overflow: ellipsis; }
+.comb-wordmark b { color: var(--brand-teal); font-weight: inherit; }
+.comb-frame { --brand-teal: #0f7f79; }
+.dark .comb-frame { --brand-teal: #55dfce; }
+.comb-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border: 1px solid var(--accent-edge); border-radius: 10px; background: var(--accent-tint); color: var(--accent); }
+
+.comb-nav { flex: 1; min-height: 0; margin: 0 -14px; padding: 2px 14px 14px; overflow: hidden auto; scrollbar-width: thin; }
+[data-side="compact"] .comb-nav { margin: 0 -11px; padding-inline: 11px; }
+.comb-nav ul { margin: 0; padding: 0; list-style: none; }
+.comb-label { display: flex; justify-content: space-between; margin: 20px 12px 8px; color: var(--text-mute); font: 600 11px/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
+.comb-note { margin: 0 12px 8px; color: var(--text-mute); font-size: 12px; line-height: 1.45; }
+.comb-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  margin: 1px 0;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-body);
+  font-weight: 550;
+  text-align: left;
+  text-decoration: none;
+}
+.comb-link > svg { flex: none; color: var(--accent); }
+.comb-foot .comb-link > svg, .comb-section > svg { color: var(--text-mute); }
+.comb-link .comb-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comb-link:hover { background: var(--surface-dim); }
+.comb-link[aria-current] { border-color: color-mix(in srgb, var(--accent) 26%, transparent); background: color-mix(in srgb, var(--accent) 10%, var(--side-bg)); color: var(--text-strong); }
+.comb-link[aria-current="page"] > svg { color: var(--accent); }
+.comb-sections { display: grid; margin: 2px 0 8px; }
+li > .comb-sections { margin-left: 19px; padding-left: 9px; border-left: 1px solid var(--surface-border); }
+li .comb-section { min-height: 36px; font-size: 13px; }
+li > .comb-sections .comb-section[aria-current] { border-color: transparent; }
+
+.comb-entry { position: relative; border-radius: 9px; }
+.comb-entry[data-over] { outline: 2px dashed var(--accent); }
+/* The tools take the place of the badge and the dot while someone uses the entry. */
+.comb-tools { position: absolute; inset: 0 5px 0 auto; display: flex; align-items: center; opacity: 0; pointer-events: none; }
+.comb-entry:hover .comb-tools, .comb-entry:focus-within .comb-tools { opacity: 1; pointer-events: auto; }
+.comb-entry:is(:hover, :focus-within) .comb-link { padding-right: 62px; }
+.comb-entry:is(:hover, :focus-within) :is(.comb-dot, .comb-badge) { visibility: hidden; }
+.comb-tool { display: grid; place-items: center; width: 26px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text-mute); }
+.comb-tool:hover, .comb-tool[aria-pressed="true"] { color: var(--accent); }
+.comb-grip { cursor: grab; }
+@media (hover: none) {
+  .comb-tools { opacity: 1; pointer-events: auto; }
+  .comb-entry .comb-link { padding-right: 62px; }
+  .comb-entry .comb-link > :is(.comb-dot, .comb-badge) { visibility: visible !important; }
+  .comb-grip { display: none; }
+  .comb-tools { inset-inline-end: 0; }
+  .comb-tool { width: 42px; height: 42px; }
+  .comb-entry .comb-link { padding-right: 46px !important; }
+}
+.comb-dot { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--text-dim); border-radius: 50%; }
+.comb-dot:is([data-status="healthy"], [data-status="degraded"], [data-status="down"]) { border: 0; }
+.comb-dot[data-status="healthy"] { background: #178a4c; }
+.dark .comb-dot[data-status="healthy"] { background: #4fcf86; }
+.comb-dot[data-status="degraded"] { background: #c36103; clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
+.dark .comb-dot[data-status="degraded"] { background: #ffba62; }
+.comb-dot[data-status="down"] { background: #d9294d; border-radius: 1px; }
+.dark .comb-dot[data-status="down"] { background: #ff6b81; }
+.comb-badge { display: inline-grid; flex: none; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--badge); color: var(--badge-ink); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.comb-frame { --badge: #b4233f; --badge-ink: #ffffff; }
+.dark .comb-frame { --badge: #ff8a9b; --badge-ink: #2a060d; }
+
+[data-side="compact"] .comb-text, [data-side="compact"] .comb-tools { display: none; }
+[data-side="compact"] .comb-link { position: relative; justify-content: center; padding: 0 !important; }
+[data-side="compact"] :is(.comb-dot, .comb-badge) { position: absolute; visibility: visible !important; }
+[data-side="compact"] .comb-dot { right: 5px; bottom: 6px; }
+[data-side="compact"] .comb-badge { top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+[data-side="compact"] .comb-nav ul + ul { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--surface-border); }
+.comb-hint { position: fixed; left: 74px; z-index: 50; padding: 7px 11px; border: 1px solid var(--surface-border); border-radius: 8px; background: var(--surface-strong); color: var(--text-strong); font-size: 13px; font-weight: 550; white-space: nowrap; transform: translateY(-50%); pointer-events: none; }
+
+.comb-foot { flex: none; padding: 8px 0 12px; border-top: 1px solid var(--surface-border); }
+.comb-foot .comb-link { min-height: 38px; font-size: 13px; }
+.comb-collapse { display: flex; align-items: center; }
+[data-side="compact"] .comb-collapse { flex-direction: column; }
+.comb-icon-button { position: relative; display: grid; flex: none; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 9px; background: transparent; color: var(--text-mute); }
+.comb-icon-button:hover { background: var(--surface-dim); color: var(--text-strong); }
+.comb-side :focus-visible { outline-offset: -2px; }
+
+.comb-bar { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 0 3%; border-bottom: 1px solid var(--surface-border); background: var(--side-bg); }
+.comb-menu { margin-left: -8px; border: 1px solid var(--surface-border); }
+.comb-menu .comb-badge { position: absolute; top: -6px; right: -6px; }
+@media (max-width: 760px) { .comb-bar { min-height: 62px; padding: 0 4%; } }
+@media (prefers-reduced-motion: no-preference) {
+  .comb-side { transition: transform 180ms ease; }
+  /* Only on the way out: a menu that opens must be able to take the focus at once. */
+  [data-side="hidden"] .comb-side, [data-drawer]:not([data-open]) .comb-side { transition: transform 180ms ease, visibility 180ms; }
+  .comb-page { transition: margin-left 180ms ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The suite's rule leaves a very short transition, which is still long enough to refuse focus. */
+  .comb-side, .comb-side * { transition: none !important; }
+}
