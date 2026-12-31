@@ -167,16 +167,3 @@ pub fn plural_suffix(count: u32) -> &'static str {
         "s"
     }
 }
-
-pub fn diff_changed_paths(diff: &str) -> Vec<String> {
-    let mut paths = Vec::new();
-    for line in diff.lines() {
-        if line.starts_with("+++ b/") {
-            let path = line.trim_start_matches("+++ b/").trim();
-            if !path.is_empty() && !paths.iter().any(|existing| existing == path) {
-                paths.push(path.to_string());
-            }
-        }
-    }
-    paths
-}

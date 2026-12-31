@@ -73,6 +73,26 @@ pub async fn state_in_files(
     }
 }
 
+/// For a caller that also asks whether the test passed. A branch from before the test does
+/// not have it, and then its check says nothing about the lesson.
+pub async fn state_at_head(
+    guard: &LessonGuard,
+    patches: &[FilePatch],
+    read_file: &ReadFile<'_>,
+) -> GuardState {
+    if touches(guard, patches) {
+        return state_in_files(guard, patches, read_file).await;
+    }
+    match read_file(guard.path.clone()).await {
+        Ok(Some(file)) if guard.is_in(&file) => GuardState::Kept,
+        Ok(_) => GuardState::Changed,
+        Err(error) => {
+            tracing::warn!("could not read {} to look for a guard: {error}", guard.path);
+            GuardState::Unread
+        }
+    }
+}
+
 fn touches(guard: &LessonGuard, patches: &[FilePatch]) -> bool {
     patches.iter().any(|patch| patch.touches(&guard.path))
 }
@@ -216,6 +236,17 @@ mod tests {
         let diff = patch("tests/bill.rs", &["fn a() {}"], &["fn b() {}"]);
         let states = states(&diff, &[("tests/bill.rs", "fn b() {}")]).await;
         assert_eq!(states.1, GuardState::Changed);
+
+        // It never had the test, so a passing check on it proves nothing.
+        let elsewhere = parse_diff(&patch("src/bill.rs", &["a"], &["b"]));
+        let read = |_: String| {
+            Box::pin(async { Ok(Some("fn b() {}".to_string())) })
+                as Pin<Box<dyn Future<Output = anyhow::Result<Option<String>>> + Send>>
+        };
+        let state = state_at_head(&guard(), &elsewhere, &read).await;
+        assert_eq!(state, GuardState::Changed);
+        let state = state_in_files(&guard(), &elsewhere, &read).await;
+        assert_eq!(state, GuardState::Kept);
     }
 
     #[tokio::test]

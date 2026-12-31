@@ -2,7 +2,10 @@ use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use patchhive_product_core::repo_memory::{ChangeIdentity, RepoMemoryContextRequest};
+use patchhive_product_core::repo_memory::{
+    fetch_repo_memory_context, ChangeIdentity, RepoMemoryContextRequest,
+};
+use patchhive_trust_gate_engine::diff::parse_diff;
 use tokio::join;
 use uuid::Uuid;
 
@@ -16,10 +19,10 @@ use crate::{
     state::AppState,
 };
 
+use super::lessons::check_lessons;
 use super::utils::{
-    actionable_text, api_error, diff_changed_paths, make_signal, mergeability_posture,
-    mergeable_value, normalize_mergeable_state, plural_suffix, truncate, ApiError,
-    MergeabilityPosture,
+    actionable_text, api_error, make_signal, mergeability_posture, mergeable_value,
+    normalize_mergeable_state, plural_suffix, truncate, ApiError, MergeabilityPosture,
 };
 
 pub struct AssessmentRunRequest {
@@ -304,7 +307,16 @@ pub async fn build_assessment(
         ));
     }
 
-    let changed_paths = diff_changed_paths(&context.diff);
+    let patches = parse_diff(&context.diff);
+    let changed_paths = patches
+        .iter()
+        .flat_map(|patch| patch.paths().map(String::from))
+        .collect();
+    let change = ChangeIdentity {
+        change_ref: context.pr.html_url.clone(),
+        revision: context.pr.head_sha.clone(),
+        title: format!("#{} {}", context.pr.number, context.pr.title),
+    };
     let diff_summary = format!(
         "{} files, +{} / -{}",
         context.pr.changed_files, context.pr.additions, context.pr.deletions
@@ -316,27 +328,29 @@ pub async fn build_assessment(
     let repo_memory_request = RepoMemoryContextRequest {
         repo: context.pr.repo.clone(),
         consumer: "merge-keeper".into(),
-        changed_paths: changed_paths.clone(),
+        changed_paths,
         task_summary: task_summary.clone(),
         diff_summary: diff_summary.clone(),
         limit: 4,
-        // No revision, because deleted files are missing from `changed_paths`.
-        change: Some(ChangeIdentity {
-            change_ref: context.pr.html_url.clone(),
-            revision: String::new(),
-            title: format!("#{} {}", context.pr.number, context.pr.title),
-        }),
+        change: Some(change.clone()),
     };
 
     let (review_bee_result, trust_gate_result, repo_memory_result) = join!(
         integrations::fetch_review_bee_context(&state.http, &context.pr.repo, context.pr.number),
         integrations::fetch_trust_gate_context(&state.http, &context.pr.repo, context.pr.number),
-        integrations::fetch_repo_memory_preview(&state.http, &repo_memory_request),
+        fetch_repo_memory_context(&state.http, &repo_memory_request),
     );
 
     let review_bee_context = peer_answer(&mut warnings, "ReviewBee", review_bee_result);
     let trust_gate_context = peer_answer(&mut warnings, "TrustGate", trust_gate_result);
-    let repo_memory_context = peer_answer(&mut warnings, "RepoMemory", repo_memory_result);
+    let repo_memory_context = match peer_answer(&mut warnings, "RepoMemory", repo_memory_result) {
+        Some(memory) => {
+            let lessons = &memory.guardrails;
+            let held = check_lessons(&state.http, context, change, &patches, lessons).await;
+            Some(integrations::repo_memory_preview(memory, held))
+        }
+        None => None,
+    };
 
     apply_review_bee_signals(&mut blockers, &mut warnings, review_bee_context.as_ref());
     apply_trust_gate_signals(&mut blockers, &mut warnings, trust_gate_context.as_ref());

@@ -384,6 +384,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | GET | `/failguard/outcomes` | `pipeline::failguard_outcomes` | List what became of matched changes, with counts by state. Optional `repo`, `guardrail_id`, `limit`. |
 | POST | `/failguard/outcomes/:id` | `pipeline::decide_failguard_outcome` | Record a person's decision. Body: `state`, `note`. API key only. |
 | POST | `/failguard/changes/result` | `pipeline::report_change_result` | Record a pull request's result. Body: `repo`, `change_ref`, `result`. |
+| POST | `/failguard/changes/checks` | `pipeline::report_guard_results` | Record what a commit did to the lessons' tests. Body: `repo`, `change`, `results`. |
 | POST | `/failguard/simulate` | `pipeline::simulate_failguard_lesson` | Show which changes TrustGate reviewed a lesson would have applied to. Body: `repo`, `candidate_id` (optional), `affected_paths`, `disposition`, `pinned`, `guard` (optional). Saves nothing. |
 | POST | `/failguard/lessons` | `pipeline::capture_failguard_lesson` | Capture an already-approved FailGuard lesson directly (skips candidate queue). Body: `FailGuardLessonRequest`. Returns `{ ok, message, run, entry }`. |
 

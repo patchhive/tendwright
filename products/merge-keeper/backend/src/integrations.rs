@@ -1,8 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use patchhive_product_core::peer_service::{peer_service, PeerProduct, PeerServiceAuth};
-use patchhive_product_core::repo_memory::{
-    fetch_repo_memory_context, repo_memory_url, RepoMemoryContextRequest,
-};
+use patchhive_product_core::repo_memory::{repo_memory_url, RepoMemoryContextResponse};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -281,44 +279,39 @@ pub async fn fetch_trust_gate_context(
     }))
 }
 
-pub async fn fetch_repo_memory_preview(
-    client: &Client,
-    request: &RepoMemoryContextRequest,
-) -> Result<Option<RepoMemoryContextPreview>> {
-    let Some(response) = fetch_repo_memory_context(client, request).await? else {
-        return Ok(None);
+/// `lesson_warnings` are the lessons that still hold the pull request.
+pub fn repo_memory_preview(
+    response: RepoMemoryContextResponse,
+    lesson_warnings: Vec<String>,
+) -> RepoMemoryContextPreview {
+    // A lesson is also saved as a pinned policy. Its guardrail already speaks for it.
+    let is_lesson = |memory_ref: &str| {
+        let mut lessons = response.guardrails.iter();
+        lessons.any(|lesson| lesson.memory_ref == memory_ref)
     };
-
-    let policy_entries = response
-        .entries
-        .iter()
-        .filter(|entry| entry.disposition == "policy")
-        .count() as u32;
-    let pinned_entries = response.entries.iter().filter(|entry| entry.pinned).count() as u32;
-    let failguard_warnings = response
-        .guardrails
-        .iter()
-        .map(|guardrail| format!("{}: {}", guardrail.title, guardrail.instruction))
+    let own = || {
+        let entries = response.entries.iter();
+        entries.filter(|entry| !is_lesson(&entry.memory_ref))
+    };
+    let policy_entries = own().filter(|entry| entry.disposition == "policy").count() as u32;
+    let pinned_entries = own().filter(|entry| entry.pinned).count() as u32;
+    let top_entries = own()
         .take(4)
+        .map(|entry| {
+            if entry.title.trim().is_empty() {
+                entry.detail.clone()
+            } else {
+                format!("{}: {}", entry.title, entry.detail)
+            }
+        })
         .collect();
 
-    Ok(Some(RepoMemoryContextPreview {
-        summary: response.summary,
-        prompt_lines: response.prompt_lines.into_iter().take(4).collect(),
+    RepoMemoryContextPreview {
         policy_entries,
         pinned_entries,
-        failguard_warnings,
-        top_entries: response
-            .entries
-            .into_iter()
-            .take(4)
-            .map(|entry| {
-                if entry.title.trim().is_empty() {
-                    entry.detail
-                } else {
-                    format!("{}: {}", entry.title, entry.detail)
-                }
-            })
-            .collect(),
-    }))
+        failguard_warnings: lesson_warnings.into_iter().take(4).collect(),
+        top_entries,
+        summary: response.summary,
+        prompt_lines: response.prompt_lines.into_iter().take(4).collect(),
+    }
 }

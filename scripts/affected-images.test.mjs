@@ -35,7 +35,7 @@ for (const [path, expected] of [
   ["crates/patchhive-product-core/src/auth.rs", all],
   ["crates/patchhive-github-pr/src/client.rs", [suite, "mergekeeper", "reporeaper", "reviewbee", "trustgate"]],
   ["crates/patchhive-github-security/src/lib.rs", [suite, "deptriage", "vulntriage"]],
-  ["crates/patchhive-trust-gate-engine/src/review.rs", [suite, "reporeaper", "trustgate"]],
+  ["crates/patchhive-trust-gate-engine/src/review.rs", [suite, "mergekeeper", "reporeaper", "trustgate"]],
   ["packages/ui/src/index.js", all],
   ["packages/ai-models/src/index.js", [suite, "reporeaper"]],
   ["services/patchhive-backend/src/routes.rs", all],
@@ -56,7 +56,7 @@ for (const [path, expected] of [
 test("a locked version matters only to the images that use it", () => {
   const lock = readLock => file => writeFileSync(file, readLock(readFileSync(file, "utf8")));
   const bump = name => lock(text => text.replace(new RegExp(`(name = "${name}"\\nversion = )"[^"]+"`), '$1"99.0.0"'));
-  assert.deepEqual(affected("Cargo.lock", bump("glob")), [suite, "reporeaper", "trustgate"]);
+  assert.deepEqual(affected("Cargo.lock", bump("glob")), [suite, "mergekeeper", "reporeaper", "trustgate"]);
   assert.deepEqual(affected("Cargo.lock", bump("rusqlite")), all);
 });
 

@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use patchhive_product_core::lesson_guard::{CheckState, GuardResult, GuardState};
 use patchhive_product_core::repo_memory::{ChangeIdentity, ChangeResult};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::connect;
+use super::{connect, ensure_column};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,6 +34,8 @@ pub enum DecidedBy {
     /// The same file check, on a newer commit.
     Recheck,
     PullRequest,
+    /// The lesson's test, and the GitHub check that runs it.
+    Check,
     /// A reported failure.
     Report,
 }
@@ -54,6 +57,10 @@ pub struct FailGuardOutcome {
     pub still_matches: bool,
     /// How the pull request ended. Empty while that is unknown.
     pub change_result: Option<ChangeResult>,
+    /// The first commit on which the test failed or was gone. Empty without one, and once
+    /// a person has decided.
+    #[serde(skip)]
+    pub failed_revision: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -67,7 +74,7 @@ pub struct Observation {
 
 const COLUMNS: &str = "o.id, o.guardrail_id, COALESCE(g.title, ''), o.repo, o.change_ref,
     o.change_title, o.revision, o.state, o.decided_by, o.note, o.matched_paths_json,
-    o.still_matches, o.change_result, o.created_at, o.updated_at";
+    o.still_matches, o.change_result, o.created_at, o.updated_at, o.failed_revision";
 const TABLES: &str =
     "failguard_outcomes o LEFT JOIN failguard_guardrails g ON g.id = o.guardrail_id";
 
@@ -89,6 +96,7 @@ pub(super) fn init_outcomes(conn: &Connection) -> rusqlite::Result<()> {
           change_result TEXT NOT NULL,
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
+          failed_revision TEXT NOT NULL DEFAULT '',
           UNIQUE (guardrail_id, change_ref)
         );
         CREATE INDEX IF NOT EXISTS idx_failguard_outcomes_repo_updated
@@ -96,6 +104,12 @@ pub(super) fn init_outcomes(conn: &Connection) -> rusqlite::Result<()> {
         CREATE INDEX IF NOT EXISTS idx_failguard_outcomes_change
           ON failguard_outcomes (change_ref);
         "#,
+    )?;
+    ensure_column(
+        conn,
+        "failguard_outcomes",
+        "failed_revision",
+        "TEXT NOT NULL DEFAULT ''",
     )
 }
 
@@ -116,6 +130,7 @@ impl FailGuardOutcome {
             matched_paths: Vec::new(),
             still_matches: true,
             change_result: None,
+            failed_revision: String::new(),
             created_at: now.clone(),
             updated_at: now,
         }
@@ -175,6 +190,7 @@ impl FailGuardOutcome {
                 self.decide(OutcomeState::Intervention, DecidedBy::Recheck, &note);
                 self.settle();
             }
+            (OutcomeState::Intervention, DecidedBy::Check) => self.reopen("intervention"),
             (OutcomeState::Compliant, _) => self.reopen("compliant"),
             (OutcomeState::Corrected, _) => self.reopen("corrected"),
             _ => {}
@@ -184,6 +200,48 @@ impl FailGuardOutcome {
     fn reopen(&mut self, was: &str) {
         let note = format!("Was {was} until new commits arrived. {}", self.note);
         self.decide(OutcomeState::Matched, DecidedBy::None, note.trim());
+    }
+
+    /// Decides from the lesson's test. It never replaces what a person decided, and a commit
+    /// without a clear answer keeps what is known about it.
+    fn judge(&mut self, result: &GuardResult) {
+        let from_test = !self.failed_revision.is_empty();
+        let may_decide = match self.decided_by {
+            DecidedBy::None | DecidedBy::Check => true,
+            DecidedBy::Recheck | DecidedBy::PullRequest => from_test,
+            DecidedBy::Person | DecidedBy::Report => false,
+        };
+        if !may_decide {
+            return;
+        }
+        let (state, note) = match (result.guard, result.check) {
+            (GuardState::Removed, _) => (
+                OutcomeState::Intervention,
+                "The change removes the lesson's test.",
+            ),
+            (GuardState::Kept, CheckState::Failed) => (
+                OutcomeState::Intervention,
+                "The check that runs the lesson's test failed. Another test may be the cause.",
+            ),
+            (GuardState::Kept, CheckState::Passed) => {
+                // The same commit failing and then passing is a flaky check, not a fix.
+                if self.failed_revision == self.revision {
+                    self.failed_revision.clear();
+                }
+                let note = "The lesson's test is there and its check passed.";
+                if self.failed_revision.is_empty() {
+                    (OutcomeState::Compliant, note)
+                } else {
+                    (OutcomeState::Corrected, note)
+                }
+            }
+            _ => return,
+        };
+        if state == OutcomeState::Intervention && !from_test {
+            self.failed_revision = self.revision.clone();
+        }
+        self.decide(state, DecidedBy::Check, note);
+        self.settle();
     }
 
     fn end(&mut self, result: ChangeResult) {
@@ -222,6 +280,31 @@ pub fn observe_change(
         save(&tx, &mut outcome)?;
     }
     tx.commit()
+}
+
+/// Applies what a commit did to the tests of its lessons. Returns how many records it was
+/// for. A report about a commit that is no longer the latest one is left out.
+pub fn judge_change(
+    repo: &str,
+    change: &ChangeIdentity,
+    results: &[GuardResult],
+) -> rusqlite::Result<usize> {
+    let mut conn = connect()?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut judged = 0;
+    for result in results {
+        let known = find(&tx, &result.guardrail_id, &change.change_ref)?;
+        let Some(mut outcome) =
+            known.filter(|known| known.repo == repo && known.revision == change.revision)
+        else {
+            continue;
+        };
+        outcome.judge(result);
+        save(&tx, &mut outcome)?;
+        judged += 1;
+    }
+    tx.commit()?;
+    Ok(judged)
 }
 
 /// Records a failure that came back without the lesson matching. A change that already has
@@ -280,6 +363,7 @@ pub fn decide_outcome(
         DecidedBy::Person
     };
     outcome.decide(state, decided_by, note);
+    outcome.failed_revision.clear();
     outcome.settle();
     save(&tx, &mut outcome)?;
     tx.commit()?;
@@ -355,8 +439,9 @@ fn save(conn: &Connection, outcome: &mut FailGuardOutcome) -> rusqlite::Result<(
         r#"
         INSERT OR REPLACE INTO failguard_outcomes (
           id, guardrail_id, repo, change_ref, change_title, revision, state, decided_by, note,
-          matched_paths_json, still_matches, change_result, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+          matched_paths_json, still_matches, change_result, created_at, updated_at,
+          failed_revision
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
         "#,
         params![
             outcome.id,
@@ -377,6 +462,7 @@ fn save(conn: &Connection, outcome: &mut FailGuardOutcome) -> rusqlite::Result<(
                 .unwrap_or_default(),
             outcome.created_at,
             outcome.updated_at,
+            outcome.failed_revision,
         ],
     )?;
     Ok(())
@@ -404,6 +490,7 @@ fn decode(row: &Row<'_>) -> rusqlite::Result<FailGuardOutcome> {
         },
         created_at: row.get(13)?,
         updated_at: row.get(14)?,
+        failed_revision: row.get(15)?,
     })
 }
 
