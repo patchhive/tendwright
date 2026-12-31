@@ -120,6 +120,7 @@ main.rs                          Standalone listener and CORS wrapper
     ├── failguard.rs             FailGuard route handlers — capture lesson, list/promote/dismiss/reopen candidates
     ├── candidate_intake.rs      Create candidates, and count each failure once
     ├── guardrail_lifecycle.rs   Retire and restore guardrails
+    ├── lesson_guards.rs         The regression test that guards a lesson
     ├── guardrail_scope.rs       Decide which changes a guardrail applies to
     ├── context.rs               Context ranking — score entries by path match, token match, kind bonus, curation bonus
     ├── diff.rs                  Build run diffs — compare consecutive ingests by memory_ref
@@ -378,11 +379,12 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | POST | `/failguard/candidates/:id/dismiss` | `pipeline::dismiss_failguard_candidate` | Dismiss candidate. Body: `FailGuardCandidateDismissRequest { reason }`. Returns `{ ok, message, candidate }`. |
 | POST | `/failguard/candidates/:id/reopen` | `pipeline::reopen_failguard_candidate` | Put a dismissed candidate back in the review queue. Returns `{ ok, message, candidate }`. |
 | POST | `/failguard/guardrails/:id/retire` | `pipeline::retire_failguard_guardrail` | Retire a guardrail and suppress its memory. Returns `{ ok, message, guardrail }`. |
+| POST | `/failguard/guardrails/:id/guard` | `pipeline::set_guardrail_guard` | Set or remove the test that guards a lesson. Body: `{ guard: { path, text, check } }` or `{ guard: null }`. API key only. |
 | POST | `/failguard/guardrails/:id/restore` | `pipeline::restore_failguard_guardrail` | Make a retired guardrail and its memory active again. Returns `{ ok, message, guardrail }`. |
 | GET | `/failguard/outcomes` | `pipeline::failguard_outcomes` | List what became of matched changes, with counts by state. Optional `repo`, `guardrail_id`, `limit`. |
 | POST | `/failguard/outcomes/:id` | `pipeline::decide_failguard_outcome` | Record a person's decision. Body: `state`, `note`. API key only. |
 | POST | `/failguard/changes/result` | `pipeline::report_change_result` | Record a pull request's result. Body: `repo`, `change_ref`, `result`. |
-| POST | `/failguard/simulate` | `pipeline::simulate_failguard_lesson` | Show which changes TrustGate reviewed a lesson would have applied to. Body: `repo`, `candidate_id` (optional), `affected_paths`, `disposition`, `pinned`. Saves nothing. |
+| POST | `/failguard/simulate` | `pipeline::simulate_failguard_lesson` | Show which changes TrustGate reviewed a lesson would have applied to. Body: `repo`, `candidate_id` (optional), `affected_paths`, `disposition`, `pinned`, `guard` (optional). Saves nothing. |
 | POST | `/failguard/lessons` | `pipeline::capture_failguard_lesson` | Capture an already-approved FailGuard lesson directly (skips candidate queue). Body: `FailGuardLessonRequest`. Returns `{ ok, message, run, entry }`. |
 
 **`FailGuardCandidateRequest` shape**:
@@ -411,7 +413,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
   "affected_paths": null,
   "evidence": null,
   "disposition": "policy",
-  "pinned": true
+  "pinned": true,
+  "guard": null
 }
 ```
 

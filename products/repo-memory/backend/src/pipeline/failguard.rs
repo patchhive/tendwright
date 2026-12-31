@@ -29,10 +29,19 @@ use crate::pipeline::guardrail_scope::match_guardrail_scope;
 use crate::pipeline::utils::normalize_candidate_status;
 use crate::state::AppState;
 
+use super::lesson_guards::check_guard;
+use patchhive_product_core::lesson_guard::LessonGuard;
+
 pub async fn capture_failguard_lesson(
-    Json(request): Json<FailGuardLessonRequest>,
+    State(state): State<AppState>,
+    Json(mut request): Json<FailGuardLessonRequest>,
 ) -> JsonResult<FailGuardLessonResponse> {
-    Ok(JsonResponse(save_failguard_lesson(request, "")?))
+    let repo = checked_repo(&request.repo)?;
+    let checked = check_guard(&state, &repo, request.guard.as_ref()).await?;
+    request.guard = checked.guard;
+    let mut response = save_failguard_lesson(request, "")?;
+    response.message += checked.note;
+    Ok(JsonResponse(response))
 }
 
 pub async fn failguard_candidates(
@@ -98,8 +107,9 @@ pub async fn failguard_matches(
 }
 
 pub async fn promote_failguard_candidate(
+    State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(request): Json<FailGuardCandidatePromoteRequest>,
+    Json(mut request): Json<FailGuardCandidatePromoteRequest>,
 ) -> JsonResult<FailGuardCandidatePromoteResponse> {
     let candidate = db::get_failguard_candidate(id.trim())
         .map_err(internal_error)?
@@ -109,6 +119,8 @@ pub async fn promote_failguard_candidate(
         return Err(bad_request("FailGuard can only promote open candidates."));
     }
 
+    let checked = check_guard(&state, &candidate.repo, request.guard.as_ref()).await?;
+    request.guard = checked.guard;
     let response = save_failguard_lesson(
         candidate_to_lesson_request(&candidate, request),
         &candidate.id,
@@ -127,7 +139,10 @@ pub async fn promote_failguard_candidate(
 
     Ok(JsonResponse(FailGuardCandidatePromoteResponse {
         ok: true,
-        message: "FailGuard candidate promoted into RepoMemory and compiled into active product guardrails.".into(),
+        message: format!(
+            "FailGuard candidate promoted into RepoMemory and compiled into active product guardrails.{}",
+            checked.note
+        ),
         candidate: updated,
         run: response.run,
         entry: response.entry,
@@ -435,6 +450,7 @@ pub(crate) fn compile_failguard_guardrail(
         recurrence_count: 0,
         last_recurred_at: String::new(),
         outcomes: Default::default(),
+        guard: request.guard.clone(),
         created_at: now.clone(),
         updated_at: now,
     }
@@ -500,14 +516,27 @@ pub fn match_failguard_guardrails(
             consumer: suggestion.consumer.clone(),
             kind: suggestion.kind.clone(),
             severity: suggestion.severity.clone(),
-            instruction: suggestion.instruction.clone(),
+            instruction: with_guard(&suggestion.instruction, consumer, guardrail.guard.as_ref()),
             matched_paths,
             matched_terms,
             match_id,
             matched_at,
+            guard: guardrail.guard,
         });
     }
     Ok(matches)
+}
+
+/// RepoReaper writes the change, so it is told which test it has to keep.
+fn with_guard(instruction: &str, consumer: &str, guard: Option<&LessonGuard>) -> String {
+    match guard {
+        Some(guard) if consumer == "repo-reaper" => format!(
+            "{instruction} The test that proves it is in {}. Leave it exactly as it is, and make it pass: {}",
+            guard.path,
+            guard.name_line()
+        ),
+        _ => instruction.to_string(),
+    }
 }
 
 pub fn candidate_to_lesson_request(
@@ -536,6 +565,7 @@ pub fn candidate_to_lesson_request(
         disposition: normalize_disposition(&request.disposition).to_string(),
         pinned: request.pinned,
         whole_repo: request.whole_repo,
+        guard: request.guard,
     }
 }
 

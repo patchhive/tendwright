@@ -18,7 +18,9 @@ mod outcomes;
 #[cfg(test)]
 pub use outcomes::DecidedBy;
 mod repo_names;
-pub use guardrails::{get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails};
+pub use guardrails::{
+    get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails, set_guard,
+};
 pub use outcomes::{
     count_failguard_outcomes, decide_outcome, end_change, failguard_outcome,
     list_failguard_outcomes, observe_change, record_miss, FailGuardOutcome, Observation,
@@ -192,6 +194,12 @@ pub fn init_db() -> rusqlite::Result<()> {
         &conn,
         "failguard_guardrails",
         "last_recurred_at",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        &conn,
+        "failguard_guardrails",
+        "guard_json",
         "TEXT NOT NULL DEFAULT ''",
     )?;
     ensure_column(
@@ -838,10 +846,14 @@ pub fn save_failguard_guardrail(guardrail: &FailGuardGuardrail) -> rusqlite::Res
         INSERT INTO failguard_guardrails (
           id, repo, candidate_id, memory_ref, title, prevention, affected_paths_json,
           suggestions_json, status, match_count, last_matched_at, recurrence_count,
-          last_recurred_at, created_at, updated_at
+          last_recurred_at, created_at, updated_at, guard_json
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
         ON CONFLICT(id) DO UPDATE SET
+          guard_json = CASE
+            WHEN excluded.guard_json = '' THEN failguard_guardrails.guard_json
+            ELSE excluded.guard_json
+          END,
           candidate_id = CASE
             WHEN excluded.candidate_id = '' THEN failguard_guardrails.candidate_id
             ELSE excluded.candidate_id
@@ -869,6 +881,7 @@ pub fn save_failguard_guardrail(guardrail: &FailGuardGuardrail) -> rusqlite::Res
             guardrail.last_recurred_at,
             guardrail.created_at,
             guardrail.updated_at,
+            guardrails::guard_json(guardrail.guard.as_ref()),
         ],
     )?;
     Ok(())
@@ -883,7 +896,7 @@ pub fn list_failguard_guardrails(
         r#"
         SELECT id, repo, candidate_id, memory_ref, title, prevention,
                affected_paths_json, suggestions_json, status, match_count,
-               last_matched_at, recurrence_count, last_recurred_at, created_at, updated_at
+               last_matched_at, recurrence_count, last_recurred_at, created_at, updated_at, guard_json
         FROM failguard_guardrails
         WHERE 1=1
         "#,
@@ -1243,6 +1256,7 @@ fn decode_failguard_guardrail(row: &rusqlite::Row<'_>) -> rusqlite::Result<FailG
         outcomes: Default::default(),
         created_at: row.get(13)?,
         updated_at: row.get(14)?,
+        guard: serde_json::from_str(&row.get::<_, String>(15)?).ok(),
     })
 }
 

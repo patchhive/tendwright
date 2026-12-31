@@ -54,6 +54,7 @@ mod guardrail_lifecycle;
 mod guardrail_lifecycle_tests;
 mod guardrail_scope;
 mod helpers;
+mod lesson_guards;
 mod memory_run;
 mod outcomes;
 #[cfg(test)]
@@ -74,6 +75,7 @@ pub use guardrail_lifecycle::{
     backfill_promoted_guardrails, restore_failguard_guardrail, retire_failguard_guardrail,
 };
 pub use helpers::{build_entry, build_prompt_pack, build_summary, EntryDraft};
+pub use lesson_guards::set_guardrail_guard;
 pub use memory_run::truncate;
 pub use outcomes::{decide_failguard_outcome, failguard_outcomes, report_change_result};
 pub use routes::{
@@ -462,6 +464,7 @@ mod tests {
                 disposition: "policy".into(),
                 pinned: true,
                 whole_repo: false,
+                guard: None,
             },
             Vec::new(),
             "lesson-ref",
@@ -508,6 +511,7 @@ mod tests {
                 disposition: "policy".into(),
                 pinned: true,
                 whole_repo: false,
+                guard: None,
             },
             vec![existing],
             "lesson-ref",
@@ -601,6 +605,7 @@ mod tests {
             disposition: "policy".into(),
             pinned: true,
             whole_repo: false,
+            guard: None,
         };
         let run = build_failguard_lesson_run(request.clone(), Vec::new(), "lesson-ref");
         let entry = run

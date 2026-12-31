@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use axum::{extract::State, Json};
+use patchhive_product_core::lesson_guard::{GuardState, LessonGuard};
 use patchhive_product_core::trust_gate::{fetch_reviewed_changes, ReviewedChange, ReviewedChanges};
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +29,8 @@ pub struct SimulationRequest {
     pub affected_paths: Vec<String>,
     pub disposition: String,
     pub pinned: bool,
+    #[serde(default)]
+    pub guard: Option<LessonGuard>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -56,6 +59,12 @@ pub struct Replay {
     pub affected: Vec<AffectedChange>,
     pub safe_changes: usize,
     pub safe_affected: usize,
+    /// Whether the lesson has a test. The numbers below stay 0 without one.
+    pub guarded: bool,
+    /// Changes in the lesson's scope that kept its test. The lesson lets them through.
+    pub guard_kept: usize,
+    /// Changes to the test's file whose saved diff does not show whether the test changed.
+    pub unsure: usize,
     /// Changes that reported this failure, and how many of them the lesson catches.
     pub reported: usize,
     pub reported_caught: usize,
@@ -68,6 +77,7 @@ pub struct AffectedChange {
     pub review_id: String,
     pub reviewed_at: String,
     pub before: String,
+    /// Empty when the saved diff cannot tell.
     pub after: String,
     pub matched_paths: Vec<String>,
     pub reported: bool,
@@ -78,25 +88,36 @@ pub async fn simulate_failguard_lesson(
     Json(request): Json<SimulationRequest>,
 ) -> JsonResult<Simulation> {
     let repo = checked_repo(&request.repo)?;
-    let guardrail = proposed_guardrail(&repo, &request);
+    let guard = request
+        .guard
+        .as_ref()
+        .map(LessonGuard::checked)
+        .transpose()
+        .map_err(bad_request)?;
+    let guardrail = proposed_guardrail(&repo, &request, guard);
     if guardrail.status != "active" {
         return Err(bad_request(
             "A suppressed lesson applies to no change, so there is nothing to simulate.",
         ));
     }
     let incidents = db::failguard_incidents(request.candidate_id.trim()).map_err(internal_error)?;
-    let simulation = match fetch_reviewed_changes(&state.http, &repo).await {
-        Ok(Some(reviewed)) => replay(&guardrail, &reviewed, &incidents),
-        Ok(None) => Simulation::TrustGateNotConnected,
-        Err(error) => Simulation::Failed {
-            message: format!("The saved reviews could not be read: {error}."),
-        },
-    };
+    let simulation =
+        match fetch_reviewed_changes(&state.http, &repo, guardrail.guard.as_ref()).await {
+            Ok(Some(reviewed)) => replay(&guardrail, &reviewed, &incidents),
+            Ok(None) => Simulation::TrustGateNotConnected,
+            Err(error) => Simulation::Failed {
+                message: format!("The saved reviews could not be read: {error}."),
+            },
+        };
     Ok(Json(simulation))
 }
 
 /// Compiled by the same code as a real promotion, so both cover the same files.
-fn proposed_guardrail(repo: &str, request: &SimulationRequest) -> FailGuardGuardrail {
+fn proposed_guardrail(
+    repo: &str,
+    request: &SimulationRequest,
+    guard: Option<LessonGuard>,
+) -> FailGuardGuardrail {
     let disposition = normalize_disposition(&request.disposition).to_string();
     let entry = MemoryEntry {
         repo: repo.into(),
@@ -115,6 +136,7 @@ fn proposed_guardrail(repo: &str, request: &SimulationRequest) -> FailGuardGuard
         disposition,
         pinned: request.pinned,
         whole_repo: true,
+        guard,
     };
     compile_failguard_guardrail(&lesson, &entry, "")
 }
@@ -139,8 +161,15 @@ fn replay(
     let applies = |paths: &[String]| match_guardrail_scope(guardrail, CONSUMER, paths, "");
     let is_reported = |change: &ReviewedChange| incidents.contains(&change.incident_ref);
 
+    let guarded = guardrail.guard.is_some();
+    let guard_kept = changes
+        .iter()
+        .filter(|change| change.guard_state == Some(GuardState::Kept))
+        .filter(|change| guarded && applies(&change.paths).is_some())
+        .count();
     let mut affected = changes
         .iter()
+        .filter(|change| !guarded || change.guard_state != Some(GuardState::Kept))
         .filter_map(|change| {
             applies(&change.paths).map(|scope| AffectedChange {
                 title: change.title.clone(),
@@ -148,7 +177,7 @@ fn replay(
                 review_id: change.review_id.clone(),
                 reviewed_at: change.reviewed_at.clone(),
                 before: change.recommendation.clone(),
-                after: stricter(&change.recommendation, &severity),
+                after: after(change, &severity, guarded),
                 matched_paths: scope.paths,
                 reported: is_reported(change),
             })
@@ -165,11 +194,30 @@ fn replay(
         older_left_out: reviewed.older_left_out,
         unreadable: reviewed.unreadable,
         safe_changes: count_safe(changes.iter().map(|change| &change.recommendation)),
-        safe_affected: count_safe(affected.iter().map(|change| &change.before)),
+        safe_affected: count_safe(
+            affected
+                .iter()
+                .filter(|change| !change.after.is_empty())
+                .map(|change| &change.before),
+        ),
+        guarded,
+        guard_kept,
+        unsure: affected
+            .iter()
+            .filter(|change| change.after.is_empty())
+            .count(),
         reported: reported.clone().count(),
         // A later push may have dropped the file that failed.
         reported_caught: reported
             .filter(|change| {
+                if guarded {
+                    // Only what the saved diff proves.
+                    return applies(&change.paths).is_some()
+                        && matches!(
+                            change.guard_state,
+                            Some(GuardState::Removed | GuardState::Changed)
+                        );
+                }
                 applies(&change.paths).is_some()
                     || (!change.earlier_paths.is_empty()
                         && applies(&change.earlier_paths).is_some())
@@ -182,6 +230,16 @@ fn replay(
 
 fn count_safe<'a>(verdicts: impl Iterator<Item = &'a String>) -> usize {
     verdicts.filter(|verdict| *verdict == "safe").count()
+}
+
+/// A verdict that is `block` already cannot get worse, whatever happened to the test.
+fn after(change: &ReviewedChange, severity: &str, guarded: bool) -> String {
+    match change.guard_state {
+        Some(GuardState::Removed) => stricter(&change.recommendation, severity),
+        Some(GuardState::Changed) => stricter(&change.recommendation, "warn"),
+        _ if guarded && change.recommendation != "block" => String::new(),
+        _ => stricter(&change.recommendation, severity),
+    }
 }
 
 fn stricter(before: &str, severity: &str) -> String {
@@ -211,12 +269,22 @@ mod tests {
     }
 
     fn try_on(paths: &[&str], disposition: &str, changes: Vec<ReviewedChange>) -> Simulation {
+        try_guarded(paths, disposition, changes, None)
+    }
+
+    fn try_guarded(
+        paths: &[&str],
+        disposition: &str,
+        changes: Vec<ReviewedChange>,
+        guard: Option<LessonGuard>,
+    ) -> Simulation {
         let request = SimulationRequest {
             repo: "acme/app".into(),
             candidate_id: String::new(),
             affected_paths: paths.iter().map(|path| path.to_string()).collect(),
             disposition: disposition.into(),
             pinned: disposition == "policy",
+            guard: None,
         };
         let reviewed = ReviewedChanges {
             changes,
@@ -224,7 +292,7 @@ mod tests {
         };
         let incidents = HashSet::from(["failed".to_string(), "never reviewed".to_string()]);
         replay(
-            &proposed_guardrail("acme/app", &request),
+            &proposed_guardrail("acme/app", &request, guard),
             &reviewed,
             &incidents,
         )
@@ -280,6 +348,38 @@ mod tests {
         assert_eq!(replay.affected.len(), 4);
         assert_eq!(replay.severity, "warn");
         assert!(replay.affected.iter().all(|row| row.after == "warn"));
+    }
+
+    #[test]
+    fn a_guarded_lesson_stops_only_what_touches_its_test() {
+        let guard = LessonGuard {
+            path: "tests/infra.rs".into(),
+            text: "fn plan_is_attached() {}".into(),
+            check: String::new(),
+        };
+        let states = [
+            ("kept", "safe", "infra/main.tf", GuardState::Kept),
+            ("elsewhere", "safe", "docs/a.md", GuardState::Kept),
+            ("removed", "safe", "tests/infra.rs", GuardState::Removed),
+            ("unread", "safe", "tests/infra.rs", GuardState::Unread),
+        ];
+        let changes = states.map(|(name, verdict, path, state)| ReviewedChange {
+            guard_state: Some(state),
+            ..change(name, verdict, &[path], &[])
+        });
+        let replay = replayed(try_guarded(
+            &["infra"],
+            "policy",
+            changes.to_vec(),
+            Some(guard),
+        ));
+        assert_eq!((replay.guard_kept, replay.unsure), (1, 1));
+        assert_eq!((replay.safe_changes, replay.safe_affected), (4, 1));
+        let rows = replay.affected.iter();
+        let rows = rows
+            .map(|row| (row.title.as_str(), row.after.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(rows, [("removed", "block"), ("unread", "")]);
     }
 
     #[test]

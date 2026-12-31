@@ -3,6 +3,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::lesson_guard::{GuardState, LessonGuard};
 use crate::peer_service::{peer_service, PeerProduct, PeerServiceAuth};
 
 #[derive(Debug, Clone, Serialize)]
@@ -39,6 +40,9 @@ pub struct ReviewedChange {
     /// Files that only earlier reviews of the same change contained.
     #[serde(default)]
     pub earlier_paths: Vec<String>,
+    /// What the change did to the guard that was asked about, as far as its diff shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_state: Option<GuardState>,
 }
 
 /// What TrustGate can say about the earlier changes of a repository, newest first.
@@ -161,12 +165,13 @@ pub async fn prove_review_is_possible(client: &Client, safe_sample: &str) -> Res
 pub async fn fetch_reviewed_changes(
     client: &Client,
     repository: &str,
+    guard: Option<&LessonGuard>,
 ) -> Result<Option<ReviewedChanges>> {
     let Some(base_url) = trust_gate_url() else {
         return Ok(None);
     };
     let response = apply_auth(client.post(format!("{base_url}/reviews/changes")))
-        .json(&serde_json::json!({ "repo": repository }))
+        .json(&serde_json::json!({ "repo": repository, "guard": guard }))
         .send()
         .await
         .context("could not reach TrustGate")?;

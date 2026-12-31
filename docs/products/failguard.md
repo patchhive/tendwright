@@ -220,10 +220,52 @@ Each promoted candidate gets a reference of its own, so two candidates with the 
 title keep separate guardrails. A promotion that names no paths is refused unless it
 sets `"whole_repo": true`, because such a guardrail applies to every change.
 
+A promotion can also name the test that guards the lesson. See
+[A lesson that names its test](#a-lesson-that-names-its-test).
+
 Direct `POST /failguard/lessons` capture is reserved for a lesson that has
 already been reviewed elsewhere. It performs the same memory and guardrail
 compilation but bypasses the candidate record. Capturing the same title again for the
 same repository revises the saved lesson.
+
+## A lesson that names its test
+
+A lesson that only names files applies to every change of those files, also to a change
+that follows it. A `guard` narrows it to the regression test that came with the fix:
+
+```json
+"guard": {
+  "path": "backend/tests/webhook.rs",
+  "text": "#[tokio::test]\nasync fn unsigned_payloads_are_refused() { ... }",
+  "check": "rust-check"
+}
+```
+
+TrustGate then looks for that text in the files as the change leaves them. Spacing does
+not matter, and it works for every language.
+
+| What the change does | `guard_state` | TrustGate |
+| --- | --- | --- |
+| Leaves the test alone, or moves it to another changed file | `kept` | Lets it through |
+| Edits the test, or adds an attribute such as `#[ignore]` above it | `changed` | Warns |
+| Started before the test was there | `changed` | Warns |
+| Removes or renames the test | `removed` | Warns or blocks, as the lesson says |
+| Touches the test's file, and the file cannot be read | `unread` | Warns or blocks, as the lesson says |
+
+- The guard's file counts as one of the lesson's paths, so removing the test there is
+  always a match.
+- On a pull request TrustGate reads the files from GitHub. A pasted diff and RepoReaper's
+  own review have only the diff, so more of them are `unread`.
+- When a lesson is saved, RepoMemory looks the test up on the default branch and refuses
+  a text that is not there. If GitHub does not answer, the lesson is saved and the message
+  says that the test was not looked up.
+- RepoReaper is told the name of the test and that it has to stay.
+- `POST /failguard/guardrails/:id/guard` with `{"guard": {...}}` adds or changes the test
+  of a saved lesson, and `{"guard": null}` takes it away. It refuses service tokens.
+- Text is all that is compared. A test that is switched off from elsewhere, for example
+  by a skipped group around it, still counts as kept. Whether the test passes is for the
+  GitHub check. `check` is stored for that and nothing reads it yet.
+- MergeKeeper and ReleaseSentry do not look at the guard yet. They warn as before.
 
 ## Retiring a guardrail
 
@@ -307,6 +349,7 @@ authentication unless otherwise noted.
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
 | `POST` | `/failguard/guardrails/:id/retire` | Retire a guardrail and suppress its memory. |
+| `POST` | `/failguard/guardrails/:id/guard` | Set or remove the test that guards a lesson. Refuses service tokens. |
 | `POST` | `/failguard/guardrails/:id/restore` | Make a retired guardrail and its memory active again. |
 | `GET` | `/failguard/matches` | List match records; supports `repo`, `consumer`, and bounded `limit`. |
 | `POST` | `/context` | Retrieve RepoMemory context, evaluate guardrails, and record matches. |
@@ -369,8 +412,10 @@ matching. It records no match and changes no count.
   what it would say now, and whether the lesson catches the failure it came from.
 - `trust_gate_not_connected`, `nothing_to_replay` and `failed` are separate results.
   None of them means that the lesson has no effect.
-- The comparison covers files only. It cannot tell whether a change already followed
-  the lesson.
+- Without a guard, the comparison covers files only. It cannot tell whether a change
+  already followed the lesson.
+- With a guard, it looks for the test in the saved diffs. Changes that kept it are counted
+  apart, and a change whose diff does not show the whole test is reported as unclear.
 - "What TrustGate said" includes the guardrails and rules that were active at the time.
 
 In Tendwright the two products find each other. A standalone RepoMemory needs
@@ -421,7 +466,7 @@ Where records come from:
 
 ## Remaining work
 
-- Decide `compliant` and `intervention` with exact checks, once lessons can carry them.
+- Decide `compliant` and `intervention` from the guard and its GitHub check.
 - Add ReviewBee, reverted-PR, incident, and release-failure producers when their
   evidence contracts are mature.
 - Give HiveCore a suite view of candidates, guardrails, matches, recurrences,

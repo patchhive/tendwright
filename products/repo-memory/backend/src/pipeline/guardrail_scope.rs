@@ -65,13 +65,18 @@ fn matching_paths(guardrail: &FailGuardGuardrail, changed_paths: &[String]) -> V
         .filter(|path| {
             let path = path.trim().trim_start_matches("./").to_ascii_lowercase();
             let bucket = path_bucket(&path).to_ascii_lowercase();
-            guardrail.affected_paths.iter().any(|candidate| {
-                let candidate = candidate.to_ascii_lowercase();
-                path == candidate
-                    || path.starts_with(&(candidate.clone() + "/"))
-                    || candidate.starts_with(&(path.clone() + "/"))
-                    || bucket == candidate
-            })
+            let holds_the_test = guardrail
+                .guard
+                .as_ref()
+                .is_some_and(|guard| guard.path.eq_ignore_ascii_case(&path));
+            holds_the_test
+                || guardrail.affected_paths.iter().any(|candidate| {
+                    let candidate = candidate.to_ascii_lowercase();
+                    path == candidate
+                        || path.starts_with(&(candidate.clone() + "/"))
+                        || candidate.starts_with(&(path.clone() + "/"))
+                        || bucket == candidate
+                })
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -116,6 +121,7 @@ mod tests {
             disposition: "policy".into(),
             pinned: true,
             whole_repo: false,
+            guard: None,
         };
         (compile_failguard_guardrail(&request, &entry, ""), entry)
     }
@@ -134,6 +140,18 @@ mod tests {
             CONTEXT,
         )
         .len()
+    }
+
+    #[test]
+    fn a_change_to_the_test_of_a_lesson_is_in_scope() {
+        let (mut guardrail, _) = lesson(&["src/bill.rs"]);
+        assert!(!applies(&guardrail, "trust-gate", &["tests/Bill.rs"]));
+        guardrail.guard = Some(patchhive_product_core::lesson_guard::LessonGuard {
+            path: "tests/Bill.rs".into(),
+            ..Default::default()
+        });
+        assert!(applies(&guardrail, "trust-gate", &["tests/Bill.rs"]));
+        assert!(!applies(&guardrail, "trust-gate", &["tests/other.rs"]));
     }
 
     #[test]

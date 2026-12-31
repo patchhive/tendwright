@@ -178,8 +178,11 @@ pub fn save_review(review: &ReviewResult) -> Result<()> {
     store::save_review(&*connect()?, review)
 }
 
-pub fn reviewed_changes(repo: &str) -> Result<patchhive_product_core::trust_gate::ReviewedChanges> {
-    changes::reviewed_changes(&*connect()?, repo, changes::REVIEW_LIMIT)
+pub fn reviewed_changes(
+    repo: &str,
+    guard: Option<&patchhive_product_core::lesson_guard::LessonGuard>,
+) -> Result<patchhive_product_core::trust_gate::ReviewedChanges> {
+    changes::reviewed_changes(&*connect()?, repo, changes::REVIEW_LIMIT, guard)
 }
 
 pub fn list_reviews() -> Result<Vec<ReviewHistoryItem>> {

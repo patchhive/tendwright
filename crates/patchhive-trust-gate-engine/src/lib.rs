@@ -6,6 +6,7 @@
 pub mod changes;
 pub mod diff;
 pub mod failguard;
+pub mod guard;
 pub mod models;
 pub mod review;
 pub mod rules;

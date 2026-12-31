@@ -3,12 +3,14 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
+use patchhive_product_core::lesson_guard::LessonGuard;
 use patchhive_product_core::trust_gate::{ReviewedChange, ReviewedChanges};
 use rusqlite::{params, Connection};
 
 use crate::{
     diff::parse_diff,
     failguard::incident_ref,
+    guard::state_in_diff,
     models::{GitHubReviewContext, ReviewResult},
 };
 
@@ -16,7 +18,13 @@ use crate::{
 pub const REVIEW_LIMIT: usize = 500;
 
 /// Groups the newest `limit` reviews of a repository into changes, newest first.
-pub fn reviewed_changes(conn: &Connection, repo: &str, limit: usize) -> Result<ReviewedChanges> {
+/// With a `guard`, each change says what it did to it.
+pub fn reviewed_changes(
+    conn: &Connection,
+    repo: &str,
+    limit: usize,
+    guard: Option<&LessonGuard>,
+) -> Result<ReviewedChanges> {
     let mut stmt = conn.prepare(
         "SELECT review_json FROM reviews WHERE repo = ?1 COLLATE NOCASE
          ORDER BY created_at DESC, rowid DESC LIMIT ?2",
@@ -47,7 +55,10 @@ pub fn reviewed_changes(conn: &Connection, repo: &str, limit: usize) -> Result<R
             continue;
         }
         positions.insert(incident_ref.clone(), found.changes.len());
-        found.changes.push(as_change(review, incident_ref, paths));
+        let guard_state = guard.map(|guard| state_in_diff(guard, &parse_diff(&review.diff)));
+        let mut change = as_change(review, incident_ref, paths);
+        change.guard_state = guard_state;
+        found.changes.push(change);
     }
     Ok(found)
 }
@@ -67,6 +78,7 @@ fn as_change(review: ReviewResult, incident_ref: String, paths: Vec<String>) -> 
         recommendation: review.recommendation,
         paths,
         earlier_paths: Vec::new(),
+        guard_state: None,
     }
 }
 
@@ -92,6 +104,7 @@ fn changed_paths(diff: &str) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::{models::RepoRuleSet, review::review_diff, store};
+    use patchhive_product_core::lesson_guard::GuardState;
 
     fn diff(path: &str) -> String {
         format!(
@@ -138,7 +151,7 @@ mod tests {
         )
         .unwrap();
 
-        let found = reviewed_changes(&conn, "acme/app", 50).unwrap();
+        let found = reviewed_changes(&conn, "acme/app", 50, None).unwrap();
         assert!(!found.older_left_out);
         assert_eq!(found.unreadable, 1);
         let changes = &found.changes;
@@ -150,7 +163,23 @@ mod tests {
         assert_eq!(changes[1].paths, ["docs/second.md"]);
         assert_eq!(changes[1].earlier_paths, ["docs/first.md"]);
 
-        let newest = reviewed_changes(&conn, "acme/app", 2).unwrap();
+        let guard = LessonGuard {
+            path: "docs/pasted.md".into(),
+            text: "the text of a test".into(),
+            check: String::new(),
+        };
+        let guarded = reviewed_changes(&conn, "acme/app", 50, Some(&guard)).unwrap();
+        let states = guarded.changes.iter().map(|change| change.guard_state);
+        assert_eq!(
+            states.collect::<Vec<_>>(),
+            [
+                Some(GuardState::Unread),
+                Some(GuardState::Kept),
+                Some(GuardState::Kept)
+            ]
+        );
+
+        let newest = reviewed_changes(&conn, "acme/app", 2, None).unwrap();
         assert!(newest.older_left_out);
         assert_eq!(newest.changes.len(), 1);
     }
