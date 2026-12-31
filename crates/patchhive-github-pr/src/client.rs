@@ -5,7 +5,12 @@ use reqwest::{
     Client,
 };
 use serde_json::{json, Value};
-use std::fmt;
+use std::{
+    collections::BTreeMap,
+    fmt,
+    sync::{Arc, Mutex, PoisonError, Weak},
+};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::models::{
     GitHubCheckRunRequest, GitHubCheckRunResult, GitHubCheckRunSummary, GitHubCommitHealth,
@@ -596,6 +601,28 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
         })
     }
 
+    /// The account that this client writes as. GitHub refuses `GET /user` to an App
+    /// installation, but answers this for every kind of token.
+    async fn own_login(&self) -> Result<String> {
+        let value = self
+            .post_json(
+                "/graphql",
+                &json!({ "query": "query { viewer { login } }" }),
+            )
+            .await?;
+        graphql_result(&value)?;
+        let login = value["data"]["viewer"]["login"]
+            .as_str()
+            .filter(|login| !login.is_empty())
+            .ok_or_else(|| anyhow!("GitHub did not say whose token this is"))?;
+        let installation = self.token_required()?.starts_with("ghs_");
+        Ok(if installation && !login.ends_with("[bot]") {
+            format!("{login}[bot]")
+        } else {
+            login.into()
+        })
+    }
+
     pub async fn upsert_issue_comment(
         &self,
         repo: &str,
@@ -604,6 +631,7 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
         body: &str,
     ) -> Result<GitHubManagedCommentResult> {
         validate_repo(repo)?;
+        let _turn = publish_turn(&format!("{repo}#{issue_number} {marker}")).await;
         let comments = self
             .get_paginated_array(
                 &format!("/repos/{repo}/issues/{issue_number}/comments"),
@@ -612,12 +640,24 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
             )
             .await?;
 
-        if let Some(existing) = comments.iter().find(|item| {
-            item["body"]
-                .as_str()
-                .map(|text| text.contains(marker))
-                .unwrap_or(false)
-        }) {
+        // Anyone can copy the marker, so the author decides whose comment it is.
+        let marked = |item: &Value| {
+            let text = item["body"].as_str();
+            text.is_some_and(|text| text.contains(marker))
+        };
+        let login = if comments.iter().any(marked) {
+            Some(self.own_login().await?)
+        } else {
+            None
+        };
+        let own = comments.iter().find(|item| {
+            let author = item["user"]["login"].as_str();
+            marked(item)
+                && author
+                    .zip(login.as_deref())
+                    .is_some_and(|(author, login)| author.eq_ignore_ascii_case(login))
+        });
+        if let Some(existing) = own {
             let id = existing["id"]
                 .as_i64()
                 .ok_or_else(|| anyhow!("Existing managed comment was missing an id"))?;
@@ -644,6 +684,25 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
             html_url: created["html_url"].as_str().unwrap_or("").to_string(),
         })
     }
+}
+
+/// Wait until nobody else in this process holds the same key, ignoring case.
+///
+/// Webhooks for one pull request arrive side by side. Without this, two of them look for an
+/// earlier report, both find none, and both post one.
+pub async fn publish_turn(key: &str) -> OwnedMutexGuard<()> {
+    static TURNS: Mutex<BTreeMap<String, Weak<AsyncMutex<()>>>> = Mutex::new(BTreeMap::new());
+    let turn = {
+        let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
+        turns.retain(|_, turn| turn.strong_count() > 0);
+        let known = turns.entry(key.to_ascii_lowercase()).or_default();
+        known.upgrade().unwrap_or_else(|| {
+            let turn = Arc::default();
+            *known = Arc::downgrade(&turn);
+            turn
+        })
+    };
+    turn.lock_owned().await
 }
 
 /// GitHub answers GraphQL failures with HTTP 200 and an `errors` array, so a

@@ -360,6 +360,19 @@ pub async fn github_webhook(
         })));
     }
 
+    // Only a request to run it again is news.
+    if event == "check_run"
+        && action != "rerequested"
+        && payload["check_run"]["name"] == github::CHECK_RUN_NAME
+    {
+        return Ok(Json(json!({
+            "triggered": false,
+            "event": event,
+            "action": action,
+            "reason": "This is MergeKeeper's own check run.",
+        })));
+    }
+
     let Some((repo, pr_number)) = extract_webhook_target(&event, &payload) else {
         return Ok(Json(json!({
             "triggered": false,

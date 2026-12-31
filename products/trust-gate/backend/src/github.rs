@@ -375,16 +375,11 @@ pub async fn publish_review_outcome(client: &Client, review: &ReviewResult) -> G
         };
     }
 
-    let target_repo = if github.head_repo.trim().is_empty() {
-        review.repo.as_str()
-    } else {
-        github.head_repo.as_str()
-    };
-
     let gh = publish_client(client);
     let mut details = Vec::new();
     let mut method = "none".to_string();
-    let mut delivered = false;
+    let mut signal_delivered = false;
+    let mut comment_delivered = false;
     let mut check_url = String::new();
     let mut status_url = String::new();
     let mut comment_url = String::new();
@@ -396,7 +391,7 @@ pub async fn publish_review_outcome(client: &Client, review: &ReviewResult) -> G
     {
         match gh
             .create_check_run(
-                target_repo,
+                &review.repo,
                 GitHubCheckRunRequest {
                     name: CHECK_RUN_NAME.into(),
                     head_sha: github.head_sha.clone(),
@@ -418,7 +413,7 @@ pub async fn publish_review_outcome(client: &Client, review: &ReviewResult) -> G
                     format!("Created GitHub check run: {check_url}")
                 });
                 method = "check_run".into();
-                delivered = true;
+                signal_delivered = true;
             }
             Err(err) => details.push(format!(
                 "Check run failed, falling back to commit status: {err}"
@@ -431,10 +426,10 @@ pub async fn publish_review_outcome(client: &Client, review: &ReviewResult) -> G
         );
     }
 
-    if !delivered {
+    if !signal_delivered {
         match gh
             .create_commit_status(
-                target_repo,
+                &review.repo,
                 GitHubCommitStatusRequest {
                     sha: github.head_sha.clone(),
                     state: commit_state(review).into(),
@@ -457,7 +452,7 @@ pub async fn publish_review_outcome(client: &Client, review: &ReviewResult) -> G
                     format!("Created commit status: {status_url}")
                 });
                 method = "commit_status".into();
-                delivered = true;
+                signal_delivered = true;
             }
             Err(err) => details.push(format!("Commit status failed: {err}")),
         }
@@ -483,25 +478,22 @@ pub async fn publish_review_outcome(client: &Client, review: &ReviewResult) -> G
             } else {
                 format!("{} TrustGate PR comment: {html_url}", comment_mode)
             });
-            delivered = true;
+            comment_delivered = true;
         }
         Err(err) => details.push(format!("PR comment upsert failed: {err}")),
     }
 
+    let (state, message) = match (signal_delivered, comment_delivered) {
+        (true, true) => (review.recommendation.as_str(), "TrustGate published its review back to GitHub with a maintained PR comment and status signal."),
+        (false, false) => ("report_failed", "TrustGate reviewed the PR but could not publish the result back to GitHub."),
+        _ => ("report_partial", "TrustGate published only part of its GitHub report. Review the delivery details and token permissions before relying on it."),
+    };
     GitHubReportOutcome {
         attempted: true,
-        delivered,
+        delivered: signal_delivered && comment_delivered,
         method,
-        state: if delivered {
-            review.recommendation.clone()
-        } else {
-            "report_failed".into()
-        },
-        message: if delivered {
-            "TrustGate published its review back to GitHub with a maintained PR comment and status signal.".into()
-        } else {
-            "TrustGate reviewed the PR but could not publish the result back to GitHub.".into()
-        },
+        state: state.into(),
+        message: message.into(),
         details,
         check_url,
         status_url,

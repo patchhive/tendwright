@@ -36,10 +36,15 @@ pub async fn run_github_pr_assessment(
     state: &AppState,
     request: AssessmentRunRequest,
 ) -> Result<MergeAssessment, ApiError> {
+    let started = Utc::now().to_rfc3339();
     let context = github::fetch_merge_context(&state.http, &request.repo, request.pr_number)
         .await
         .map_err(|err| api_error(StatusCode::BAD_GATEWAY, err.to_string()))?;
     let mut assessment = build_assessment(state, &context, request.approval_required).await;
+    assessment.created_at = started;
+    // Held until this one is saved, so that the next for the same pull request can see it.
+    let key = format!("merge-keeper {}#{}", request.repo, request.pr_number);
+    let _turn = patchhive_github_pr::publish_turn(&key).await;
     assessment.github = Some(GitHubAssessmentContext {
         repo: context.pr.repo.clone(),
         pr_number: context.pr.number,

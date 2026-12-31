@@ -15,10 +15,10 @@ use reqwest::Client;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::time::{sleep, Duration};
 
-use crate::models::{GitHubReportOutcome, MergeAssessment};
+use crate::models::{GitHubAssessmentContext, GitHubReportOutcome, MergeAssessment};
 
 const STATUS_CONTEXT: &str = "mergekeeper/readiness";
-const CHECK_RUN_NAME: &str = "MergeKeeper";
+pub const CHECK_RUN_NAME: &str = "MergeKeeper";
 const COMMENT_MARKER: &str = "<!-- patchhive-mergekeeper-report -->";
 const GITHUB_WRITE_TOKEN_ENV: &str = "MERGE_KEEPER_GITHUB_TOKEN_RW";
 const MERGEABLE_REFRESH_ATTEMPTS: usize = 2;
@@ -381,6 +381,46 @@ pub fn preview_assessment_outcome(
     }
 }
 
+/// Why there is nothing to publish after an event, if so.
+///
+/// Publishing the same verdict again helps nobody, and as a check run it can send an event
+/// that leads straight back here.
+async fn needless(
+    client: &Client,
+    assessment: &MergeAssessment,
+    github: &GitHubAssessmentContext,
+) -> Option<&'static str> {
+    let mut last = crate::db::last_published(&assessment.repo, assessment.pr_number)?;
+    let report = last.github_report.take()?;
+    if report.delivered && last.created_at > assessment.created_at {
+        return Some("A newer MergeKeeper verdict is already on this pull request.");
+    }
+    let before = last.github.take()?;
+    last.id = assessment.id.clone();
+    last.github = Some(github.clone());
+    if !report.delivered
+        || before.head_sha != github.head_sha
+        || render_comment_markdown(&last) != render_comment_markdown(assessment)
+    {
+        return None;
+    }
+    // The history says it was sent. Only GitHub knows whether it is still there.
+    let health = pr_client(client)
+        .fetch_commit_health(&assessment.repo, &github.head_sha)
+        .await
+        .ok()?;
+    let still_there = if report.method == "check_run" {
+        let mut runs = health.check_runs.iter();
+        runs.any(|run| run.name == CHECK_RUN_NAME && run.conclusion == check_conclusion(assessment))
+    } else {
+        let mut statuses = health.statuses.iter();
+        statuses.any(|status| {
+            status.context == STATUS_CONTEXT && status.state == commit_state(assessment)
+        })
+    };
+    still_there.then_some("GitHub already shows this verdict for this commit.")
+}
+
 pub async fn publish_assessment_outcome(
     client: &Client,
     assessment: &MergeAssessment,
@@ -412,12 +452,13 @@ pub async fn publish_assessment_outcome(
         };
     }
 
+    if github.trigger == "github_webhook" && github.action != "rerequested" {
+        if let Some(reason) = needless(client, assessment, github).await {
+            return preview_assessment_outcome(assessment, reason);
+        }
+    }
+
     let gh = publish_client(client);
-    let target_repo = if github.head_repo.trim().is_empty() {
-        assessment.repo.as_str()
-    } else {
-        github.head_repo.as_str()
-    };
     let mut details = Vec::new();
     let mut method = "none".to_string();
     let mut signal_delivered = false;
@@ -433,7 +474,7 @@ pub async fn publish_assessment_outcome(
     {
         match gh
             .create_check_run(
-                target_repo,
+                &assessment.repo,
                 GitHubCheckRunRequest {
                     name: CHECK_RUN_NAME.into(),
                     head_sha: github.head_sha.clone(),
@@ -475,7 +516,7 @@ pub async fn publish_assessment_outcome(
     if !signal_delivered {
         match gh
             .create_commit_status(
-                target_repo,
+                &assessment.repo,
                 GitHubCommitStatusRequest {
                     sha: github.head_sha.clone(),
                     state: commit_state(assessment).into(),

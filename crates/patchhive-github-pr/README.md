@@ -11,7 +11,7 @@ It exists for the GitHub mechanics that PR-driven products should not each reimp
 - pull request metadata, diff, review, thread, and commit-health reads
 - GitHub check run publishing
 - commit status publishing
-- maintained pull request comment upsert
+- maintained pull request comment upsert, one at a time per pull request and only over the publishing account's own comment
 
 ## Design Boundary
 
