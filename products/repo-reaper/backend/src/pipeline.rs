@@ -338,10 +338,13 @@ async fn collect_targets(
     let (repos, mut issues) = discover(http, req, scout, filters, tx).await;
 
     // Before scoring, which costs money too.
-    let held = match hunt {
-        Some(run_id) if !req.retry_failed => hold_unchanged(http, &mut issues, run_id).await,
-        _ => Vec::new(),
-    };
+    let mut held = Vec::new();
+    if let Some(run_id) = hunt {
+        held = crate::pr_limit::hold_full(http, &mut issues, run_id).await;
+        if !req.retry_failed {
+            held.extend(hold_unchanged(http, &mut issues, run_id).await);
+        }
+    }
     let scoring_available = score_discovered_issues(http, &mut issues, scout, tx, run_cost).await;
     issues.extend(held);
     let fixable = issues

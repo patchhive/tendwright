@@ -9,7 +9,7 @@ use axum::{
 };
 use hmac::{Hmac, KeyInit, Mac};
 use patchhive_trust_gate_engine::{models::RepoRuleSet, store};
-use repo_reaper::{db, routes};
+use repo_reaper::{db, pr_limit, routes};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 use world::*;
@@ -140,6 +140,7 @@ async fn alone() {
     nothing_is_spent_when_nothing_can_be_published(&night).await;
     a_reviewed_draft_is_opened(&night).await;
     a_bad_review_stops_the_pull_request(&night).await;
+    an_owner_gets_a_limited_number_of_pull_requests(&night).await;
     std::fs::remove_dir_all(night.folder).unwrap();
 }
 
@@ -260,4 +261,52 @@ async fn a_bad_review_stops_the_pull_request(night: &Night) {
     night.world().memory = "";
     night.world().memory_dies = true;
     held("repo_memory_unavailable").await;
+}
+
+async fn an_owner_gets_a_limited_number_of_pull_requests(night: &Night) {
+    night.world().memory = "";
+    night.world().memory_dies = false;
+    std::env::set_var("REAPER_MAX_OPEN_PRS_PER_OWNER", "1");
+    let conn = db::get_conn().unwrap();
+    conn.execute("DELETE FROM repo_reaper_pr_tracking", [])
+        .unwrap();
+    drop(conn);
+    db::track_pr(7, "Acme/Other", "earlier").unwrap();
+
+    // GitHub says it is open, or does not say. Neither makes room.
+    let before = traces(night);
+    for state in ["open", ""] {
+        night.world().pull_state = state;
+        for entry in ["button", "schedule", "webhook"] {
+            let shown = begin(night, entry).await;
+            assert_eq!(traces(night), before, "{entry}, `{state}`");
+            if entry != "schedule" {
+                assert!(shown.contains("the limit is 1"), "{entry}: {shown}");
+            }
+        }
+    }
+
+    night.world().pull_state = "closed";
+    forget_pushed_branches(night);
+    night.press_run("direct", REPO).await;
+    assert_eq!(std::mem::take(&mut night.world().pulls).len(), 1);
+
+    night.world().pull_state = "open";
+    // Two issues at once: the second waits for the first, and then there is no room.
+    forget_pushed_branches(night);
+    let before = night.world().patches_asked("fixable");
+    night.press_run("direct", "duo/pair").await;
+    assert_eq!(night.world().pulls.len(), 1);
+    assert_eq!(night.world().patches_asked("fixable"), before + 1);
+
+    let refused = |claim: Result<_, String>| claim.err().unwrap_or_default();
+    let claim = refused(pr_limit::claim(&night.state.http, "duo/x").await);
+    assert!(claim.contains("the limit is 1"), "{claim}");
+    std::env::set_var("REAPER_MAX_OPEN_PRS_PER_OWNER", "many");
+    let claim = refused(pr_limit::claim(&night.state.http, "new/x").await);
+    assert!(claim.contains("whole number"), "{claim}");
+    // HiveCore counts for the whole suite, so it decides.
+    std::env::set_var("PATCHHIVE_HIVECORE_URL", &night.address);
+    assert!(pr_limit::claim(&night.state.http, "duo/x").await.is_ok());
+    std::env::remove_var("PATCHHIVE_HIVECORE_URL");
 }

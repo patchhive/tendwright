@@ -500,6 +500,11 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         return;
     }
 
+    if let Err(reason) = crate::pr_limit::claim(&state.http, repo).await {
+        tracing::warn!(repo, reason, "RepoReaper webhook issue held");
+        return;
+    }
+
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let min_conf = std::env::var("MIN_REVIEW_CONFIDENCE")
         .ok()

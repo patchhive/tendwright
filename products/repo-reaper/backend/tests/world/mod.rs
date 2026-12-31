@@ -51,6 +51,8 @@ pub struct World {
     pub forks: usize,
     /// Pull requests that were opened, as they were asked for.
     pub pulls: Vec<Value>,
+    /// What GitHub says about every pull request: `open`, `closed`, or nothing.
+    pub pull_state: &'static str,
     /// What RepoMemory says: nothing, `lesson` for a guardrail that blocks, or `down`.
     pub memory: &'static str,
     /// RepoMemory goes down once the AI is asked for a patch.
@@ -302,6 +304,11 @@ pub async fn answer(
             });
             json!({ "number": 7, "html_url": format!("https://github.com/{repo}/pull/7") })
         }
+        _ if rest.ends_with("/reviews") => json!([]),
+        _ if rest.starts_with("pulls/") && !world.pull_state.is_empty() => json!({
+            "state": world.pull_state, "merged": false, "title": "", "html_url": "", "draft": true,
+            "head": { "sha": "", "ref": "" }, "base": { "ref": "" }, "user": { "login": BOT },
+        }),
         "pulls" | "branches" => json!([]),
         "merge-upstream" => json!({}),
         _ if rest.starts_with("compare/") => json!({ "ahead_by": 0 }),
@@ -393,6 +400,10 @@ pub async fn start(with_trust_gate: bool) -> Night {
             ),
             ("acme/full".into(), vec![issue((0, &"full-at-start"))]),
             ("acme/open".into(), vec![issue((0, &"fixable"))]),
+            (
+                "duo/pair".into(),
+                ["fixable"; 2].iter().enumerate().map(issue).collect(),
+            ),
             ("acme/alone".into(), vec![issue((0, &"fixable"))]),
         ]),
         clone_url: format!("file://{}/app", folder.display()),
@@ -413,6 +424,7 @@ pub async fn start(with_trust_gate: bool) -> Night {
         ("REAPER_DB_PATH", folder.join("test.db").to_str().unwrap()),
         ("REAPER_WORK_DIR", folder.join("work").to_str().unwrap()),
         ("REAPER_MAX_ACTIVE_WORKERS", "9"),
+        ("REAPER_MAX_OPEN_PRS_PER_OWNER", "100"),
     ] {
         std::env::set_var(name, value);
     }

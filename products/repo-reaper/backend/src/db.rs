@@ -1076,6 +1076,16 @@ pub fn track_pr(pr_number: i64, repo: &str, run_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// How many pull requests to this owner are open, as far as we know.
+pub async fn open_pull_requests(owner: &str) -> Result<usize> {
+    let sql = "SELECT COUNT(*) FROM repo_reaper_pr_tracking
+        WHERE state != 'closed' AND merged = 0 AND lower(repo) LIKE ?1 || '/%' ESCAPE '\\'";
+    let owner = owner.replace('_', "\\_");
+    Ok(wait_for_conn()
+        .await?
+        .query_row(sql, [owner], |row| row.get(0))?)
+}
+
 /// How many maintainer-feedback follow-ups RepoReaper will attempt on one
 /// pull request before it stops and leaves the thread to a human.
 pub const MAX_PR_FOLLOW_UPS: i64 = 3;
