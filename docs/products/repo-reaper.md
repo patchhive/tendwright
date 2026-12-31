@@ -739,9 +739,10 @@ every one of these holds:
 | The public opt-out list is from the last 24 hours, or turned off | `opt_out_list_outdated` |
 | A Reaper agent is configured | `no_reaper_agent` |
 | A Smith agent is configured | `no_smith_agent` |
+| A patch could be published now, as in readiness before spending above | `cannot_publish` |
 | Smith approves the corrected patch | `smith_rejected` |
 | The corrected patch reaches `MIN_REVIEW_CONFIDENCE` | `confidence_below_floor` |
-| TrustGate finds the final diff safe | `trust_gate_rejected` |
+| The release review, by TrustGate or built in, finds the final diff safe | `trust_gate_rejected` |
 
 Every refusal is recorded as run evidence, so a follow-up that does not happen is visible in History and to HiveCore rather than silent. The cap is consumed when the attempt starts, so a failed follow-up cannot be retried indefinitely by re-commenting.
 
