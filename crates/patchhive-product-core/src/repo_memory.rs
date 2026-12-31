@@ -2,6 +2,7 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
+use crate::lesson_guard::{GuardState, LessonGuard};
 use crate::peer_service::{peer_service, PeerProduct, PeerServiceAuth};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -149,6 +150,11 @@ pub struct FailGuardGuardrailMatch {
     pub match_id: String,
     #[serde(default)]
     pub matched_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard: Option<LessonGuard>,
+    /// Filled in by the product that reads the change. RepoMemory does not see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guard_state: Option<GuardState>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

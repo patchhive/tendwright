@@ -10,6 +10,7 @@ pub mod github_permissions;
 pub mod history;
 pub mod hivecore_kernel;
 pub mod hivecore_policy;
+pub mod lesson_guard;
 pub mod maintainer_engagement;
 pub mod opt_out_list;
 pub mod peer_service;

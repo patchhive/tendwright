@@ -30,7 +30,9 @@ async fn lesson(repo: &str) {
         "repo": repo, "title": "Plan before apply", "outcome": "It broke.", "lesson": "Plan.",
         "prevention": "Attach a plan.", "affected_paths": [LESSON_FILE],
     }));
-    assert!(capture_failguard_lesson(request).await.is_ok());
+    assert!(capture_failguard_lesson(State(AppState::new()), request)
+        .await
+        .is_ok());
 }
 
 async fn check(repo: &str, consumer: &str, change: Value, paths: &[&str]) {
@@ -219,7 +221,9 @@ async fn a_repeat_that_no_lesson_matched_is_a_miss() {
         panic!("the report was refused");
     };
     let narrowed = parse(json!({"affected_paths": ["infra/network/vpc.tf"]}));
-    let promoted = promote_failguard_candidate(Path(first.candidate.id), narrowed).await;
+    let promoted =
+        promote_failguard_candidate(State(AppState::new()), Path(first.candidate.id), narrowed)
+            .await;
     assert!(promoted.is_ok());
 
     // The lesson matched this one, so it was not missed.

@@ -12,9 +12,14 @@ pub struct FilePatch {
     pub additions: u32,
     pub deletions: u32,
     pub added_lines: Vec<String>,
+    pub removed_lines: Vec<String>,
 }
 
 impl FilePatch {
+    pub fn touches(&self, path: &str) -> bool {
+        self.paths().any(|own| own == path)
+    }
+
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.path.as_str()).chain(self.previous_path.as_deref())
     }
@@ -147,6 +152,7 @@ pub fn parse_diff(diff: &str) -> Vec<FilePatch> {
             }
             Some(b'-') => {
                 file.deletions += 1;
+                file.removed_lines.push(line[1..].to_string());
                 old_left = old_left.saturating_sub(1);
             }
             Some(b'\\') => {}

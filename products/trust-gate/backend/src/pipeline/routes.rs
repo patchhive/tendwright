@@ -140,6 +140,8 @@ pub async fn review(
 #[derive(serde::Deserialize)]
 pub struct ReviewedChangesRequest {
     repo: String,
+    #[serde(default)]
+    guard: Option<patchhive_product_core::lesson_guard::LessonGuard>,
 }
 
 /// Reads saved reviews. It is a POST because service tokens may only GET `/runs`.
@@ -155,7 +157,7 @@ pub async fn reviewed_changes(
     let failed =
         |message: String| api_error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, message);
     // Up to 500 whole diffs are parsed, which must not hold up other requests.
-    tokio::task::spawn_blocking(move || crate::db::reviewed_changes(&repo))
+    tokio::task::spawn_blocking(move || crate::db::reviewed_changes(&repo, body.guard.as_ref()))
         .await
         .map_err(|err| failed(err.to_string()))?
         .map(Json)

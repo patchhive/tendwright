@@ -1,3 +1,4 @@
+use patchhive_product_core::lesson_guard::LessonGuard;
 use serde::{Deserialize, Serialize};
 
 pub use patchhive_github_data::models::{
@@ -308,6 +309,9 @@ pub struct FailGuardLessonRequest {
     /// Confirms that a lesson without paths is meant to cover every change.
     #[serde(default)]
     pub whole_repo: bool,
+    /// The regression test that guards the lesson.
+    #[serde(default)]
+    pub guard: Option<LessonGuard>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -455,6 +459,9 @@ pub struct FailGuardGuardrail {
     pub affected_paths: Vec<String>,
     pub suggestions: Vec<FailGuardSuggestion>,
     pub status: String,
+    /// The regression test that guards the lesson.
+    #[serde(default)]
+    pub guard: Option<LessonGuard>,
     pub match_count: u32,
     pub last_matched_at: String,
     pub recurrence_count: u32,
@@ -480,6 +487,9 @@ pub struct FailGuardGuardrailMatch {
     pub matched_terms: Vec<String>,
     pub match_id: String,
     pub matched_at: String,
+    /// The regression test that guards the lesson.
+    #[serde(default)]
+    pub guard: Option<LessonGuard>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -562,6 +572,9 @@ pub struct FailGuardCandidatePromoteRequest {
     /// Confirms that a lesson without paths is meant to cover every change.
     #[serde(default)]
     pub whole_repo: bool,
+    /// The regression test that guards the lesson.
+    #[serde(default)]
+    pub guard: Option<LessonGuard>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

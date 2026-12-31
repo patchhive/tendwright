@@ -2,7 +2,11 @@
 
 use std::sync::Once;
 
-use axum::{extract::Path, http::StatusCode, Json};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    Json,
+};
 use serde_json::json;
 
 use super::failguard::build_failguard_candidate;
@@ -13,6 +17,7 @@ use super::{
 use crate::{
     db,
     models::{FailGuardCandidate, FailGuardGuardrail},
+    state::AppState,
 };
 
 const BLOCKED_PATHS: &str = "TrustGate BLOCK: Blocked file paths";
@@ -45,6 +50,7 @@ async fn promote(
     edits: serde_json::Value,
 ) -> Result<FailGuardGuardrail, StatusCode> {
     promote_failguard_candidate(
+        State(AppState::new()),
         Path(candidate.id.clone()),
         Json(serde_json::from_value(edits).unwrap()),
     )
@@ -61,8 +67,11 @@ async fn capture(repo: &str, title: &str, path: &str) -> FailGuardGuardrail {
         "repo": repo, "title": title, "outcome": "It broke.", "lesson": "Remember.",
         "prevention": format!("Check {path}."), "affected_paths": [path],
     });
-    let Ok(Json(response)) =
-        capture_failguard_lesson(Json(serde_json::from_value(request).unwrap())).await
+    let Ok(Json(response)) = capture_failguard_lesson(
+        State(AppState::new()),
+        Json(serde_json::from_value(request).unwrap()),
+    )
+    .await
     else {
         panic!("the lesson was refused");
     };
@@ -304,4 +313,50 @@ async fn a_lesson_applies_under_every_spelling_of_the_repository() {
     db::init_db().unwrap();
     backfill_promoted_guardrails().unwrap();
     assert_eq!(applied("spelled/app", "a.rs").await, (1, 1));
+}
+
+#[test]
+fn a_guard_reaches_the_products_and_survives_a_revision() {
+    use patchhive_product_core::lesson_guard::LessonGuard;
+
+    database();
+    let repo = "acme/guarded-lesson";
+    let mut request: crate::models::FailGuardLessonRequest = serde_json::from_value(json!({
+        "repo": repo, "title": "Whole cents", "outcome": "Bills were wrong.",
+        "lesson": "Round once.", "prevention": "Keep cents whole.",
+        "affected_paths": ["src/bill.rs"],
+        "guard": { "path": "tests/bill.rs", "text": "#[test]\nfn cents_stay_whole() {}" },
+    }))
+    .unwrap();
+    let save = |request: &crate::models::FailGuardLessonRequest| {
+        super::failguard::save_failguard_lesson(request.clone(), "").unwrap()
+    };
+    let guardrail = save(&request).guardrail;
+    let matched = |consumer: &str, path: &str| {
+        let paths = [path.to_string()];
+        let saved = db::list_failguard_guardrails(Some(repo), Some("active")).unwrap();
+        super::failguard::match_failguard_guardrails(saved, repo, consumer, &paths, "", "")
+            .unwrap()
+            .into_iter()
+            .next()
+    };
+    let for_trust_gate = matched("trust-gate", "tests/bill.rs").expect("the test is in scope");
+    assert_eq!(for_trust_gate.guard, request.guard);
+    let for_reaper = matched("repo-reaper", "src/bill.rs").unwrap();
+    assert!(for_reaper.instruction.contains("fn cents_stay_whole() {}"));
+
+    // Capturing the lesson again without a test does not lose the one it has.
+    request.guard = None;
+    save(&request);
+    assert!(matched("trust-gate", "src/bill.rs")
+        .unwrap()
+        .guard
+        .is_some());
+
+    db::set_guard(&guardrail.id, None).unwrap();
+    assert_eq!(
+        matched("trust-gate", "src/bill.rs").unwrap().guard,
+        None::<LessonGuard>
+    );
+    assert!(matched("trust-gate", "tests/bill.rs").is_none());
 }

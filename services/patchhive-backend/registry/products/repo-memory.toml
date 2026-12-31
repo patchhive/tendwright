@@ -132,6 +132,11 @@ path = "/api/products/repo-memory/failguard/lessons"
 description = "Capture a curated FailGuard lesson."
 
 [[routes]]
+method = "POST"
+path = "/api/products/repo-memory/failguard/guardrails/{id}/guard"
+description = "Set or remove the regression test that guards a lesson."
+
+[[routes]]
 method = "GET"
 path = "/api/products/repo-memory/failguard/outcomes"
 description = "List what became of the changes that FailGuard lessons matched."
