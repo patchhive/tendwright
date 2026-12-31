@@ -138,6 +138,7 @@ fn public_hold_reason(reason: &str) -> String {
         "repository_policy_blocked" => "The owner opted out, this install's policy blocks the repository, or there is no recent opt-out list.".to_string(),
         "suite_policy_unavailable" => "HiveCore policy was configured but unavailable, so RepoReaper failed closed before repository automation.".to_string(),
         "pr_budget_denied" => "HiveCore denied PR capacity because a product or suite budget is full.".to_string(),
+        "pr_limit_reached" => "This owner already has as many open pull requests from RepoReaper as this install allows.".to_string(),
         "pr_budget_unavailable" => "HiveCore PR budgeting was configured but unavailable, so RepoReaper did not open an unbudgeted pull request.".to_string(),
         other => format!("RepoReaper held this issue before PR delivery: {other}."),
     }
@@ -435,6 +436,28 @@ pub async fn fix_one(job: FixIssueJob) {
         .as_ref()
         .map(|decision| decision.trusted)
         .unwrap_or(false);
+
+    let place = match crate::pr_limit::claim(&http, &scope.repo).await {
+        Ok(place) => place,
+        Err(reason) => {
+            if !start().await {
+                return;
+            }
+            artifact(
+                &params.run_id,
+                &attempt_id,
+                "policy",
+                "pr_limit.reached",
+                "blocked",
+                &reason,
+                json!({"repo": scope.repo}),
+            );
+            attempt_finisher
+                .skipped_with_error("pr_limit_reached", Some(&reason), cost, None, 0)
+                .await;
+            return;
+        }
+    };
 
     match gh_find_open_linked_pr(&http, &scope.repo, scope.issue_num, Some(&bot_token)).await {
         Ok(Some(pr)) => {
@@ -1424,51 +1447,47 @@ pub async fn fix_one(job: FixIssueJob) {
         ))
         .await;
 
-    let trust_gate_review = match patchhive_product_core::trust_gate::require_safe_review(
-        &http,
-        &scope.repo,
-        &final_diff,
-        "repo-reaper",
-    )
-    .await
-    {
-        Ok(review) => review,
-        Err(error) => {
-            let reason = if error.is::<PublicationBlocked>() {
-                "trust_gate_blocked"
-            } else {
-                "trust_gate_unavailable"
-            };
-            let detail = format!("TrustGate blocked publication: {error:#}");
-            artifact(
-                &params.run_id,
-                &attempt_id,
-                "policy",
-                "trust_gate.blocked",
-                "blocked",
-                &detail,
-                json!({"repo": scope.repo}),
-            );
-            update_issue_status_comment(
-                &http,
-                &issue,
-                &scope,
-                &bot_token,
-                issue_comment_held(&issue, &params.run_id, &attempt_id, reason),
-            )
-            .await;
-            attempt_finisher
-                .skipped_with_error(
-                    reason,
-                    Some(&detail),
-                    cost,
-                    Some(&smith_review.final_patch),
-                    confidence,
+    let trust_gate_review =
+        match crate::review::require_safe_review(&http, &scope.repo, &final_diff, "repo-reaper")
+            .await
+        {
+            Ok(review) => review,
+            Err(error) => {
+                let reason = if error.is::<PublicationBlocked>() {
+                    "trust_gate_blocked"
+                } else {
+                    "trust_gate_unavailable"
+                };
+                let detail = format!("TrustGate blocked publication: {error:#}");
+                artifact(
+                    &params.run_id,
+                    &attempt_id,
+                    "policy",
+                    "trust_gate.blocked",
+                    "blocked",
+                    &detail,
+                    json!({"repo": scope.repo}),
+                );
+                update_issue_status_comment(
+                    &http,
+                    &issue,
+                    &scope,
+                    &bot_token,
+                    issue_comment_held(&issue, &params.run_id, &attempt_id, reason),
                 )
                 .await;
-            return;
-        }
-    };
+                attempt_finisher
+                    .skipped_with_error(
+                        reason,
+                        Some(&detail),
+                        cost,
+                        Some(&smith_review.final_patch),
+                        confidence,
+                    )
+                    .await;
+                return;
+            }
+        };
     artifact(
         &params.run_id,
         &attempt_id,
@@ -1482,6 +1501,36 @@ pub async fn fix_one(job: FixIssueJob) {
             "risk_score": trust_gate_review.risk_score,
         }),
     );
+
+    if let Err(reason) = place.still_free().await {
+        artifact(
+            &params.run_id,
+            &attempt_id,
+            "policy",
+            "pr_limit.reached",
+            "blocked",
+            &reason,
+            json!({"repo": scope.repo}),
+        );
+        update_issue_status_comment(
+            &http,
+            &issue,
+            &scope,
+            &bot_token,
+            issue_comment_held(&issue, &params.run_id, &attempt_id, "pr_limit_reached"),
+        )
+        .await;
+        attempt_finisher
+            .skipped_with_error(
+                "pr_limit_reached",
+                Some(&reason),
+                cost,
+                Some(&smith_review.final_patch),
+                confidence,
+            )
+            .await;
+        return;
+    }
 
     let budget = match request_pr_budget(
         http.clone(),
@@ -1636,6 +1685,7 @@ pub async fn fix_one(job: FixIssueJob) {
 
     let what = format!("open pull request {}#{pr_number}, ${cost:.4}", scope.repo);
     let _ = save(&what, || track_pr(pr_number, &scope.repo, &params.run_id)).await;
+    drop(place); // From here on it counts as open.
     let duration = t_start.elapsed().as_secs_f64();
     let _ = save(&what, || {
         finish_attempt(IssueAttemptFinish {

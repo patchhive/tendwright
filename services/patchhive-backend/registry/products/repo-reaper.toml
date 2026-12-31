@@ -346,3 +346,23 @@ description = "Load one saved RepoReaper preset."
 method = "POST"
 path = "/api/products/repo-reaper/pr-tracking/refresh"
 description = "Refresh all tracked RepoReaper pull requests."
+
+[[routes]]
+method = "GET"
+path = "/api/products/repo-reaper/review-rules"
+description = "Read the rules of RepoReaper's built-in patch review."
+
+[[routes]]
+method = "POST"
+path = "/api/products/repo-reaper/review-rules"
+description = "Save a repository's rules for the built-in patch review."
+
+[[routes]]
+method = "DELETE"
+path = "/api/products/repo-reaper/review-rules/{*repo}"
+description = "Delete a repository's rules for the built-in patch review."
+
+[[routes]]
+method = "GET"
+path = "/api/products/repo-reaper/release-reviews/{id}"
+description = "Read one saved review of a patch."

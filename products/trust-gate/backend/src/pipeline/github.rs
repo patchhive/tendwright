@@ -6,12 +6,11 @@ use patchhive_github_pr::verify_github_webhook_signature;
 use patchhive_product_core::hivecore_policy::{
     check_repository_policy, RepositoryPolicyDecisionRequest,
 };
+use patchhive_trust_gate_engine::{failguard::publish_failguard_candidate, review::review_diff};
 
 use crate::github;
 use crate::models::{GitHubReviewContext, RepoRuleSet, ReviewResult};
 
-use super::failguard::publish_failguard_candidate;
-use super::review::review_diff;
 use super::rules::resolve_rules;
 use super::types::{api_error, normalize_ai_source, ApiError};
 

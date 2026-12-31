@@ -177,6 +177,18 @@ patchhive_array_contains() {
   return 1
 }
 
+# An export carries its own copy of the shared crates, all of them, so that a new crate can't be
+# forgotten here.
+patchhive_copy_shared_crates() {
+  local source_root="$1" target="$2" manifest name
+  for manifest in "$source_root"/crates/*/Cargo.toml; do
+    name="$(basename "$(dirname "$manifest")")"
+    mkdir -p "$target/$name"
+    rsync -a --exclude target/ "$(dirname "$manifest")/" "$target/$name/"
+    "$source_root/scripts/prepare-standalone-cargo-manifest.sh" --versions-only "$target/$name/Cargo.toml"
+  done
+}
+
 patchhive_require_inventory_item() {
   local kind="$1"
   local value="$2"

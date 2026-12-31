@@ -10,6 +10,7 @@ struct ReviewRequest<'a> {
     repo: &'a str,
     diff: &'a str,
     ai_source: &'a str,
+    dry_run: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -38,6 +39,17 @@ impl std::error::Error for PublicationBlocked {}
 impl TrustGateReview {
     pub fn permits_publication(&self) -> bool {
         self.recommendation.eq_ignore_ascii_case("safe")
+    }
+
+    /// Anything but `safe` is an error.
+    pub fn require_safe(self) -> Result<Self> {
+        if self.permits_publication() {
+            return Ok(self);
+        }
+        Err(anyhow!(PublicationBlocked(format!(
+            "TrustGate recommendation '{}' blocks publication: {}",
+            self.recommendation, self.summary
+        ))))
     }
 }
 
@@ -83,15 +95,45 @@ pub async fn require_safe_review(
     diff: &str,
     ai_source: &str,
 ) -> Result<TrustGateReview> {
-    let base_url = trust_gate_url().ok_or_else(|| {
-        anyhow!("PATCHHIVE_TRUST_GATE_URL is required before RepoReaper may publish a pull request")
-    })?;
+    let request = ReviewRequest {
+        repo: repository,
+        diff,
+        ai_source,
+        dry_run: false,
+    };
+    ask(client, &request).await?.require_safe()
+}
+
+/// Prove that TrustGate would review a change now: it is reachable, it accepts our key, and it
+/// calls a harmless change safe. TrustGate keeps no record of it.
+pub async fn prove_review_is_possible(client: &Client, safe_sample: &str) -> Result<()> {
+    let request = ReviewRequest {
+        repo: "patchhive/sample",
+        diff: safe_sample,
+        ai_source: "readiness-check",
+        dry_run: true,
+    };
+    let review = ask(client, &request).await?;
+    if review.permits_publication() {
+        return Ok(());
+    }
+    let findings: Vec<_> = review
+        .findings
+        .iter()
+        .filter_map(|finding| finding["detail"].as_str())
+        .collect();
+    Err(anyhow!(
+        "TrustGate answers `{}` to a harmless change. {}",
+        review.recommendation,
+        findings.join(" ")
+    ))
+}
+
+async fn ask(client: &Client, request: &ReviewRequest<'_>) -> Result<TrustGateReview> {
+    let base_url =
+        trust_gate_url().ok_or_else(|| anyhow!("PATCHHIVE_TRUST_GATE_URL is not set"))?;
     let response = apply_auth(client.post(format!("{base_url}/review")))
-        .json(&ReviewRequest {
-            repo: repository,
-            diff,
-            ai_source,
-        })
+        .json(request)
         .send()
         .await
         .context("TrustGate review request failed")?;
@@ -100,15 +142,7 @@ pub async fn require_safe_review(
     if !status.is_success() {
         return Err(anyhow!("TrustGate review returned HTTP {status}: {body}"));
     }
-    let review = serde_json::from_str::<TrustGateReview>(&body)
-        .context("TrustGate returned malformed review evidence")?;
-    if !review.permits_publication() {
-        return Err(anyhow!(PublicationBlocked(format!(
-            "TrustGate recommendation '{}' blocks publication: {}",
-            review.recommendation, review.summary
-        ))));
-    }
-    Ok(review)
+    serde_json::from_str(&body).context("TrustGate returned malformed review evidence")
 }
 
 #[cfg(test)]

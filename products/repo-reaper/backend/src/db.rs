@@ -83,6 +83,8 @@ pub fn init_db() -> Result<()> {
     let conn = get_conn()?;
     conn.execute_batch(SCHEMA)?;
     scheduling::init_schema(&conn)?;
+    // TrustGate's own tables, so that rules and reviews are still there in the suite.
+    patchhive_trust_gate_engine::store::init(&conn)?;
     // Repository scope comes from the suite-wide store; RepoReaper's own
     // `repo_reaper_repo_lists` becomes migration input and is no longer read.
     // This matters most here: RepoReaper is the write-capable product, so it is the
@@ -1072,6 +1074,16 @@ pub fn track_pr(pr_number: i64, repo: &str, run_id: &str) -> Result<()> {
         params![pr_number, repo, run_id, Utc::now().to_rfc3339()],
     )?;
     Ok(())
+}
+
+/// How many pull requests to this owner are open, as far as we know.
+pub async fn open_pull_requests(owner: &str) -> Result<usize> {
+    let sql = "SELECT COUNT(*) FROM repo_reaper_pr_tracking
+        WHERE state != 'closed' AND merged = 0 AND lower(repo) LIKE ?1 || '/%' ESCAPE '\\'";
+    let owner = owner.replace('_', "\\_");
+    Ok(wait_for_conn()
+        .await?
+        .query_row(sql, [owner], |row| row.get(0))?)
 }
 
 /// How many maintainer-feedback follow-ups RepoReaper will attempt on one

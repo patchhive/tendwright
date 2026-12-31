@@ -15,6 +15,7 @@ group "default" {
     "refactorscout",
     "releasesentry",
     "repomemory",
+    "reporeaper",
     "reviewbee",
     "signalhive",
     "trustgate",
@@ -108,6 +109,17 @@ target "repomemory" {
     FEATURES = "repo-memory"
     PRODUCTS = "repo-memory"
     HOME_APP = "repo-memory"
+  }
+}
+
+target "reporeaper" {
+  inherits = ["_image"]
+  tags     = ["${REGISTRY}/reporeaper:${TAG}"]
+  args = {
+    BASE     = "base-git"
+    FEATURES = "repo-reaper"
+    PRODUCTS = "repo-reaper"
+    HOME_APP = "repo-reaper"
   }
 }
 

@@ -84,6 +84,7 @@ async function run(product, list) {
       "--env", "PATCHHIVE_GITHUB_TOKEN_RO=release-test",
       "--env", "REPO_REAPER_GITHUB_TOKEN_RW=release-test",
       "--env", "BOT_GITHUB_USER=bot",
+      "--env", "BOT_GITHUB_EMAIL=bot@example.com",
       "--env", `OPENAI_BASE_URL=http://${host}/v1`,
       "--env", "PROVIDER_API_KEY=release-test",
     ],

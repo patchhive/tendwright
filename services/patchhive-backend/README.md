@@ -406,6 +406,6 @@ event indexes stay owned by the backend.
 ## Product Images
 
 `docker/bake.hcl` builds the images that people will install: Tendwright, and one image
-each for ten products. A product image contains only that product, and all of them serve
+each for eleven products. A product image contains only that product, and all of them serve
 their web page. Nothing is published yet. See
 [Image distribution](../../docs/image-distribution.md).

@@ -71,7 +71,7 @@ cd ../frontend && npm install && npm run dev
 | Variable | Purpose |
 | --- | --- |
 | `REPO_REAPER_GITHUB_TOKEN_RW` | Dedicated classic PAT used for RepoReaper writes. Use `public_repo` for public repositories or `repo` for private repositories; add `workflow` when workflow-file changes are allowed, or when GitHub refuses to update a fork because the original changed its workflows. |
-| `BOT_GITHUB_USER` / `BOT_GITHUB_EMAIL` | Git identity for PatchHive commits and pull requests. |
+| `BOT_GITHUB_USER` / `BOT_GITHUB_EMAIL` | Git identity for PatchHive commits and pull requests. Both are required: without them no run starts. |
 | `PROVIDER_API_KEY` | Direct AI provider API key when not using a local OpenAI-compatible gateway. |
 | `PATCHHIVE_AI_URL` | Optional OpenAI-compatible local gateway such as `@patchhive/ai-local`. |
 | `PATCHHIVE_AI_GATEWAY_API_KEY` | Shared bearer used by RepoReaper to call the local gateway; it is not a provider or OAuth token. |
@@ -80,6 +80,7 @@ cd ../frontend && npm install && npm run dev
 | `MIN_REVIEW_CONFIDENCE` | Minimum Smith confidence before validation and PR delivery. |
 | `RETRY_COUNT` | Patch or validation retry count. |
 | `REAPER_MAX_ACTIVE_WORKERS` | Process-wide cap shared by manual, scheduled, and webhook patch/test workers. Defaults to `3` and is clamped to `1..=128`. |
+| `REAPER_MAX_OPEN_PRS_PER_OWNER` | Open pull requests that one repository owner may have from RepoReaper, `1` to `100`. Defaults to `3`. With HiveCore set up, its limits apply instead. |
 | `REAPER_ENABLE_UNTRUSTED_TESTS` | Enables validation commands for untrusted repos. Default is disabled. |
 | `REAPER_TEST_SANDBOX` | Test sandbox mode, usually `docker`. |
 | `REAPER_ALLOW_HOST_TESTS` | Allows host test execution when explicitly enabled. |

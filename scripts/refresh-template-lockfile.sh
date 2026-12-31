@@ -52,15 +52,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 mkdir -p "$TMP_DIR/product"
 rsync -a --exclude target/ --exclude node_modules/ "$SCAFFOLD_DIR/" "$TMP_DIR/product/"
 mkdir -p "$TMP_DIR/product/shared-crates"
-for crate in \
-  patchhive-product-core \
-  patchhive-github-pr \
-  patchhive-github-data \
-  patchhive-github-security; do
-  mkdir -p "$TMP_DIR/product/shared-crates/$crate"
-  rsync -a --exclude target/ "$ROOT_DIR/crates/$crate/" "$TMP_DIR/product/shared-crates/$crate/"
-  "$ROOT_DIR/scripts/prepare-standalone-cargo-manifest.sh" --versions-only "$TMP_DIR/product/shared-crates/$crate/Cargo.toml"
-done
+patchhive_copy_shared_crates "$ROOT_DIR" "$TMP_DIR/product/shared-crates"
 "$ROOT_DIR/scripts/prepare-standalone-cargo-manifest.sh" "$TMP_DIR/product/backend/Cargo.toml"
 rm -f "$TMP_DIR/product/backend/Cargo.lock"
 (

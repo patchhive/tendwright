@@ -448,6 +448,9 @@ async fn refresh_pr(
     State(state): State<AppState>,
 ) -> Json<Value> {
     let pr_state = gh_poll_pr(&state.http, &repo, pr_number, None).await;
+    if pr_state["state"] == "unknown" {
+        return Json(pr_state);
+    }
     let merged = pr_state["merged"].as_bool().unwrap_or(false);
     let issue_number: Option<i64> = if let Ok(conn) = get_conn() {
         let issue_number = conn

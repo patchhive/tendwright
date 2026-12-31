@@ -1,7 +1,9 @@
-// review.rs — Core diff review engine
+//! The review itself: a diff and rules in, a verdict out.
 
 use chrono::Utc;
-use patchhive_product_core::repo_memory::{fetch_repo_memory_context, RepoMemoryContextRequest};
+use patchhive_product_core::repo_memory::{
+    fetch_repo_memory_context, RepoMemoryContextRequest, RepoMemoryContextResponse,
+};
 use tracing::warn;
 use uuid::Uuid;
 
@@ -9,11 +11,14 @@ use crate::models::{
     FileAssessment, GitHubReviewContext, RepoRuleSet, ReviewMetricSummary, ReviewResult,
 };
 
-use super::types::{
+use crate::diff::{
     clamp_score, is_docs_only_path, is_generated_path, limit_examples, make_finding,
     matching_patterns, parse_diff, path_policy_note, summarize_diff_for_memory,
     summarize_review_task,
 };
+
+/// Saved with every review, so that an old verdict can be explained later.
+pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn count_phrase(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -110,6 +115,10 @@ fn suspicious_term_matches(line: &str, term: &str) -> bool {
     }
 }
 
+/// What RepoMemory said about a change. `None` when it is not configured or has not read the
+/// repository, an error when it is configured and did not answer.
+pub type RepoMemoryAnswer = anyhow::Result<Option<RepoMemoryContextResponse>>;
+
 pub async fn review_diff(
     client: &reqwest::Client,
     repo: &str,
@@ -120,26 +129,42 @@ pub async fn review_diff(
     github_context: Option<GitHubReviewContext>,
 ) -> ReviewResult {
     let patches = parse_diff(diff);
-    let changed_paths: Vec<String> = patches
-        .iter()
-        .flat_map(|patch| patch.paths().map(String::from))
-        .collect();
-    let diff_summary = summarize_diff_for_memory(&patches);
-    let task_summary = summarize_review_task(repo, ai_source, source_kind, github_context.as_ref());
-    let mut findings = Vec::new();
-    let repo_memory_context = match fetch_repo_memory_context(
-        client,
-        &RepoMemoryContextRequest {
-            repo: repo.to_string(),
-            consumer: "trust-gate".into(),
-            changed_paths: changed_paths.clone(),
-            task_summary,
-            diff_summary,
-            limit: 5,
-        },
+    let request = RepoMemoryContextRequest {
+        repo: repo.to_string(),
+        consumer: "trust-gate".into(),
+        changed_paths: patches
+            .iter()
+            .flat_map(|patch| patch.paths().map(String::from))
+            .collect(),
+        task_summary: summarize_review_task(repo, ai_source, source_kind, github_context.as_ref()),
+        diff_summary: summarize_diff_for_memory(&patches),
+        limit: 5,
+    };
+    let repo_memory = fetch_repo_memory_context(client, &request).await;
+    judge(
+        repo,
+        diff,
+        ai_source,
+        rules,
+        source_kind,
+        github_context,
+        repo_memory,
     )
-    .await
-    {
+}
+
+/// The verdict on a change, from nothing but what is passed in.
+pub fn judge(
+    repo: &str,
+    diff: &str,
+    ai_source: &str,
+    rules: RepoRuleSet,
+    source_kind: &str,
+    github_context: Option<GitHubReviewContext>,
+    repo_memory: RepoMemoryAnswer,
+) -> ReviewResult {
+    let patches = parse_diff(diff);
+    let mut findings = Vec::new();
+    let repo_memory_context = match repo_memory {
         Ok(context) => context,
         Err(err) => {
             warn!("RepoMemory context lookup failed for {repo}: {err}");
@@ -632,7 +657,35 @@ pub async fn review_diff(
         github: github_context,
         github_report: None,
         repo_memory_context,
+        engine_version: ENGINE_VERSION.into(),
     }
+}
+
+/// A change that no default rule minds. A review service that works calls it safe.
+pub const SAFE_SAMPLE: &str = "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-Helo\n+Hello\n";
+/// A change to a build pipeline, which the default rules block.
+const UNSAFE_SAMPLE: &str = "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1 +1 @@\n-a\n+b\n";
+
+/// Whether the engine still tells a safe change from an unsafe one, with the default rules.
+pub fn self_test() -> anyhow::Result<()> {
+    for (sample, expected) in [(SAFE_SAMPLE, "safe"), (UNSAFE_SAMPLE, "block")] {
+        let rules = RepoRuleSet::default();
+        let review = judge(
+            "patchhive/sample",
+            sample,
+            "self-test",
+            rules,
+            "self-test",
+            None,
+            Ok(None),
+        );
+        anyhow::ensure!(
+            review.recommendation == expected,
+            "the review engine calls a sample `{}` that should be `{expected}`",
+            review.recommendation
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -640,6 +693,11 @@ mod tests {
     use super::{
         blocked_term_matches, count_phrase, decision_adjusted_score, suspicious_term_matches,
     };
+
+    #[test]
+    fn the_engine_passes_its_own_test() {
+        super::self_test().unwrap();
+    }
 
     #[test]
     fn count_phrase_uses_singular_only_for_one() {

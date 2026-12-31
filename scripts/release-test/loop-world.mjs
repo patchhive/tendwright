@@ -1,64 +1,24 @@
 // One suite and one fake GitHub of its own, for a single scenario of mandate-loop.mjs.
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { docker } from "./container.mjs";
+import { NODE_IMAGE, startForge, TEAM } from "./forge.mjs";
 import { check, client, createKey, ready, runArgs } from "./suite.mjs";
 
-const NODE_IMAGE = readFileSync("docker/tendwright.Dockerfile", "utf8").match(/^ARG NODE_IMAGE=(.+)$/m)[1];
-const TEAM = ["scout", "judge", "reaper", "smith", "gatekeeper"].map(role => (
-  { id: role, name: role, role, provider: "openai", model: "test" }));
 const HIVE = "/api/products/hive-core";
 // HiveCore dispatches a write only after these three have passed.
 const TIERS = ["first-stack", "read-only-fleet", "write-dry-run"];
 
-// Three lines. The fake AI changes the second one.
-const SEED = `set -e
-for full in $REPOS; do
-  git init --quiet --initial-branch main /tmp/$full; cd /tmp/$full
-  printf 'one\\ntwo\\nthree\\n' > calc.txt; git add calc.txt; git commit --quiet --message seed
-  git clone --quiet --bare . /forge/$full.git
-  git clone --quiet --bare --shared /forge/$full.git /forge/bot/\${full#*/}.git
-done`;
-
 export async function createWorld({ image, id, repos, ...settings }) {
   const suite = `${id}-suite`;
-  const host = `${id}.test`;
-  const made = [];
-  /** Run git as the suite's own user, which owns every repository. */
-  const git = (script, env = {}, user = "10001") => docker("run", "--rm", "--user", user, "--entrypoint", "sh",
-    ...Object.entries({
-      HOME: "/tmp", GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.com",
-      GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.com", ...env,
-    }).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
-    "--volume", `${id}-forge:/forge`, image, "-c", script);
+  const forge = await startForge({ image, id, repos, ...settings });
 
   async function start() {
-    docker("network", "create", id);
-    made.push(["network", "rm", id]);
-    docker("volume", "create", `${id}-forge`);
     docker("volume", "create", `${id}-data`);
-    made.unshift(["volume", "rm", "--force", `${id}-forge`, `${id}-data`]);
-    git("chown 10001 /forge", {}, "0");
-    git(SEED, { REPOS: Object.keys(repos).join(" ") });
-    made.unshift(["rm", "--force", "--volumes", suite, `${id}-forge`]);
-    docker("run", "--detach", "--name", `${id}-forge`, "--network", id, "--network-alias", host, "--publish", "127.0.0.1::80",
-      "--env", `WORLD=${JSON.stringify({ repos, ...settings })}`, "--volume", `${id}-forge:/forge`,
-      "--volume", `${resolve("scripts/release-test/fake-forge.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
-    // Products check their GitHub token once, at startup, and keep the answer (#100).
-    await world.until("the fake GitHub", () => world.github().catch(() => false));
     docker(...runArgs({ image, name: suite, options: [
       "--network", id, "--volume", `${id}-data:/var/lib/patchhive`, "--volume", `${id}-forge:/forge`,
       ...Object.entries({
-        PATCHHIVE_TEST_GITHUB_API_URL: `http://${host}`,
-        PATCHHIVE_OPT_OUT_FEED_URL: `http://${host}/opt-outs`,
-        OPENAI_BASE_URL: `http://${host}/v1`,
-        PATCHHIVE_GITHUB_TOKEN_RO: "release-test",
-        REPO_REAPER_GITHUB_TOKEN_RW: "release-test",
-        PROVIDER_API_KEY: "release-test",
+        ...forge.env,
         PATCHHIVE_ENCRYPTION_KEY: "release-test-release-test-release-test",
         HIVECORE_ENCRYPTION_KEY: "release-test-release-test-release-test",
-        BOT_GITHUB_USER: "bot",
-        BOT_GITHUB_EMAIL: "bot@example.com",
         HIVE_CORE_PR_RECONCILE_INTERVAL_SECONDS: "30",
       }).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     ] }));
@@ -77,17 +37,11 @@ export async function createWorld({ image, id, repos, ...settings }) {
     hive,
     /** The same call, for a request that is expected to be refused. */
     tryHive: (path, body) => ask(HIVE + path, { key, body, method: "POST" }),
-    git,
+    git: forge.git,
+    github: forge.github,
     /** Run SQL on the suite's database, for a state that no request can bring about. */
     sql: statement => docker("run", "--rm", "--user", "10001:10001", "--volume", `${id}-data:/data`, NODE_IMAGE, "node", "-e",
       `new (require("node:sqlite").DatabaseSync)("/data/patchhive.db").exec(process.argv[1])`, statement),
-
-    /** What GitHub saw. `change` closes a pull request or changes how the fake behaves. */
-    async github(change) {
-      const port = docker("port", `${id}-forge`, "80/tcp").split("\n")[0];
-      const response = await fetch(`http://${port}/_test`, { method: "POST", body: JSON.stringify(change ?? {}) });
-      return response.json();
-    },
 
     /** Pair RepoReaper with its key, then pass HiveCore's own checks as an owner would. */
     async earnAutonomy() {
@@ -152,9 +106,10 @@ export async function createWorld({ image, id, repos, ...settings }) {
       ask.moved();
     },
     stop() {
-      for (const args of made) {
+      for (const args of [["rm", "--force", "--volumes", suite], ["volume", "rm", "--force", `${id}-data`]]) {
         try { docker(...args); } catch { /* it never started */ }
       }
+      forge.stop();
     },
   };
 

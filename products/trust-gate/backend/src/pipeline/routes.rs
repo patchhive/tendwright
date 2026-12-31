@@ -7,16 +7,17 @@ use axum::{
     Json,
 };
 use patchhive_product_core::contract;
+use patchhive_trust_gate_engine::{
+    failguard::publish_failguard_candidate, review::review_diff, rules::build_rule_packs,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 use crate::models::{GitHubPrReviewRequest, ReviewHistoryItem, ReviewRequest, ReviewResult};
 use crate::state::AppState;
 
-use super::failguard::publish_failguard_candidate;
 use super::github::{run_github_pr_review, verify_webhook_signature};
-use super::review::review_diff;
-use super::rules::{build_rule_packs, resolve_rules};
+use super::rules::resolve_rules;
 use super::types::{api_error, normalize_ai_source, ApiError};
 
 pub async fn capabilities() -> Json<contract::ProductCapabilities> {
@@ -113,6 +114,9 @@ pub async fn review(
         None,
     )
     .await;
+    if body.dry_run {
+        return Ok(Json(review));
+    }
     crate::db::save_review(&review).map_err(|err| {
         api_error(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,

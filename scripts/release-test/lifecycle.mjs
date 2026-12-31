@@ -35,13 +35,16 @@ async function move(what, to) {
       const run = await ask(`${at}/runs/${id}`, { key });
       check(run.status === 200, `${product} kept run ${id}`, run);
     }
-    const { path, body, found } = JOBS[product];
+    const { prepare, path, body, found } = JOBS[product];
+    if (prepare) await ask(at + prepare.path, { key, body: prepare.body });
     const answer = await ask(at + path, { key, body });
     // The older image may answer differently on purpose. In the suite, products also learn from
     // each other: RepoMemory's history can change TrustGate's verdict. There, success is enough.
     check(answer.status === 200 && (to === older || holds === "all" || found(answer.body)), `${product} main job`, answer);
-    check(answer.body.id && !saved[product].includes(answer.body.id), `${product} new run`, answer);
-    saved[product].push(answer.body.id);
+    // RepoReaper answers with a stream of events. Its newest run comes first in its list.
+    const id = answer.body.id ?? (await ask(`${at}/runs`, { key })).body.runs[0]?.id;
+    check(id && !saved[product].includes(id), `${product} new run`, answer);
+    saved[product].push(id);
   }
   console.log(`lifecycle: ${what} is good`);
 }

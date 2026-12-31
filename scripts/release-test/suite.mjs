@@ -63,5 +63,5 @@ export async function createKey(name, product) {
 }
 
 export function check(good, what, answer) {
-  if (!good) throw new Error(`${what}: ${answer?.status} ${JSON.stringify(answer?.body ?? answer).slice(0, 800)}`);
+  if (!good) throw new Error(`${what}: ${answer?.status} ${JSON.stringify(answer?.body ?? answer).slice(0, 4000)}`);
 }

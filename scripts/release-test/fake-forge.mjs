@@ -5,6 +5,7 @@
 //   /forge/<owner>/<name>.git  the project itself
 //   /forge/bot/<name>.git      PatchHive's fork of it, where branches are pushed
 // A fork reads its project's objects, as on GitHub, so updating it only moves a branch.
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -15,6 +16,7 @@ const world = {
   fix: "TWO", // what the AI replaces the file's second line with
   onPull: "answer", // "lose": create the pull request, then fail the reply. "hang": never reply
   aiDelay: 0,
+  http: false, // the host name under which git works over the network
   ...JSON.parse(process.env.WORLD ?? "{}"),
 };
 const pulls = [];
@@ -27,7 +29,7 @@ const user = login => ({ login, id: 1, type: "User", html_url: `https://github.c
 const found = items => ({ total_count: items.length, incomplete_results: false, items });
 const repository = full => ({
   id: Object.keys(world.repos).indexOf(full) + 1, full_name: full, name: full.split("/")[1], owner: user(full.split("/")[0]),
-  html_url: `https://github.com/${full}`, clone_url: `file:///forge/${full}.git`, description: "", language: "Rust",
+  html_url: `https://github.com/${full}`, clone_url: world.http ? `http://${world.http}/git/${full}.git` : `file:///forge/${full}.git`, description: "", language: "Rust",
   stargazers_count: 500, forks_count: 1, open_issues_count: world.repos[full]?.length ?? 0, default_branch: "main",
   private: false, archived: false, fork: full.startsWith(`${BOT}/`), topics: [], license: null, has_issues: true,
   pushed_at: daysAgo(1), updated_at: daysAgo(1), created_at: daysAgo(900),
@@ -139,9 +141,36 @@ async function model({ messages }) {
   return { summary: "nothing to add" };
 }
 
+/** Git over the network, for the bot and its token only. */
+function git(request, response, url, input) {
+  const [user, token] = Buffer.from(request.headers.authorization?.split(" ")[1] ?? "", "base64").toString().split(":");
+  if (user !== BOT || token !== "release-test") {
+    response.writeHead(401, { "www-authenticate": 'Basic realm="git"' });
+    return response.end();
+  }
+  requests.push(`git ${request.method} ${url.pathname}`);
+  const child = spawn("git", ["http-backend"], { env: {
+    PATH: process.env.PATH, GIT_PROJECT_ROOT: "/forge", GIT_HTTP_EXPORT_ALL: "1", PATH_INFO: url.pathname.slice("/git".length),
+    QUERY_STRING: url.search.slice(1), REQUEST_METHOD: request.method, REMOTE_USER: user, CONTENT_LENGTH: `${input.length}`,
+    CONTENT_TYPE: request.headers["content-type"] ?? "", HTTP_CONTENT_ENCODING: request.headers["content-encoding"] ?? "",
+    GIT_PROTOCOL: request.headers["git-protocol"] ?? "",
+  }, stdio: ["pipe", "pipe", "inherit"] });
+  child.stdin.end(input);
+  const output = [];
+  child.stdout.on("data", part => output.push(part));
+  child.on("close", () => {
+    const answer = Buffer.concat(output);
+    const end = answer.indexOf("\r\n\r\n");
+    const headers = Object.fromEntries(answer.subarray(0, end).toString().split("\r\n").map(line => line.split(": ")));
+    response.writeHead(Number.parseInt(headers.Status ?? "200", 10), headers);
+    response.end(answer.subarray(end + 4));
+  });
+}
+
 createServer(async (request, response) => {
   const url = new URL(request.url, "http://github.test");
   const chunks = await Array.fromAsync(request);
+  if (world.http && url.pathname.startsWith("/git/")) return git(request, response, url, Buffer.concat(chunks));
   const text = Buffer.concat(chunks).toString();
   const body = text ? JSON.parse(text) : undefined;
   const send = (status, answer) => {

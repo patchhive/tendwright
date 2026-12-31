@@ -57,7 +57,9 @@ if (mode === "versions-only") {
   fs.writeFileSync(manifestPath, source);
   process.exit(0);
 }
-for (const [name, dependency] of Object.entries(gitDependencies)) {
+const crates = fs.readdirSync(`${process.argv[4]}/crates`);
+for (const name of mode === "git-mirrors" ? Object.keys(gitDependencies) : crates) {
+  const dependency = gitDependencies[name];
   const pattern = new RegExp(`^${name.replaceAll("-", "\\-")}\\s*=\\s*\\{[^\\n]*\\}$`, "m");
   if (!pattern.test(source)) continue;
   const replacement = mode === "git-mirrors"
@@ -72,7 +74,7 @@ for (const [name, dependency] of Object.entries(gitDependencies)) {
 const unresolved = source
   .split("\n")
   .filter((line) => {
-    if (!/^patchhive-(product-core|github-(pr|data|security))\s*=/.test(line)) return false;
+    if (!crates.some(name => new RegExp(`^${name}\\s*=`).test(line))) return false;
     return mode === "git-mirrors"
       ? /\bpath\s*=/.test(line)
       : !line.includes('path = "../shared-crates/');

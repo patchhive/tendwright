@@ -1,8 +1,6 @@
 // pipeline.rs — TrustGate pipeline (modular)
 
-mod failguard;
 mod github;
-mod review;
 mod routes;
 mod rules;
 pub mod types;

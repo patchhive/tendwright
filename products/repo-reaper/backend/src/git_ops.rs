@@ -1,8 +1,6 @@
 use crate::github::repo_reaper_github_token;
 use anyhow::{anyhow, Result};
 use patchhive_product_core::validation::TestExecutionStatus;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use tokio::process::Command;
@@ -76,41 +74,35 @@ async fn runcmd_ok_with_env(
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
+/// Git runs this text with `sh`, so no file with the token exists. A read-only container has
+/// no folder that such a program could be started from anyway.
+const PASSWORD_FROM_ENV: &str = r#"credential.helper=!f() { [ "$1" != get ] || printf 'username=%s\npassword=%s\n' "$REAPER_GIT_USER" "$REAPER_GIT_TOKEN"; }; f"#;
 
-struct AuthDirGuard(PathBuf);
-
-impl Drop for AuthDirGuard {
-    fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_dir_all(&self.0) {
-            tracing::warn!(
-                path = %self.0.display(),
-                "could not remove temporary GitHub credential directory: {error}"
-            );
-        }
-    }
-}
-
-fn write_askpass_script(user: &str, token: &str) -> Result<(AuthDirGuard, PathBuf)> {
-    let auth_dir = std::env::temp_dir().join(format!("repo-reaper-auth-{}", uuid::Uuid::new_v4()));
-    // create_dir (not create_dir_all) — parent /tmp always exists, UUID guarantees freshness.
-    // Permissions are set immediately to minimize the window before the token file is written.
-    std::fs::create_dir(&auth_dir)?;
-    #[cfg(unix)]
-    std::fs::set_permissions(&auth_dir, std::fs::Permissions::from_mode(0o700))?;
-
-    let script_path = auth_dir.join("git-askpass.sh");
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n  *Username*) printf '%s\\n' {} ;;\n  *Password*) printf '%s\\n' {} ;;\n  *) printf '\\n' ;;\nesac\n",
-        shell_single_quote(user),
-        shell_single_quote(token),
-    );
-    std::fs::write(&script_path, script)?;
-    #[cfg(unix)]
-    std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700))?;
-    Ok((AuthDirGuard(auth_dir), script_path))
+/// Run git with the account that a clone or push signs in with. The empty helper switches off
+/// any other that this machine has.
+async fn git_signed_in(
+    args: &[&str],
+    cwd: Option<&Path>,
+    user: &str,
+    token: &str,
+) -> Result<String> {
+    let user = if user.trim().is_empty() {
+        "x-access-token"
+    } else {
+        user
+    };
+    let mut command = vec!["git", "-c", "credential.helper=", "-c", PASSWORD_FROM_ENV];
+    command.extend(args);
+    runcmd_ok_with_env(
+        &command,
+        cwd,
+        &[
+            ("REAPER_GIT_USER", user),
+            ("REAPER_GIT_TOKEN", token),
+            ("GIT_TERMINAL_PROMPT", "0"),
+        ],
+    )
+    .await
 }
 
 pub async fn git_clone(
@@ -128,35 +120,14 @@ pub async fn git_clone(
         .or_else(repo_reaper_github_token)
         .unwrap_or_default();
     let email = env_str("BOT_GITHUB_EMAIL");
-    let askpass_user = if user.trim().is_empty() {
-        "x-access-token"
-    } else {
-        user.as_str()
-    };
-    let (_auth_dir, askpass_path) = write_askpass_script(askpass_user, &token)?;
-    let clone = runcmd_with_env(
-        &[
-            "git",
-            "-c",
-            "credential.helper=",
-            "clone",
-            "--depth=10",
-            fork_url,
-            dest.to_str().unwrap_or(""),
-        ],
+    let folder = dest.to_str().unwrap_or("");
+    git_signed_in(
+        &["clone", "--depth=10", fork_url, folder],
         None,
-        &[
-            ("GIT_ASKPASS", askpass_path.to_str().unwrap_or("")),
-            ("GIT_TERMINAL_PROMPT", "0"),
-        ],
+        &user,
+        &token,
     )
-    .await;
-    let out = clone?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
-        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-        return Err(anyhow!("{stderr}{stdout}"));
-    }
+    .await?;
 
     runcmd_ok(&["git", "config", "user.name", &user], Some(dest)).await?;
     if !email.is_empty() {
@@ -175,10 +146,17 @@ pub async fn git_branch(dest: &Path, branch: &str) -> Result<()> {
 /// Clones are shallow, so the branch has to be fetched explicitly before it can
 /// be checked out. Used when adding a commit to a pull request that is already
 /// open rather than starting a new one.
-pub async fn git_checkout_remote_branch(dest: &Path, branch: &str) -> Result<()> {
-    runcmd_ok(
-        &["git", "fetch", "--depth=10", "origin", branch],
+pub async fn git_checkout_remote_branch(
+    dest: &Path,
+    branch: &str,
+    bot_user: &str,
+    bot_token: &str,
+) -> Result<()> {
+    git_signed_in(
+        &["fetch", "--depth=10", "origin", branch],
         Some(dest),
+        bot_user,
+        bot_token,
     )
     .await?;
     runcmd_ok(&["git", "checkout", "-B", branch, "FETCH_HEAD"], Some(dest)).await?;
@@ -259,12 +237,6 @@ pub async fn git_commit_push(
         .filter(|value| !value.trim().is_empty())
         .or_else(repo_reaper_github_token)
         .unwrap_or_default();
-    let askpass_user = if user.trim().is_empty() {
-        "x-access-token"
-    } else {
-        user.as_str()
-    };
-    let (_auth_dir, askpass_path) = write_askpass_script(askpass_user, &token)?;
     let current_diff = staged_diff(dest).await?;
     if current_diff.is_empty() {
         return Err(anyhow!("refusing to publish an empty staged diff"));
@@ -275,16 +247,8 @@ pub async fn git_commit_push(
         ));
     }
     runcmd_ok(&["git", "commit", "-m", msg], Some(dest)).await?;
-    let push = runcmd_ok_with_env(
-        &["git", "-c", "credential.helper=", "push", "origin", branch],
-        Some(dest),
-        &[
-            ("GIT_ASKPASS", askpass_path.to_str().unwrap_or("")),
-            ("GIT_TERMINAL_PROMPT", "0"),
-        ],
-    )
-    .await;
-    push.map(|_| ())
+    git_signed_in(&["push", "origin", branch], Some(dest), &user, &token).await?;
+    Ok(())
 }
 
 pub async fn git_reset(dest: &Path) -> Result<()> {

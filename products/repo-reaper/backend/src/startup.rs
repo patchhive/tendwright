@@ -12,7 +12,10 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
     let mut results = Vec::new();
     let ai_local_url = crate::ai_local::configured_url();
 
-    let required = [("BOT_GITHUB_USER", "GitHub bot username")];
+    let required = [
+        ("BOT_GITHUB_USER", "GitHub bot username"),
+        ("BOT_GITHUB_EMAIL", "email address for the bot's commits"),
+    ];
     for (key, desc) in required {
         if std::env::var(key).unwrap_or_default().trim().is_empty() {
             results.push(StartupCheck::error(format!(
@@ -137,9 +140,14 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
             "HiveCore repository policy and PR-budget enforcement is configured at {url}. RepoReaper will fail closed when that control plane is unavailable."
         )));
     } else {
-        results.push(StartupCheck::info(
-            "HiveCore repository policy and PR-budget enforcement is not configured. RepoReaper remains in standalone mode until PATCHHIVE_HIVECORE_URL is set.",
-        ));
+        results.push(match crate::pr_limit::limit() {
+            Ok(limit) => StartupCheck::warn(format!(
+                "RepoReaper runs without HiveCore, so no central policy or budget applies. Its own limit on open pull requests for each owner is {limit} ({}).",
+                crate::pr_limit::SETTING
+            ))
+            .with_identity("hivecore", "missing"),
+            Err(error) => StartupCheck::error(error),
+        });
     }
 
     if let Some(url) = patchhive_product_core::trust_gate::trust_gate_url() {
@@ -147,9 +155,14 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
             "TrustGate release review is configured at {url}; every generated diff must receive an explicit safe recommendation before publication."
         )));
     } else {
-        results.push(StartupCheck::info(
-            "TrustGate release review is not configured. RepoReaper may assess and generate patches, but it will fail closed before publishing a pull request until PATCHHIVE_TRUST_GATE_URL is set.",
-        ));
+        results.push(match patchhive_trust_gate_engine::review::self_test() {
+            Ok(()) => StartupCheck::ok(
+                "RepoReaper reviews every patch itself, with TrustGate's engine and the rules saved here. Set PATCHHIVE_TRUST_GATE_URL to let a TrustGate decide instead.",
+            ),
+            Err(error) => StartupCheck::error(format!(
+                "The built-in review does not work, so nothing can be published: {error:#}"
+            )),
+        });
     }
 
     let encryption_secret = ["REAPER_ENCRYPTION_KEY", "PATCHHIVE_ENCRYPTION_KEY"]
@@ -194,11 +207,12 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
 pub async fn pr_poll_loop(http: Client) {
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(4 * 3600)).await;
-        poll_all_prs(&http).await;
+        poll_prs(&http, None).await;
     }
 }
 
-async fn poll_all_prs(http: &Client) {
+/// Ask GitHub how our open pull requests are doing, all of them or those of one owner.
+pub async fn poll_prs(http: &Client, owner: Option<&str>) {
     let prs: Vec<(i64, String, String)> = {
         let Ok(conn) = get_conn() else { return };
         conn.prepare(
@@ -210,8 +224,16 @@ async fn poll_all_prs(http: &Client) {
          .unwrap_or_default()
     };
 
-    for (pr_number, repo, run_id) in prs {
+    let of_owner = |repo: &str| {
+        let theirs = repo.split('/').next().unwrap_or_default();
+        owner.is_none_or(|owner| owner.eq_ignore_ascii_case(theirs))
+    };
+    for (pr_number, repo, run_id) in prs.into_iter().filter(|(_, repo, _)| of_owner(repo)) {
         let state = crate::github::gh_poll_pr(http, &repo, pr_number, None).await;
+        if state["state"] == "unknown" {
+            // GitHub did not say, so what we knew before still holds.
+            continue;
+        }
         let merged = state["merged"].as_bool().unwrap_or(false);
         let state_label = state["state"].as_str().unwrap_or("open");
         if let Ok(conn) = get_conn() {

@@ -91,7 +91,7 @@ test("a rebuild takes the newest release of each approved image that has one", (
 });
 
 test("tags of packages, and of products without an image, release nothing", () => {
-  for (const tag of ["ui/v1.0.0", "hive-core/v1.0.0", "repo-reaper/v1.0.0", "merge-keeper/v1"]) {
+  for (const tag of ["ui/v1.0.0", "hive-core/v1.0.0", "merge-keeper/v1"]) {
     assert.deepEqual(plan(["tag", tag]), []);
   }
 });

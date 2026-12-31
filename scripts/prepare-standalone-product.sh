@@ -6,6 +6,9 @@ EXPORT_ROOT="${1:-}"
 PRODUCT_NAME="${2:-}"
 SOURCE_ROOT="${PATCHHIVE_SOURCE_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 
+# shellcheck source=scripts/suite-common.sh
+source "$SOURCE_ROOT/scripts/suite-common.sh"
+
 if [[ -z "$EXPORT_ROOT" || -z "$PRODUCT_NAME" || ! -d "$EXPORT_ROOT" ]]; then
   echo "Usage: $0 <export-root> <product-name>" >&2
   exit 1
@@ -14,15 +17,7 @@ fi
 if [[ -f "$EXPORT_ROOT/backend/Cargo.toml" ]]; then
   rm -rf "$EXPORT_ROOT/shared-crates"
   mkdir -p "$EXPORT_ROOT/shared-crates"
-  for crate in \
-    patchhive-product-core \
-    patchhive-github-pr \
-    patchhive-github-data \
-    patchhive-github-security; do
-    mkdir -p "$EXPORT_ROOT/shared-crates/$crate"
-    rsync -a --exclude target/ "$SOURCE_ROOT/crates/$crate/" "$EXPORT_ROOT/shared-crates/$crate/"
-    "$SOURCE_ROOT/scripts/prepare-standalone-cargo-manifest.sh" --versions-only "$EXPORT_ROOT/shared-crates/$crate/Cargo.toml"
-  done
+  patchhive_copy_shared_crates "$SOURCE_ROOT" "$EXPORT_ROOT/shared-crates"
   "$SOURCE_ROOT/scripts/prepare-standalone-cargo-manifest.sh" "$EXPORT_ROOT/backend/Cargo.toml"
 
   cat >"$EXPORT_ROOT/backend/Dockerfile" <<EOF

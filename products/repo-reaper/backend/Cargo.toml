@@ -25,3 +25,9 @@ futures = "0.3"
 once_cell = "1"
 patchhive-product-core = { path = "../../../crates/patchhive-product-core" }
 patchhive-github-pr = { path = "../../../crates/patchhive-github-pr" }
+patchhive-trust-gate-engine = { path = "../../../crates/patchhive-trust-gate-engine" }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+hmac = "0.13"
+sha2 = { workspace = true }

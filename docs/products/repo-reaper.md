@@ -221,7 +221,9 @@ Run history keeps these modes visible:
 - **Concurrency limiting**: Semaphore-based; configurable per run
 - **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
-- **TrustGate release review**: every generated diff requires an explicit `safe` TrustGate recommendation immediately before PR reservation and publication. Missing, unreachable, malformed, `warn`, or `block` evidence holds the attempt closed.
+- **Release review**: every generated diff needs an explicit `safe` recommendation immediately before publication. A configured TrustGate gives it, and if TrustGate is unreachable or answers anything else, the attempt is held. Without a TrustGate, RepoReaper runs the same engine itself, with rules saved through `/review-rules`. It keeps each review, and passes RepoMemory's lessons in when RepoMemory is configured.
+- **Readiness before spending**: a run, a scheduled run, a new-issue webhook and a follow-up first prove that a patch could be published: the review works, GitHub accepts the write token, `BOT_GITHUB_EMAIL` is set and a Judge, a Reaper and a Smith exist. If not, no AI is asked and no comment or fork appears.
+- **Pull request limit**: without HiveCore, one owner gets at most `REAPER_MAX_OPEN_PRS_PER_OWNER` open pull requests (default 3). It is counted before any AI call and again before publication. Before refusing, RepoReaper asks GitHub whether one was closed or merged, and no answer frees no place.
 - **Existing PR guard**: before starting patch generation, RepoReaper checks the
   GitHub issue timeline for open pull requests already linked to the issue. If
   one exists, RepoReaper records a held attempt and does not open a competing PR.
@@ -442,7 +444,7 @@ REAPER_TEST_TIMEOUT_SECONDS=600
 PATCHHIVE_REPO_MEMORY_URL=http://...
 PATCHHIVE_REPO_MEMORY_API_KEY=...
 
-# TrustGate release authority (required to publish a PR)
+# TrustGate as the release authority. Without it, RepoReaper reviews by itself.
 PATCHHIVE_TRUST_GATE_URL=http://localhost:8100/api/products/trust-gate
 PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 # PATCHHIVE_TRUST_GATE_API_KEY=...  # compatibility alternative
@@ -456,7 +458,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 |----------|----------|---------|---------|
 | `REPO_REAPER_GITHUB_TOKEN_RW` | ✅ | — | PAT for repo discovery, clone, push, PR creation |
 | `BOT_GITHUB_USER` | ✅ | — | Git commit author |
-| `BOT_GITHUB_EMAIL` | ❌ | — | Git commit email |
+| `BOT_GITHUB_EMAIL` | ✅ | — | Email address on the bot's commits |
 | `PROVIDER_API_KEY` | ❌ | — | Fallback AI provider API key |
 | `PATCHHIVE_AI_URL` | ❌ | — | OpenAI-compatible local AI gateway |
 | `PATCHHIVE_AI_GATEWAY_API_KEY` | ❌ | — | Shared bearer for authenticated calls to the local AI gateway; not a provider credential |
@@ -473,6 +475,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `MIN_REVIEW_CONFIDENCE` | ❌ | `40` | Min Smith confidence to proceed |
 | `RETRY_COUNT` | ❌ | `2` | Patch/test retries per issue |
 | `REAPER_MAX_ACTIVE_WORKERS` | ❌ | `3` | Process-wide cap shared by manual, scheduled, webhook, patch, and test workers |
+| `REAPER_MAX_OPEN_PRS_PER_OWNER` | ❌ | `3` | Open pull requests per repository owner when HiveCore is not set up |
 | `WEBHOOK_SECRET` | ❌ | — | GitHub webhook secret |
 | `PATCHHIVE_OPT_OUT_LIST` | ❌ | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. Shown as a warning in the startup checks |
 | `REAPER_API_KEY_HASH` | ❌ | — | Pre-seeded auth hash (else UI generates) |
@@ -490,8 +493,8 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `PATCHHIVE_REPO_MEMORY_URL` | ❌ | — | RepoMemory API endpoint |
 | `PATCHHIVE_REPO_MEMORY_SERVICE_TOKEN` | ❌ | — | Preferred scoped RepoMemory machine credential in standalone-network mode |
 | `PATCHHIVE_REPO_MEMORY_API_KEY` | ❌ | — | Compatibility RepoMemory operator API key |
-| `PATCHHIVE_TRUST_GATE_URL` | PR publication | Unified-suite TrustGate URL when `PATCHHIVE_SUITE_BASE_URL` is unavailable |
-| `PATCHHIVE_TRUST_GATE_SERVICE_TOKEN` | If TrustGate auth is enabled | Scoped TrustGate machine credential |
+| `PATCHHIVE_TRUST_GATE_URL` | ❌ | — | Unified-suite TrustGate URL when `PATCHHIVE_SUITE_BASE_URL` is unavailable |
+| `PATCHHIVE_TRUST_GATE_SERVICE_TOKEN` | If TrustGate auth is enabled | — | Scoped TrustGate machine credential |
 | `PATCHHIVE_TRUST_GATE_API_KEY` | ❌ | — | Compatibility operator-key alternative to the service token |
 
 Generate `REAPER_ENCRYPTION_KEY` or `PATCHHIVE_ENCRYPTION_KEY` with
@@ -639,6 +642,10 @@ On boot, `startup::validate_config` runs:
 | `GET` | `/health` | Health check (returns version, agent count, run status, DB status, config errors) |
 | `GET` | `/startup/checks` | Startup check results |
 | `GET` | `/capabilities` | Product capabilities contract (for HiveCore) |
+| `GET` | `/review-rules` | Rules, defaults and rule packs of the built-in review |
+| `POST` | `/review-rules` | Save a repository's rules, in TrustGate's format |
+| `DELETE` | `/review-rules/{owner}/{repo}` | Delete a repository's rules |
+| `GET` | `/release-reviews/{id}` | One saved review of a patch |
 
 ### Runs (authenticated)
 
@@ -732,9 +739,10 @@ every one of these holds:
 | The public opt-out list is from the last 24 hours, or turned off | `opt_out_list_outdated` |
 | A Reaper agent is configured | `no_reaper_agent` |
 | A Smith agent is configured | `no_smith_agent` |
+| A patch could be published now, as in readiness before spending above | `cannot_publish` |
 | Smith approves the corrected patch | `smith_rejected` |
 | The corrected patch reaches `MIN_REVIEW_CONFIDENCE` | `confidence_below_floor` |
-| TrustGate finds the final diff safe | `trust_gate_rejected` |
+| The release review, by TrustGate or built in, finds the final diff safe | `trust_gate_rejected` |
 
 Every refusal is recorded as run evidence, so a follow-up that does not happen is visible in History and to HiveCore rather than silent. The cap is consumed when the attempt starts, so a failed follow-up cannot be retried indefinitely by re-commenting.
 

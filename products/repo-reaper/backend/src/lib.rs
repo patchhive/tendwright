@@ -45,6 +45,9 @@ pub mod fix_worker;
 pub mod git_ops;
 pub mod github;
 pub mod pipeline;
+pub mod pr_limit;
+pub mod readiness;
+pub mod review;
 pub mod routes;
 pub mod startup;
 pub mod state;
@@ -231,6 +234,7 @@ pub fn router() -> Router {
         .merge(routes::config::router())
         .merge(routes::history::router())
         .merge(routes::engagement::router())
+        .merge(routes::review_rules::router())
         .merge(routes::webhook::router())
         .layer(middleware::from_fn(auth::auth_middleware))
         .layer(middleware::from_fn(rate_limit_middleware))
@@ -338,6 +342,11 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
             "available": worker_capacity_available,
             "active": state.process_worker_limit.saturating_sub(worker_capacity_available),
         },
+        "hivecore_configured": patchhive_product_core::hivecore_policy::hivecore_url().is_some(),
+        // Only without HiveCore, which has its own limits.
+        "open_pull_request_limit_per_owner": patchhive_product_core::hivecore_policy::hivecore_url()
+            .is_none()
+            .then(|| pr_limit::limit().ok()),
         "watch_mode": state.watch_mode.load(std::sync::atomic::Ordering::SeqCst),
         "lifetime_cost": db::get_lifetime_cost(),
         "auth_enabled": auth_enabled(),

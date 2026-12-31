@@ -90,6 +90,7 @@ patchhive/
     patchhive-github-pr/    shared Rust GitHub PR/diff/check helpers
     patchhive-github-data/  shared Rust GitHub repo/issue/release/content/history/actions reads
     patchhive-github-security/ shared Rust GitHub security/advisory reads
+    patchhive-trust-gate-engine/ TrustGate's review engine: rules, verdicts, FailGuard candidates
   templates/
     product-starter/        shared starter for new PatchHive products
   services/
@@ -569,6 +570,17 @@ Rules:
 - Keep the crate focused on typed GitHub security reads.
 - Good candidates: token/env helpers, code scanning alerts, Dependabot alerts, advisory fields, CWEs, references, EPSS metadata.
 - Keep generic repository/issue/history reads in `patchhive-github-data`.
+
+## Shared TrustGate Engine
+
+Location: `crates/patchhive-trust-gate-engine/`
+
+TrustGate is a product and also an engine. A product that must review a change without a TrustGate service uses this crate, so that both give the same verdict.
+
+Rules:
+- Anything that can change a verdict belongs in the crate: rules, diff parsing, RepoMemory evidence, findings and scores.
+- Keep routes, GitHub reports, and templates in TrustGate.
+- A configured TrustGate decides. A product may use the engine only when no TrustGate is configured, never because one failed to answer.
 - Keep product-owned ranking, severity interpretation, prioritization, and routing outside the crate.
 
 ## Product Starter Template
@@ -738,6 +750,7 @@ Important env vars:
 - `MIN_REVIEW_CONFIDENCE`
 - `RETRY_COUNT`
 - `REAPER_MAX_ACTIVE_WORKERS`
+- `REAPER_MAX_OPEN_PRS_PER_OWNER`
 - `REAPER_ENABLE_UNTRUSTED_TESTS`
 - `REAPER_TEST_SANDBOX`
 - `REAPER_ALLOW_HOST_TESTS`

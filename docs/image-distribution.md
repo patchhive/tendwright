@@ -14,10 +14,9 @@ Both are the unified backend. Each product is a Cargo feature of
 `services/patchhive-backend`, so a product image contains only that product's code. The
 web page is inside the image, so there is one container and one port.
 
-`docker/bake.hcl` lists Tendwright and ten product images: `deptriage`, `flakesting`,
-`mergekeeper`, `refactorscout`, `releasesentry`, `repomemory`, `reviewbee`, `signalhive`,
-`trustgate` and `vulntriage`. RepoReaper's comes later, as explained at the end. Nothing
-publishes any of them yet. [Releasing images](releasing.md) covers versions, signatures and rollback.
+`docker/bake.hcl` lists Tendwright and eleven product images: `deptriage`, `flakesting`,
+`mergekeeper`, `refactorscout`, `releasesentry`, `repomemory`, `reporeaper`, `reviewbee`,
+`signalhive`, `trustgate` and `vulntriage`. Nothing publishes any of them yet. [Releasing images](releasing.md) covers versions, signatures and rollback.
 The older per-product Dockerfiles, compose files and exports stay until both forms have
 shipped.
 
@@ -72,6 +71,9 @@ do its main job alone against a fake GitHub. For an image with RefactorScout,
 `scripts/release-test/opt-outs.mjs` checks that RepoReaper, SignalHive and RefactorScout, each
 alone, leave a repository on the public opt-out list alone. `scripts/release-test/forks.mjs`
 checks that RepoReaper works from current code and not from an old fork.
+`scripts/release-test/reaper-alone.mjs` has RepoReaper alone fix an issue on a fake GitHub with
+real git repositories and a git password. It must open one draft pull request with a saved,
+`safe` review, and ask no AI when it could not publish or its pull request limit is reached.
 
 `scripts/release-test/startup.mjs` starts the Tendwright image with every product, with each
 product alone, and with two mixed selections. Each one must serve only what was selected, and
@@ -98,8 +100,9 @@ the same pull request.
 3. If it writes to repositories or picks them itself, add it to
    `scripts/release-test/opt-outs.mjs` and `scripts/check-image.sh`.
 
-RepoReaper waits for the shared TrustGate engine. Without it, a RepoReaper-only install
-cannot publish a pull request.
+RepoReaper alone needs more settings than the others: `REPO_REAPER_GITHUB_TOKEN_RW`,
+`BOT_GITHUB_USER`, `BOT_GITHUB_EMAIL`, and a key for an AI provider. Until they are there, it
+refuses to start a run and says what is missing.
 
 ## Left out of these images
 

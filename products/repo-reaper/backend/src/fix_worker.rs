@@ -12,4 +12,4 @@ mod types;
 pub use follow_up::{run_follow_up, FollowUpRefusal, FollowUpRequest};
 pub use orchestrate::fix_one;
 pub use sse::{alog, astatus, sse};
-pub use types::{FixAgentPools, FixIssueJob, FixParams, FixRunContext};
+pub use types::{pick_fix_agents, FixAgentPools, FixIssueJob, FixParams, FixRunContext};
