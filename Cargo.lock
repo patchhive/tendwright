@@ -1265,7 +1265,6 @@ dependencies = [
  "hive-core",
  "merge-keeper",
  "patchhive-product-core",
- "patchhive-trust-gate-engine",
  "refactor-scout",
  "release-sentry",
  "repo-memory",

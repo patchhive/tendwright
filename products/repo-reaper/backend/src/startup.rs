@@ -142,7 +142,7 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
     } else {
         results.push(match crate::pr_limit::limit() {
             Ok(limit) => StartupCheck::warn(format!(
-                "RepoReaper runs without HiveCore, so no central policy or budget applies. Its own limit is {limit} open pull requests for each owner ({}).",
+                "RepoReaper runs without HiveCore, so no central policy or budget applies. Its own limit on open pull requests for each owner is {limit} ({}).",
                 crate::pr_limit::SETTING
             ))
             .with_identity("hivecore", "missing"),

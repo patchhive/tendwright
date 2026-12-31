@@ -361,9 +361,14 @@ async fn deliver(
     )
     .await
     .is_err()
-        || git_checkout_remote_branch(input.work_dir, input.head_ref)
-            .await
-            .is_err()
+        || git_checkout_remote_branch(
+            input.work_dir,
+            input.head_ref,
+            input.bot_user,
+            input.bot_token,
+        )
+        .await
+        .is_err()
     {
         artifact(
             run_id,

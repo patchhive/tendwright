@@ -19,7 +19,10 @@ case "$product" in
   all | refactor-scout | repo-reaper | signal-hive) node scripts/release-test/opt-outs.mjs "$image" "$product" ;;
 esac
 case "$product" in
-  all | repo-reaper) node scripts/release-test/forks.mjs "$image" ;;
+  all | repo-reaper)
+    node scripts/release-test/forks.mjs "$image"
+    node scripts/release-test/reaper-alone.mjs "$image"
+    ;;
 esac
 case "$product" in
   all | refactor-scout) node scripts/release-test/scan-locations.mjs "$image" ;;

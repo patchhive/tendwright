@@ -24,9 +24,10 @@ const started = [];
 
 async function run(product) {
   const name = `${id}-${product}`;
-  const { path, body, found } = JOBS[product];
+  const { prepare, path, body, found } = JOBS[product];
   started.push(name);
   const ask = await startProduct({ image, product, name, options: fakeGithubOptions(id) });
+  if (prepare) await ask(prepare.path, prepare.body);
   const answer = await ask(path, body);
   if (answer.status !== 200 || !found(answer.body)) {
     throw new Error(`wrong answer: ${answer.status} ${JSON.stringify(answer.body).slice(0, 2500)}`);

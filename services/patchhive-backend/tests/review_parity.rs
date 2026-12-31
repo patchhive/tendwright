@@ -8,9 +8,9 @@ use std::{
 };
 
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
-use patchhive_trust_gate_engine::{models::RepoRuleSet, rules::build_rule_packs};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use trust_gate::models::RepoRuleSet;
 
 const KEY: &str = "tg-parity";
 
@@ -153,10 +153,18 @@ async fn the_built_in_review_agrees_with_trust_gate() {
         require_test_for_paths: Vec::new(),
         ..RepoRuleSet::default()
     };
-    let packs = build_rule_packs().into_iter();
+    let packs = http
+        .get(format!("{trust_gate}/rule-packs"))
+        .header("X-API-Key", KEY);
+    let packs: Value = packs.send().await.unwrap().json().await.unwrap();
+    let packs = packs["packs"].as_array().unwrap().iter().map(|pack| {
+        let name = pack["id"].as_str().unwrap().replace('-', "");
+        let rules = serde_json::from_value(pack["rules"].clone()).unwrap();
+        (name, Some(rules))
+    });
     let rules: Vec<_> = [("plain".to_string(), None), ("own".into(), Some(own))]
         .into_iter()
-        .chain(packs.map(|pack| (pack.id.replace('-', ""), Some(pack.rules))))
+        .chain(packs)
         .collect();
     let (mut verdicts, mut reviews) = (BTreeMap::new(), 0);
     for (name, rules) in &rules {

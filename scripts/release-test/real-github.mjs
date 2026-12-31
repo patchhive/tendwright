@@ -95,6 +95,10 @@ function explain({ status, body }) {
 }
 
 const holds = docker("inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", image).match(/^PATCHHIVE_PRODUCTS=(.+)$/m)[1];
+if (holds === "repo-reaper") {
+  console.log("real GitHub: RepoReaper writes and needs an AI, so it is tested only against the fake one");
+  process.exit();
+}
 const facts = await github(`/pulls/${pr.pr_number}`);
 let failed = 0;
 // One at a time, to be gentle with the shared request limit.

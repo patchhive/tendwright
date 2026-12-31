@@ -95,7 +95,7 @@ unchanged: a test-only setting points it at the fake.
 | SignalHive | Finds a repository with stale bugs | passes |
 | TrustGate | Reviews a pull request's diff | passes |
 | VulnTriage | Ranks a vulnerability as "fix now" | passes |
-| RepoReaper | Opens a reviewed draft pull request | **blocked**, see below |
+| RepoReaper | Opens a reviewed draft pull request (`reaper-alone.mjs`) | passes |
 | HiveCore | Starts one job in another product and records its real result | not written |
 
 The first run found a fault that the health check had missed: RefactorScout refused every scan
@@ -105,7 +105,7 @@ from anyone with its key, so where it may scan is a release requirement of its o
 container, including links, `..` paths, `/proc` and the folder with the keys. It also checks a
 wrong key, a saved schedule, and a container with nothing mounted.
 
-The test reads only. It does not cover posting to GitHub, cloning with git, or AI providers.
+Apart from RepoReaper's, which posts, pushes and asks a fake AI, the tests only read.
 Before the first release, each product also runs once against a real test repository.
 
 ## Publication blockers
@@ -119,8 +119,8 @@ Before the first release, each product also runs once against a real test reposi
 | MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | fixed |
 | Separate installs never read the public opt-out list, so they ignore owners who opted out | RepoReaper, SignalHive, RefactorScout | fixed |
 | The registry must serve the public opt-out list at `registry.patchhive.dev`, or RepoReaper writes nothing | RepoReaper, Tendwright | open |
-| RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | open |
-| RepoReaper has no limit of its own on open pull requests | RepoReaper | open |
+| RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | fixed |
+| RepoReaper has no limit of its own on open pull requests | RepoReaper | fixed |
 | RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | fixed |
 | HiveCore can record a refused or failed run as finished, and the approved issue may not be the one fixed | Tendwright | open |
 | A two-repository scan can fail when findings share an id | Tendwright | fixed |
@@ -138,7 +138,7 @@ Each step can ship alone. Nothing is published before step 4.
 | 3. Remaining nine read-only images (done) | Add targets, main jobs and an opt-out check | Every image passes its main job, and SignalHive's and RefactorScout's images refuse an opted-out repository |
 | 4. Release path (done, except the Raspberry Pi) | Version tags per product, one tag for both processors, signatures, scheduled rebuilds, a real-repository check, a run on a Raspberry Pi | A test release installs, updates and rolls back |
 | 5. Publish MergeKeeper | Jeremy approves the first publication | A new user gets a real answer by following only the install page |
-| 6. RepoReaper | Shared TrustGate engine, checks before AI spending, a local pull request limit | The shared engine gives the same verdicts as TrustGate on a set with many safe and warning cases. Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
+| 6. RepoReaper (done) | Shared TrustGate engine, checks before AI spending, a local pull request limit | The shared engine gives the same verdicts as TrustGate on a set with many safe and warning cases. Alone, it opens a reviewed draft pull request on the fake GitHub, and spends nothing when it could not publish |
 | 7. Publish Tendwright | True results for work that HiveCore starts, plus a main-job test for HiveCore | Finished, failed and refused jobs each show as themselves |
 | 8. Review older packaging | Measure real installs and updates of both forms | Jeremy decides what, if anything, to remove |
 

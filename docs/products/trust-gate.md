@@ -315,7 +315,7 @@ All endpoints below are verified against `backend/src/main.rs`. Protected endpoi
 
 | Method | Path | Auth | Description | Request Body | Response |
 |--------|------|------|-------------|-------------|----------|
-| `POST` | `/review` | Required (service dispatch) | Review a pasted unified diff | `{ repo (owner/repo), diff (unified diff text), ai_source (optional), rules (optional RepoRuleSet) }` | `ReviewResult` — full review with findings, files, metrics. `400` on invalid repo/diff. |
+| `POST` | `/review` | Required (service dispatch) | Review a pasted unified diff | `{ repo (owner/repo), diff (unified diff text), ai_source (optional), rules (optional RepoRuleSet), dry_run (default: false) }` | `ReviewResult` — full review with findings, files, metrics. With `dry_run`, the review is not saved and RepoMemory is not told. RepoReaper uses it to check that a review is possible before it spends anything on AI. `400` on invalid repo/diff. |
 | `POST` | `/review/github/pr` | Required (service dispatch) | Fetch and review a GitHub pull request diff | `{ repo, pr_number, ai_source (optional), rules (optional), publish_status (default: true) }` | `ReviewResult`. `400` on invalid repo/PR number. `502` on GitHub fetch failure. |
 | `POST` | `/webhooks/github` | Public (HMAC-verified) | Receive a signed GitHub pull_request webhook | Raw GitHub webhook payload | `{ triggered, event, action, recommendation, review }` on success. `403` if webhook secret not configured. `401` on signature mismatch. | |
 

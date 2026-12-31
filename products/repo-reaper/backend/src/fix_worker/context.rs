@@ -58,7 +58,7 @@ pub async fn clone_issue_repo(
     )
     .await?;
     // The fork's own default branch can be another one, after a rename in the original.
-    git_checkout_remote_branch(&scope.work_path, &base).await?;
+    git_checkout_remote_branch(&scope.work_path, &base, bot_user, bot_token).await?;
     git_branch(&scope.work_path, &scope.branch).await?;
 
     let issue_ctx = gh_get_issue_context(http, &scope.repo, scope.issue_num, Some(bot_token)).await;

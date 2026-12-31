@@ -29,15 +29,15 @@ for (const [path, expected] of [
   ["products/merge-keeper/frontend/src/App.jsx", both],
   ["products/signal-hive/backend/src/lib.rs", [suite, "signalhive"]],
   ["products/signal-hive/frontend/src/App.jsx", [suite, "signalhive"]],
-  // These two have no image of their own.
+  // HiveCore has no image of its own.
   ["products/hive-core/backend/src/lib.rs", [suite]],
-  ["products/repo-reaper/backend/src/lib.rs", [suite]],
+  ["products/repo-reaper/backend/src/lib.rs", [suite, "reporeaper"]],
   ["crates/patchhive-product-core/src/auth.rs", all],
-  ["crates/patchhive-github-pr/src/client.rs", [suite, "mergekeeper", "reviewbee", "trustgate"]],
+  ["crates/patchhive-github-pr/src/client.rs", [suite, "mergekeeper", "reporeaper", "reviewbee", "trustgate"]],
   ["crates/patchhive-github-security/src/lib.rs", [suite, "deptriage", "vulntriage"]],
-  ["crates/patchhive-trust-gate-engine/src/review.rs", [suite, "trustgate"]],
+  ["crates/patchhive-trust-gate-engine/src/review.rs", [suite, "reporeaper", "trustgate"]],
   ["packages/ui/src/index.js", all],
-  ["packages/ai-models/src/index.js", [suite]],
+  ["packages/ai-models/src/index.js", [suite, "reporeaper"]],
   ["services/patchhive-backend/src/routes.rs", all],
   ["services/patchhive-launcher/src/main.rs", []],
   ["docker/tendwright.Dockerfile", all],
@@ -56,7 +56,7 @@ for (const [path, expected] of [
 test("a locked version matters only to the images that use it", () => {
   const lock = readLock => file => writeFileSync(file, readLock(readFileSync(file, "utf8")));
   const bump = name => lock(text => text.replace(new RegExp(`(name = "${name}"\\nversion = )"[^"]+"`), '$1"99.0.0"'));
-  assert.deepEqual(affected("Cargo.lock", bump("glob")), [suite, "trustgate"]);
+  assert.deepEqual(affected("Cargo.lock", bump("glob")), [suite, "reporeaper", "trustgate"]);
   assert.deepEqual(affected("Cargo.lock", bump("rusqlite")), all);
 });
 

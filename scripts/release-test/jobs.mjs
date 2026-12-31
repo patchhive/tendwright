@@ -1,9 +1,8 @@
 // What each product is for, as one request that a fake or real GitHub can answer.
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { docker } from "./container.mjs";
+import { NODE_IMAGE, TEAM } from "./forge.mjs";
 
-const NODE_IMAGE = readFileSync("docker/tendwright.Dockerfile", "utf8").match(/^ARG NODE_IMAGE=(.+)$/m)[1];
 const FAKE_HOST = "github.test";
 const repo = "acme/calc";
 const pr = { repo, pr_number: 7 };
@@ -43,6 +42,13 @@ export const JOBS = {
     body: { repo, merged_pr_limit: 10, issue_limit: 10, since_days: 180 },
     found: result => result.entries.length > 0,
   },
+  // It opens a pull request in reaper-alone.mjs. This job only looks for work and scores it.
+  "repo-reaper": {
+    prepare: { path: "/agents", body: { agents: TEAM } },
+    path: "/dry-run",
+    body: { language: "rust", min_stars: 1, max_repos: 1 },
+    found: stream => /Found 2 scored issues; 2 meet/.test(stream),
+  },
   "review-bee": {
     path: "/review/github/pr",
     body: pr,
@@ -79,5 +85,8 @@ export const fakeGithubOptions = id => [
   "--env", `PATCHHIVE_TEST_GITHUB_API_URL=http://${FAKE_HOST}`,
   "--env", `PATCHHIVE_OPT_OUT_FEED_URL=http://${FAKE_HOST}/opt-outs`,
   "--env", "PATCHHIVE_GITHUB_TOKEN_RO=release-test",
+  "--env", "REPO_REAPER_GITHUB_TOKEN_RW=release-test",
+  "--env", `OPENAI_BASE_URL=http://${FAKE_HOST}/v1`,
+  "--env", "PROVIDER_API_KEY=release-test",
   "--volume", `${resolve("crates")}:/checkouts:ro`,
 ];
