@@ -33,8 +33,8 @@ HiveCore trusted repositories, and hierarchical PR budgets is recorded
 in [HiveCore repository safety and PR budgets](hivecore-repository-safety-and-pr-budgets.md).
 Local repository policy, trusted-repository enforcement, and atomic hierarchical
 PR budgets are implemented, and so is the registry service that verifies and lists
-public opt-outs. Hosting it at `registry.patchhive.dev` and the `patchhive.dev` form
-remain future work.
+public opt-outs, with a page where owners sign in with GitHub. It still has to be put online:
+see [Hosting the registry](registry-hosting.md).
 
 ## 2. Reputation And Output Limits
 

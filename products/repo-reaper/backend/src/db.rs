@@ -1220,16 +1220,35 @@ pub async fn repository_is_excluded(repo: &str) -> Result<bool> {
 /// Why RepoReaper may not write to this repository now, if so.
 ///
 /// An unreadable answer is a refusal.
-pub async fn github_write_refusal(repo: &str) -> Option<String> {
+pub async fn github_write_refusal(http: &reqwest::Client, repo: &str) -> Option<String> {
     if let Some(reason) = opt_out_list_refusal().await {
         return Some(reason);
     }
     match repository_is_excluded(repo).await {
-        Ok(false) => None,
+        Ok(false) => unlisted_write_refusal(http, repo).await,
         Ok(true) => Some(format!(
             "{repo} opted out or is on this install's denylist. Nothing is written there."
         )),
         Err(error) => Some(format!("Could not read the repository policy: {error:#}")),
+    }
+}
+
+/// Why RepoReaper may not write to this repository without the public opt-out list, if so.
+///
+/// An install that switched the list off cannot know who opted out. An operator's allowlist
+/// says nothing about the owner's wish, so only GitHub's word on who administers it counts.
+pub async fn unlisted_write_refusal(http: &reqwest::Client, repo: &str) -> Option<String> {
+    if !patchhive_product_core::opt_out_list::switched_off() {
+        return None;
+    }
+    match crate::github::administers(http, repo).await {
+        Ok(true) => None,
+        Ok(false) => Some(format!(
+            "The public opt-out list is switched off, and RepoReaper's GitHub account does not administer {repo}. Nothing is written there."
+        )),
+        Err(error) => Some(format!(
+            "The public opt-out list is switched off, and GitHub did not say who administers {repo}: {error:#}"
+        )),
     }
 }
 

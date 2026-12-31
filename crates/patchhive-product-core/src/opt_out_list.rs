@@ -61,7 +61,9 @@ pub struct OptOutListStatus {
     pub current: bool,
 }
 
-fn switched_off() -> bool {
+/// True when the operator turned the list off. A product that writes to GitHub may then write
+/// only where its own account is an administrator.
+pub fn switched_off() -> bool {
     std::env::var(SWITCH).is_ok_and(|value| value.trim().eq_ignore_ascii_case("off"))
 }
 
@@ -126,7 +128,7 @@ fn startup_check(db_path: &Path) -> StartupCheck {
     };
     if switched_off() {
         return StartupCheck::warn(format!(
-            "{SWITCH}=off, so this install does not read new public opt-outs. The ones it already has still count."
+            "{SWITCH}=off, so this install does not read new public opt-outs. The ones it already has still count, and RepoReaper writes only to repositories that its GitHub account administers."
         ))
         .with_identity(CHECK, "off");
     }
@@ -327,7 +329,8 @@ pub fn status(conn: &Connection) -> Result<Option<OptOutListStatus>> {
 
 /// Why nothing may be written to GitHub now, if so.
 ///
-/// This is about the list as a whole. Ask [`repo_policy`] about one repository.
+/// This is about the list as a whole. Ask [`repo_policy`] about one repository, and see
+/// [`switched_off`] for an install without the list.
 pub fn write_refusal(conn: &Connection) -> Result<Option<String>> {
     if switched_off() {
         return Ok(None);

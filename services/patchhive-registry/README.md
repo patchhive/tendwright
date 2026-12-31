@@ -28,13 +28,21 @@ The SQLite database defaults to `patchhive-registry.db`. Override it with:
 PATCHHIVE_REGISTRY_DB_PATH=/tmp/patchhive-registry.db cargo run
 ```
 
+On an address that other machines can reach, installs can register only with the key in
+`PATCHHIVE_REGISTRY_REGISTRATION_KEY`. Without one, registration is closed and everything
+else works.
+
+To host it, with a certificate and a daily copy of the database, see
+[Hosting the registry](../../docs/registry-hosting.md).
+
 Set `PATCHHIVE_REGISTRY_OPT_OUT_SYNC_KEY` to a machine-random secret before
 exposing the keyed opt-out feed. An install that reads it uses the same value as
 `PATCHHIVE_OPT_OUT_SYNC_KEY`. The public list needs no key.
 
 ## API
 
-- `GET /health`
+- `GET /health` — 503 when the database cannot be read
+- `GET /opt-out` — the page where owners opt out by signing in with GitHub
 - `POST /v1/installs/register`
 - `POST /v1/installs/:install_id/heartbeat`
 - `POST /v1/installs/:install_id/smoke`

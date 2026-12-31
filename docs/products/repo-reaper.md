@@ -507,7 +507,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `REAPER_MAX_ACTIVE_WORKERS` | ❌ | `3` | Process-wide cap shared by manual, scheduled, webhook, patch, and test workers |
 | `REAPER_MAX_OPEN_PRS_PER_OWNER` | ❌ | `3` | Open pull requests per repository owner when HiveCore is not set up |
 | `WEBHOOK_SECRET` | ❌ | — | GitHub webhook secret |
-| `PATCHHIVE_OPT_OUT_LIST` | ❌ | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. Shown as a warning in the startup checks |
+| `PATCHHIVE_OPT_OUT_LIST` | ❌ | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. RepoReaper then writes only to repositories that its GitHub account administers. Shown as a warning in the startup checks |
 | `REAPER_API_KEY_HASH` | ❌ | — | Pre-seeded auth hash (else UI generates) |
 | `REAPER_SERVICE_TOKEN_HASH` | ❌ | — | Service-token hash for HiveCore |
 | `REAPER_ENCRYPTION_KEY` | ❌ | — | Encrypt active-team API keys and bot token overrides in SQLite |

@@ -1,11 +1,15 @@
 use anyhow::Result;
 
-use crate::{config::Config, db::RegistryStore};
+use crate::{
+    config::{Config, Registration, SignIn},
+    db::RegistryStore,
+};
 
 pub struct AppState {
     pub store: RegistryStore,
-    pub registration_key: Option<String>,
+    pub registration: Registration,
     pub opt_out_sync_key: Option<String>,
+    pub sign_in: Option<SignIn>,
     pub http: reqwest::Client,
 }
 
@@ -15,8 +19,9 @@ impl AppState {
         store.init()?;
         Ok(Self {
             store,
-            registration_key: config.registration_key,
+            registration: config.registration,
             opt_out_sync_key: config.opt_out_sync_key,
+            sign_in: config.sign_in,
             http: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
                 .build()?,

@@ -118,7 +118,7 @@ Before the first release, each product also runs once against a real test reposi
 | ARM64 not run on a real Raspberry Pi | the claim of Pi support | open |
 | MergeKeeper counts its own GitHub status and can hold itself | MergeKeeper, Tendwright | fixed |
 | Separate installs never read the public opt-out list, so they ignore owners who opted out | RepoReaper, SignalHive, RefactorScout | fixed |
-| The registry must serve the public opt-out list at `registry.patchhive.dev`, or RepoReaper writes nothing | RepoReaper, Tendwright | open |
+| The registry must serve the public opt-out list at `registry.patchhive.dev`, or RepoReaper writes nothing | RepoReaper, Tendwright | open: ready to host, see [Hosting the registry](../registry-hosting.md) |
 | RepoReaper alone pays for a fix, then cannot publish it | RepoReaper | fixed |
 | RepoReaper has no limit of its own on open pull requests | RepoReaper | fixed |
 | RepoReaper can work from an old copy of a fork | RepoReaper, Tendwright | fixed |

@@ -1,0 +1,49 @@
+:root {
+  color-scheme: light dark;
+  --page: #f6f8f7; --card: #ffffff; --ink: #14211f; --soft: #4d5f5b; --line: #cbd8d4;
+  --teal: #0b7468; --teal-ink: #ffffff; --gold: #b7791f; --good: #0b7468; --bad: #b3362b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b1312; --card: #121f1d; --ink: #e8f1ee; --soft: #9fb3ae; --line: #27403b;
+    --teal: #2fc4ae; --teal-ink: #06211d; --gold: #f0b03c; --good: #2fc4ae; --bad: #ff8a7a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+header, main, footer { max-width: 60rem; margin: 0 auto; padding: 0 1.25rem; }
+header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem;
+  padding-top: 1.1rem; padding-bottom: 1.1rem; border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: .7rem; color: var(--ink); font-weight: 650; text-decoration: none; }
+.brand b { color: var(--gold); font-weight: 650; }
+nav { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
+nav a { color: var(--soft); text-decoration: none; }
+nav a:hover { color: var(--ink); text-decoration: underline; }
+a { color: var(--teal); }
+h1 { margin: 2.6rem 0 .6rem; font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+h2 { margin: 2.4rem 0 .5rem; font-size: 1.2rem; }
+main > p, main > ul { max-width: 42rem; }
+li { margin: .45rem 0; }
+li::marker { color: var(--gold); }
+.lead { color: var(--soft); font-size: 1.12rem; }
+.card { max-width: 42rem; margin: 1.6rem 0; padding: 1.4rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.card.good { border-color: var(--good); }
+.card.bad { border-color: var(--bad); }
+label { display: block; font-weight: 600; margin-bottom: .4rem; }
+input {
+  width: 100%; padding: .7rem .8rem; font: inherit; color: var(--ink); background: var(--page);
+  border: 1px solid var(--soft); border-radius: 8px;
+}
+.actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+button {
+  padding: .7rem 1.2rem; font: inherit; font-weight: 600; cursor: pointer;
+  color: var(--teal-ink); background: var(--teal); border: 1px solid var(--teal); border-radius: 8px;
+}
+button.quiet { color: var(--ink); background: transparent; border-color: var(--soft); }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+footer { margin-top: 4rem; padding-top: 1.2rem; padding-bottom: 2.5rem; color: var(--soft); font-size: .92rem; border-top: 1px solid var(--line); }

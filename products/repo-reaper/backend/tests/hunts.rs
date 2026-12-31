@@ -170,7 +170,9 @@ async fn a_busy_database_loses_nothing(night: &Night) {
     let ((), shown) = tokio::join!(
         async {
             until(|| !night.world().held.is_empty()).await;
-            let refusal = db::github_write_refusal("acme/full").await.unwrap();
+            let refusal = db::github_write_refusal(&night.state.http, "acme/full")
+                .await
+                .unwrap();
             assert!(refusal.contains("Could not read"), "{refusal}");
             let lost = "could not save an attempt on acme/full#1, so it is not made";
             until(|| String::from_utf8_lossy(&LOG.lock().unwrap()).contains(lost)).await;

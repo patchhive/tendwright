@@ -44,7 +44,8 @@ GET    /v1/sync/repository-opt-outs
 ```
 
 The first two verify the presented GitHub identity and current administrator access. A
-private repository is refused, because the list is public.
+private repository is refused, because the list is public. `/opt-out` is the page for people: it
+signs them in with GitHub, does the same check, and gives the token back.
 
 Every product except RepoMemory, alone or in Tendwright, reads the public list itself
 (`crates/patchhive-product-core/src/opt_out_list.rs`):
@@ -56,7 +57,8 @@ Every product except RepoMemory, alone or in Tendwright, reads the public list i
 - RepoReaper writes nothing to GitHub without a list from the last 24 hours. Before its first
   successful read it therefore writes nothing at all. Products that only read go on, with a
   warning in their startup checks.
-- `PATCHHIVE_OPT_OUT_LIST=off` turns this off, and the startup checks say so.
+- `PATCHHIVE_OPT_OUT_LIST=off` turns this off, and the startup checks say so. RepoReaper then
+  writes only to repositories that its GitHub account administers.
 
 The keyed `/v1/sync` feed holds the full record. It remains for installs older than the
 public list.

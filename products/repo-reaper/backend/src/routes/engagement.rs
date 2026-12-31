@@ -142,6 +142,14 @@ async fn reply(
             reason,
         ));
     }
+    if let Some(reason) = crate::db::unlisted_write_refusal(&state.http, &request.repository).await
+    {
+        return Err(api_error(
+            StatusCode::FORBIDDEN,
+            "repository_blocked",
+            reason,
+        ));
+    }
 
     let policy = check_repository_policy(
         &state.http,

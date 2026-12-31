@@ -186,7 +186,7 @@ pub async fn publish_pull_request(
         change,
         reviewed_diff,
     } = input;
-    if let Some(reason) = crate::db::github_write_refusal(&scope.repo).await {
+    if let Some(reason) = crate::db::github_write_refusal(http, &scope.repo).await {
         return Err(anyhow::anyhow!(reason));
     }
     let confidence = change.confidence();

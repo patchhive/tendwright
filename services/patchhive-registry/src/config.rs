@@ -1,44 +1,141 @@
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+use reqwest::Url;
 use std::{net::SocketAddr, path::PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub db_path: PathBuf,
-    pub registration_key: Option<String>,
+    pub registration: Registration,
     pub opt_out_sync_key: Option<String>,
+    /// Without it, the opt-out page says that signing in is not possible yet.
+    pub sign_in: Option<SignIn>,
+}
+
+/// Who may register an install.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Registration {
+    /// Only for a registry that nobody but this machine can reach.
+    Open,
+    WithKey(String),
+    Closed,
+}
+
+/// The GitHub OAuth app that repository owners sign in with.
+#[derive(Clone)]
+pub struct SignIn {
+    pub client_id: String,
+    pub client_secret: String,
+    /// Where visitors reach this registry, such as `https://tendwright.patchhive.dev`.
+    pub public_url: Url,
+}
+
+impl std::fmt::Debug for SignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SignIn({} at {})", self.client_id, self.public_url)
+    }
+}
+
+const PUBLIC_URL: &str = "PATCHHIVE_REGISTRY_PUBLIC_URL";
+const CLIENT_ID: &str = "PATCHHIVE_REGISTRY_GITHUB_CLIENT_ID";
+const CLIENT_SECRET: &str = "PATCHHIVE_REGISTRY_GITHUB_CLIENT_SECRET";
+
+fn setting(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let bind_addr = std::env::var("PATCHHIVE_REGISTRY_BIND_ADDR")
-            .unwrap_or_else(|_| "127.0.0.1:8130".to_string())
-            .parse::<SocketAddr>()
-            .context("PATCHHIVE_REGISTRY_BIND_ADDR must be a socket address")?;
-
-        let db_path = std::env::var("PATCHHIVE_REGISTRY_DB_PATH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("patchhive-registry.db"));
-
-        let registration_key = std::env::var("PATCHHIVE_REGISTRY_REGISTRATION_KEY")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
-        let opt_out_sync_key = std::env::var("PATCHHIVE_REGISTRY_OPT_OUT_SYNC_KEY")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
-        if !bind_addr.ip().is_loopback() && registration_key.is_none() {
-            anyhow::bail!(
-                "PATCHHIVE_REGISTRY_REGISTRATION_KEY is required for a non-loopback registry"
-            );
-        }
-
+        let bind_addr = Self::bind_addr()?;
+        let registration = match setting("PATCHHIVE_REGISTRY_REGISTRATION_KEY") {
+            Some(key) => Registration::WithKey(key),
+            None if bind_addr.ip().is_loopback() => Registration::Open,
+            None => Registration::Closed,
+        };
         Ok(Self {
             bind_addr,
-            db_path,
-            registration_key,
-            opt_out_sync_key,
+            db_path: Self::db_path(),
+            registration,
+            opt_out_sync_key: setting("PATCHHIVE_REGISTRY_OPT_OUT_SYNC_KEY"),
+            sign_in: sign_in(
+                setting(PUBLIC_URL),
+                setting(CLIENT_ID),
+                setting(CLIENT_SECRET),
+            )?,
         })
+    }
+
+    pub fn bind_addr() -> Result<SocketAddr> {
+        setting("PATCHHIVE_REGISTRY_BIND_ADDR")
+            .unwrap_or_else(|| "127.0.0.1:8130".to_string())
+            .parse()
+            .context("PATCHHIVE_REGISTRY_BIND_ADDR must be a socket address")
+    }
+
+    pub fn db_path() -> PathBuf {
+        setting("PATCHHIVE_REGISTRY_DB_PATH")
+            .unwrap_or_else(|| "patchhive-registry.db".to_string())
+            .into()
+    }
+}
+
+/// A half-made setup is an error, so that it is noticed before an owner tries to sign in.
+fn sign_in(
+    public_url: Option<String>,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+) -> Result<Option<SignIn>> {
+    let (client_id, client_secret) = match (client_id, client_secret) {
+        (None, None) => return Ok(None),
+        (Some(id), Some(secret)) => (id, secret),
+        _ => anyhow::bail!("Set both {CLIENT_ID} and {CLIENT_SECRET}, or neither"),
+    };
+    let public_url = public_url
+        .with_context(|| format!("{PUBLIC_URL} is required for signing in with GitHub"))?;
+    let public_url =
+        Url::parse(&public_url).with_context(|| format!("{PUBLIC_URL} is not an address"))?;
+    let private_host = public_url
+        .host_str()
+        .is_some_and(|host| matches!(host, "localhost" | "127.0.0.1") || host.ends_with(".test"));
+    ensure!(
+        public_url.scheme() == "https" || (public_url.scheme() == "http" && private_host),
+        "{PUBLIC_URL} must start with https://"
+    );
+    ensure!(
+        public_url.path() == "/" && public_url.query().is_none(),
+        "{PUBLIC_URL} must have no path"
+    );
+    Ok(Some(SignIn {
+        client_id,
+        client_secret,
+        public_url,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_half_made_sign_in_is_an_error() {
+        let some = |value: &str| Some(value.to_string());
+        assert!(sign_in(some("https://a.example"), None, None)
+            .unwrap()
+            .is_none());
+        assert!(sign_in(some("https://a.example"), some("id"), some("s"))
+            .unwrap()
+            .is_some());
+        for (url, id, secret) in [
+            (some("https://a.example"), some("id"), None),
+            (some("https://a.example"), None, some("s")),
+            (None, some("id"), some("s")),
+            (some("http://a.example"), some("id"), some("s")),
+            (some("https://a.example/registry"), some("id"), some("s")),
+        ] {
+            assert!(sign_in(url.clone(), id, secret).is_err(), "{url:?}");
+        }
     }
 }

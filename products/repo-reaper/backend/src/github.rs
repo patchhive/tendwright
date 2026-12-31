@@ -99,13 +99,21 @@ async fn gh_find(http: &Client, path: &str, token: Option<&str>) -> Result<Optio
     }
 }
 
+/// Whether GitHub names RepoReaper's account as an administrator of the repository.
+pub async fn administers(http: &Client, repo: &str) -> Result<bool> {
+    let token = repo_reaper_github_token()
+        .ok_or_else(|| anyhow!("there is no GitHub token that can write"))?;
+    let repository = gh_get(http, &format!("/repos/{repo}"), &[], Some(&token)).await?;
+    Ok(repository["permissions"]["admin"] == true)
+}
+
 /// The last check before GitHub. A run can take long enough for an owner to opt out during it.
-async fn refuse_unwanted_write(path: &str) -> Result<()> {
+async fn refuse_unwanted_write(http: &Client, path: &str) -> Result<()> {
     let mut parts = path.trim_start_matches("/repos/").split('/');
     let (Some(owner), Some(name)) = (parts.next(), parts.next()) else {
         return Err(anyhow!("GitHub write path {path} names no repository"));
     };
-    match crate::db::github_write_refusal(&format!("{owner}/{name}")).await {
+    match crate::db::github_write_refusal(http, &format!("{owner}/{name}")).await {
         Some(reason) => Err(anyhow!(reason)),
         None => Ok(()),
     }
@@ -117,7 +125,7 @@ pub async fn gh_post(
     body: &Value,
     token: Option<&str>,
 ) -> Result<Value> {
-    refuse_unwanted_write(path).await?;
+    refuse_unwanted_write(http, path).await?;
     let resp = http
         .post(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
@@ -155,7 +163,7 @@ pub async fn gh_patch(
     body: &Value,
     token: Option<&str>,
 ) -> Result<Value> {
-    refuse_unwanted_write(path).await?;
+    refuse_unwanted_write(http, path).await?;
     let resp = http
         .patch(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)

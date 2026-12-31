@@ -18,8 +18,9 @@ so HiveCore should collect local state, sanitize it, and publish only the
 allowed registry snapshot. The Registry is not the brain. It is the public
 evidence and policy relay. A local Tendwright installation keeps working when the
 Registry is unavailable, with one exception: RepoReaper writes nothing to GitHub
-without a public opt-out list from the last 24 hours, unless
-`PATCHHIVE_OPT_OUT_LIST=off`.
+without a public opt-out list from the last 24 hours. With
+`PATCHHIVE_OPT_OUT_LIST=off` it needs no list, but writes only to repositories that
+its GitHub account administers.
 
 ## Why This Fits PatchHive
 
@@ -129,7 +130,9 @@ they are not hidden to improve a score.
 The hosted-service MVP currently implements install registration,
 per-install update credentials, authenticated heartbeat and smoke ingestion,
 sanitized public-demo reads, GitHub-verified repository-owner opt-out
-assertions/revocations, the public opt-out list, and the keyed opt-out feed.
+assertions/revocations, the page where owners make them by signing in with GitHub,
+the public opt-out list, and the keyed opt-out feed. [Hosting the
+registry](registry-hosting.md) explains how to put it online.
 
 It does not yet implement HiveCore publishing, contribution ingestion and
 GitHub reconciliation, verified PR statistics, unlisted profiles, credential

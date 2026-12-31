@@ -304,7 +304,8 @@ for the chosen deployment. They do not become local sandbox blockers merely
 because they are absent, but neither may a deployment claim webhook or
 public-link coverage without them. The public opt-out list does block Phase B:
 RepoReaper writes nothing to GitHub without a list from the last 24 hours.
-`PATCHHIVE_OPT_OUT_LIST=off` lifts that and gives up public opt-out coverage.
+With `PATCHHIVE_OPT_OUT_LIST=off` it works without the list, and then writes only to repositories
+that its GitHub account administers.
 
 This readiness gate is required before further autonomous-loop development.
 After it and the export/release script audit pass, prove the loop in two phases
