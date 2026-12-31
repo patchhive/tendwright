@@ -1424,51 +1424,47 @@ pub async fn fix_one(job: FixIssueJob) {
         ))
         .await;
 
-    let trust_gate_review = match patchhive_product_core::trust_gate::require_safe_review(
-        &http,
-        &scope.repo,
-        &final_diff,
-        "repo-reaper",
-    )
-    .await
-    {
-        Ok(review) => review,
-        Err(error) => {
-            let reason = if error.is::<PublicationBlocked>() {
-                "trust_gate_blocked"
-            } else {
-                "trust_gate_unavailable"
-            };
-            let detail = format!("TrustGate blocked publication: {error:#}");
-            artifact(
-                &params.run_id,
-                &attempt_id,
-                "policy",
-                "trust_gate.blocked",
-                "blocked",
-                &detail,
-                json!({"repo": scope.repo}),
-            );
-            update_issue_status_comment(
-                &http,
-                &issue,
-                &scope,
-                &bot_token,
-                issue_comment_held(&issue, &params.run_id, &attempt_id, reason),
-            )
-            .await;
-            attempt_finisher
-                .skipped_with_error(
-                    reason,
-                    Some(&detail),
-                    cost,
-                    Some(&smith_review.final_patch),
-                    confidence,
+    let trust_gate_review =
+        match crate::review::require_safe_review(&http, &scope.repo, &final_diff, "repo-reaper")
+            .await
+        {
+            Ok(review) => review,
+            Err(error) => {
+                let reason = if error.is::<PublicationBlocked>() {
+                    "trust_gate_blocked"
+                } else {
+                    "trust_gate_unavailable"
+                };
+                let detail = format!("TrustGate blocked publication: {error:#}");
+                artifact(
+                    &params.run_id,
+                    &attempt_id,
+                    "policy",
+                    "trust_gate.blocked",
+                    "blocked",
+                    &detail,
+                    json!({"repo": scope.repo}),
+                );
+                update_issue_status_comment(
+                    &http,
+                    &issue,
+                    &scope,
+                    &bot_token,
+                    issue_comment_held(&issue, &params.run_id, &attempt_id, reason),
                 )
                 .await;
-            return;
-        }
-    };
+                attempt_finisher
+                    .skipped_with_error(
+                        reason,
+                        Some(&detail),
+                        cost,
+                        Some(&smith_review.final_patch),
+                        confidence,
+                    )
+                    .await;
+                return;
+            }
+        };
     artifact(
         &params.run_id,
         &attempt_id,

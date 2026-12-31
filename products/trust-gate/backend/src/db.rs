@@ -3,6 +3,7 @@ use chrono::Utc;
 use once_cell::sync::Lazy;
 use patchhive_product_core::repo_policy;
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
+use patchhive_trust_gate_engine::store;
 use rusqlite::{params, OptionalExtension};
 
 use crate::models::{
@@ -45,32 +46,14 @@ pub fn normalize_repo_name(repo: &str) -> Option<String> {
 pub fn init_db() -> Result<()> {
     let conn = connect()?;
     repo_policy::init_and_migrate(&conn, "trust-gate")?;
+    store::init(&conn)?;
     conn.execute_batch(
         r#"
-        CREATE TABLE IF NOT EXISTS rule_sets (
-          repo TEXT PRIMARY KEY,
-          rules_json TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
-        );
-
         CREATE TABLE IF NOT EXISTS report_templates (
           repo TEXT PRIMARY KEY,
           templates_json TEXT NOT NULL,
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS reviews (
-          id TEXT PRIMARY KEY,
-          repo TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          ai_source TEXT NOT NULL,
-          recommendation TEXT NOT NULL,
-          risk_score INTEGER NOT NULL,
-          files_changed INTEGER NOT NULL,
-          summary TEXT NOT NULL,
-          review_json TEXT NOT NULL
         );
         "#,
     )
@@ -84,76 +67,19 @@ pub fn repo_scope_policy() -> Result<patchhive_product_core::scope_policy::RepoS
 }
 
 pub fn save_rules(repo: &str, rules: &RepoRuleSet) -> Result<()> {
-    let conn = connect()?;
-    let now = Utc::now().to_rfc3339();
-    let rules_json = serde_json::to_string(rules).context("failed to serialize rule set")?;
-
-    conn.execute(
-        r#"
-        INSERT INTO rule_sets (repo, rules_json, created_at, updated_at)
-        VALUES (?1, ?2, ?3, ?4)
-        ON CONFLICT(repo) DO UPDATE SET
-          rules_json = excluded.rules_json,
-          updated_at = excluded.updated_at
-        "#,
-        params![repo, rules_json, now, now],
-    )
-    .context("failed to save TrustGate rule set")?;
-
-    Ok(())
+    store::save_rules(&*connect()?, repo, rules)
 }
 
 pub fn list_rules() -> Result<Vec<SavedRuleSet>> {
-    let conn = connect()?;
-    let mut stmt = conn.prepare(
-        "SELECT repo, rules_json, created_at, updated_at FROM rule_sets ORDER BY updated_at DESC",
-    )?;
-
-    let rows = stmt.query_map([], |row| {
-        let repo: String = row.get(0)?;
-        let rules_json: String = row.get(1)?;
-        let created_at: String = row.get(2)?;
-        let updated_at: String = row.get(3)?;
-        Ok((repo, rules_json, created_at, updated_at))
-    })?;
-
-    rows.into_iter()
-        .map(|row| {
-            let (repo, rules_json, created_at, updated_at) = row?;
-            let rules = serde_json::from_str::<RepoRuleSet>(&rules_json)
-                .context("failed to parse rule set")?;
-            Ok(SavedRuleSet {
-                repo,
-                rules,
-                created_at,
-                updated_at,
-            })
-        })
-        .collect()
+    store::list_rules(&*connect()?)
 }
 
 pub fn get_rules(repo: &str) -> Result<Option<RepoRuleSet>> {
-    let conn = connect()?;
-    let rules_json: Option<String> = conn
-        .query_row(
-            "SELECT rules_json FROM rule_sets WHERE repo = ?1",
-            params![repo],
-            |row| row.get(0),
-        )
-        .optional()?;
-
-    rules_json
-        .map(|value| {
-            serde_json::from_str::<RepoRuleSet>(&value).context("failed to parse rule set")
-        })
-        .transpose()
+    store::get_rules(&*connect()?, repo)
 }
 
 pub fn delete_rules(repo: &str) -> Result<()> {
-    let conn = connect()?;
-    conn.execute("DELETE FROM rule_sets WHERE repo = ?1", params![repo])
-        .context("failed to delete TrustGate rule set")?;
-    Ok(())
+    store::delete_rules(&*connect()?, repo)
 }
 
 pub fn save_report_templates(repo: &str, templates: &ReportTemplateSet) -> Result<()> {
@@ -235,30 +161,7 @@ pub fn delete_report_templates(repo: &str) -> Result<()> {
 }
 
 pub fn save_review(review: &ReviewResult) -> Result<()> {
-    let conn = connect()?;
-    let review_json = serde_json::to_string(review).context("failed to serialize review")?;
-
-    conn.execute(
-        r#"
-        INSERT INTO reviews (
-          id, repo, created_at, ai_source, recommendation, risk_score, files_changed, summary, review_json
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-        "#,
-        params![
-            review.id,
-            review.repo,
-            review.created_at,
-            review.ai_source,
-            review.recommendation,
-            i64::from(review.risk_score),
-            i64::from(review.metrics.files_changed),
-            review.summary,
-            review_json
-        ],
-    )
-    .context("failed to save TrustGate review")?;
-
-    Ok(())
+    store::save_review(&*connect()?, review)
 }
 
 pub fn list_reviews() -> Result<Vec<ReviewHistoryItem>> {
@@ -326,18 +229,7 @@ pub fn list_reviews() -> Result<Vec<ReviewHistoryItem>> {
 }
 
 pub fn get_review(id: &str) -> Result<Option<ReviewResult>> {
-    let conn = connect()?;
-    let review_json: Option<String> = conn
-        .query_row(
-            "SELECT review_json FROM reviews WHERE id = ?1",
-            params![id],
-            |row| row.get(0),
-        )
-        .optional()?;
-
-    review_json
-        .map(|value| serde_json::from_str::<ReviewResult>(&value).context("failed to parse review"))
-        .transpose()
+    store::get_review(&*connect()?, id)
 }
 
 pub fn review_count() -> usize {

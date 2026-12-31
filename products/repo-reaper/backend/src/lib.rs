@@ -45,6 +45,8 @@ pub mod fix_worker;
 pub mod git_ops;
 pub mod github;
 pub mod pipeline;
+pub mod readiness;
+pub mod review;
 pub mod routes;
 pub mod startup;
 pub mod state;
@@ -231,6 +233,7 @@ pub fn router() -> Router {
         .merge(routes::config::router())
         .merge(routes::history::router())
         .merge(routes::engagement::router())
+        .merge(routes::review_rules::router())
         .merge(routes::webhook::router())
         .layer(middleware::from_fn(auth::auth_middleware))
         .layer(middleware::from_fn(rate_limit_middleware))

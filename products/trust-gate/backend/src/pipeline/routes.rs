@@ -114,6 +114,9 @@ pub async fn review(
         None,
     )
     .await;
+    if body.dry_run {
+        return Ok(Json(review));
+    }
     crate::db::save_review(&review).map_err(|err| {
         api_error(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,

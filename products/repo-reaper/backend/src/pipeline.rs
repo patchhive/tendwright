@@ -183,7 +183,7 @@ struct FixWaveInput<'a> {
     state: &'a AppState,
     req: &'a RunRequest,
     tx: &'a mpsc::Sender<Result<Event, Infallible>>,
-    team: &'a RunTeam,
+    pools: Arc<FixAgentPools>,
     fixable: &'a [Value],
     run_id: &'a str,
     run_cost: &'a Arc<AtomicI64>,
@@ -501,7 +501,7 @@ async fn run_fix_wave(input: FixWaveInput<'_>) -> usize {
         state,
         req,
         tx,
-        team,
+        pools,
         fixable,
         run_id,
         run_cost,
@@ -512,12 +512,7 @@ async fn run_fix_wave(input: FixWaveInput<'_>) -> usize {
     } = input;
     let sem = Arc::new(Semaphore::new(req.concurrency));
     let context = FixRunContext {
-        agents: Arc::new(FixAgentPools {
-            judges: team.judges.clone(),
-            reapers: team.reapers.clone(),
-            smiths: team.smiths.clone(),
-            gatekeepers: team.gatekeepers.clone(),
-        }),
+        agents: pools,
         sem,
         process_sem: state.process_worker_semaphore.clone(),
         params: FixParams {
@@ -1104,6 +1099,16 @@ pub async fn execute_run(
         let _ = tx.send(sse("done", json!({"total_fixed":0}))).await;
         return Err("No agents configured".into());
     };
+    let pools = Arc::new(FixAgentPools {
+        judges: team.judges.clone(),
+        reapers: team.reapers.clone(),
+        smiths: team.smiths.clone(),
+        gatekeepers: team.gatekeepers.clone(),
+    });
+    if let Some(reason) = crate::readiness::hunt_refusal(&http, &pools).await {
+        let _ = tx.send(sse("error", json!({ "msg": reason }))).await;
+        return Err(reason);
+    }
 
     let filters = load_filters().await;
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
@@ -1171,7 +1176,7 @@ pub async fn execute_run(
         state: &state,
         req: &req,
         tx: &tx,
-        team: &team,
+        pools,
         fixable: &fixable,
         run_id: &run_id,
         run_cost: &run_cost,

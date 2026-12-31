@@ -1,6 +1,6 @@
 pub use patchhive_trust_gate_engine::models::{
     FileAssessment, GitHubReportOutcome, GitHubReviewContext, RepoRuleSet, ReviewFinding,
-    ReviewMetricSummary, ReviewResult, RulePack,
+    ReviewMetricSummary, ReviewResult, RulePack, SavedRuleSet,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,14 +26,6 @@ fn default_check_text_template() -> String {
 
 fn default_comment_template() -> String {
     "## {{emoji}} TrustGate: {{recommendation_upper}}\n\n{{summary}}\n\n### Risk snapshot\n- Risk score: **{{risk_score}}**\n- Files changed: **{{files_changed}}**\n- Additions / deletions: **+{{additions}} / -{{deletions}}**\n- Tests changed: **{{tests_changed}}**\n- Generated files: **{{generated_files}}**\n- Blocking findings: **{{blocked_findings}}**\n- Warning findings: **{{warning_findings}}**\n\n### Findings\n{{findings_markdown}}\n\n### File hotspots\n{{file_hotspots_markdown}}\n\n### Next move\n{{next_move}}\n\n{{details_markdown}}".into()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SavedRuleSet {
-    pub repo: String,
-    pub rules: RepoRuleSet,
-    pub created_at: String,
-    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +132,10 @@ pub struct ReviewRequest {
     pub ai_source: String,
     #[serde(default)]
     pub rules: Option<RepoRuleSet>,
+    /// Answer without saving the review or telling RepoMemory. For a caller that wants to know
+    /// whether a review is possible.
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

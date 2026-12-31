@@ -488,6 +488,18 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         gatekeepers
     };
 
+    use crate::fix_worker::{fix_one, FixAgentPools, FixIssueJob, FixParams, FixRunContext};
+    let pools = FixAgentPools {
+        judges,
+        reapers: reaper_list,
+        smiths,
+        gatekeepers: gatekeeper_list,
+    };
+    if let Some(reason) = crate::readiness::hunt_refusal(&state.http, &pools).await {
+        tracing::warn!(repo, reason, "RepoReaper webhook issue held");
+        return;
+    }
+
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let min_conf = std::env::var("MIN_REVIEW_CONFIDENCE")
         .ok()
@@ -562,14 +574,8 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
     let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
     let cancel_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-    use crate::fix_worker::{fix_one, FixAgentPools, FixIssueJob, FixParams, FixRunContext};
     let context = FixRunContext {
-        agents: std::sync::Arc::new(FixAgentPools {
-            judges,
-            reapers: reaper_list,
-            smiths,
-            gatekeepers: gatekeeper_list,
-        }),
+        agents: std::sync::Arc::new(pools),
         sem,
         process_sem: state.process_worker_semaphore.clone(),
         params: FixParams {

@@ -8,3 +8,4 @@ pub mod failguard;
 pub mod models;
 pub mod review;
 pub mod rules;
+pub mod store;

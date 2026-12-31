@@ -38,7 +38,7 @@ pub struct FollowUpRequest {
 }
 
 /// Why a follow-up did not happen. Every variant is recorded as run evidence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FollowUpRefusal {
     NotOurPullRequest,
     PullRequestClosed,
@@ -51,10 +51,12 @@ pub enum FollowUpRefusal {
     SmithRejected,
     TrustGateRejected,
     ConfidenceBelowFloor,
+    /// Something that publishing needs is missing. Says what.
+    CannotPublish(String),
 }
 
 impl FollowUpRefusal {
-    pub fn reason(self) -> &'static str {
+    pub fn reason(&self) -> &'static str {
         match self {
             Self::NotOurPullRequest => "not_our_pull_request",
             Self::PullRequestClosed => "pull_request_closed",
@@ -67,10 +69,11 @@ impl FollowUpRefusal {
             Self::SmithRejected => "smith_rejected",
             Self::TrustGateRejected => "trust_gate_rejected",
             Self::ConfidenceBelowFloor => "confidence_below_floor",
+            Self::CannotPublish(_) => "cannot_publish",
         }
     }
 
-    pub fn detail(self) -> String {
+    pub fn detail(&self) -> String {
         match self {
             Self::NotOurPullRequest => {
                 "RepoReaper did not open this pull request, so it will not push to it.".into()
@@ -97,6 +100,7 @@ impl FollowUpRefusal {
             Self::TrustGateRejected => {
                 "TrustGate did not authorize the corrected patch for publication.".into()
             }
+            Self::CannotPublish(why) => why.clone(),
             Self::ConfidenceBelowFloor => {
                 "The corrected patch did not reach the configured review confidence floor.".into()
             }
@@ -216,6 +220,10 @@ async fn execute(
         .find(|agent| agent.role == "smith")
         .cloned()
         .ok_or(FollowUpRefusal::NoSmithAgent)?;
+    let publisher = std::slice::from_ref(&reaper);
+    if let Some(why) = crate::readiness::refusal(&state.http, publisher).await {
+        return Err(FollowUpRefusal::CannotPublish(why));
+    }
 
     // The cap is consumed as soon as the attempt is real, so a crash or a
     // failure cannot be retried indefinitely by re-commenting.
@@ -496,7 +504,7 @@ async fn deliver(
         );
         return Err(FollowUpRefusal::TrustGateRejected);
     }
-    let trust_gate_review = patchhive_product_core::trust_gate::require_safe_review(
+    let trust_gate_review = crate::review::require_safe_review(
         &state.http,
         &request.repo,
         &final_diff,

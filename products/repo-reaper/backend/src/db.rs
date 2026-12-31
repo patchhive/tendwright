@@ -83,6 +83,8 @@ pub fn init_db() -> Result<()> {
     let conn = get_conn()?;
     conn.execute_batch(SCHEMA)?;
     scheduling::init_schema(&conn)?;
+    // TrustGate's own tables, so that rules and reviews are still there in the suite.
+    patchhive_trust_gate_engine::store::init(&conn)?;
     // Repository scope comes from the suite-wide store; RepoReaper's own
     // `repo_reaper_repo_lists` becomes migration input and is no longer read.
     // This matters most here: RepoReaper is the write-capable product, so it is the

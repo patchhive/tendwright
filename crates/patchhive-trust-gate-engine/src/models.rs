@@ -127,6 +127,14 @@ impl Default for RepoRuleSet {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedRuleSet {
+    pub repo: String,
+    pub rules: RepoRuleSet,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RulePack {
     pub id: String,
     pub label: String,
@@ -248,4 +256,7 @@ pub struct ReviewResult {
     pub github_report: Option<GitHubReportOutcome>,
     #[serde(default)]
     pub repo_memory_context: Option<RepoMemoryContextResponse>,
+    /// Empty for a review from before this was saved.
+    #[serde(default)]
+    pub engine_version: String,
 }

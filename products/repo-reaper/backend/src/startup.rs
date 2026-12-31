@@ -12,7 +12,10 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
     let mut results = Vec::new();
     let ai_local_url = crate::ai_local::configured_url();
 
-    let required = [("BOT_GITHUB_USER", "GitHub bot username")];
+    let required = [
+        ("BOT_GITHUB_USER", "GitHub bot username"),
+        ("BOT_GITHUB_EMAIL", "email address for the bot's commits"),
+    ];
     for (key, desc) in required {
         if std::env::var(key).unwrap_or_default().trim().is_empty() {
             results.push(StartupCheck::error(format!(
@@ -147,9 +150,14 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
             "TrustGate release review is configured at {url}; every generated diff must receive an explicit safe recommendation before publication."
         )));
     } else {
-        results.push(StartupCheck::info(
-            "TrustGate release review is not configured. RepoReaper may assess and generate patches, but it will fail closed before publishing a pull request until PATCHHIVE_TRUST_GATE_URL is set.",
-        ));
+        results.push(match patchhive_trust_gate_engine::review::self_test() {
+            Ok(()) => StartupCheck::ok(
+                "RepoReaper reviews every patch itself, with TrustGate's engine and the rules saved here. Set PATCHHIVE_TRUST_GATE_URL to let a TrustGate decide instead.",
+            ),
+            Err(error) => StartupCheck::error(format!(
+                "The built-in review does not work, so nothing can be published: {error:#}"
+            )),
+        });
     }
 
     let encryption_secret = ["REAPER_ENCRYPTION_KEY", "PATCHHIVE_ENCRYPTION_KEY"]
