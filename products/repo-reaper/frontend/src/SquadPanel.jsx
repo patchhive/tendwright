@@ -36,7 +36,7 @@ function Input({ disabled = false, label, onChange, placeholder, type = "text", 
   return <label className="block"><span className={`text-[9px] uppercase tracking-[0.18em] ${V3_TEXT.mute}`}>{label}</span><input className={`surface mt-1.5 h-10 w-full rounded-xl bg-transparent px-3 text-[12px] outline-none disabled:cursor-not-allowed disabled:opacity-55 ${V3_TEXT.strong}`} disabled={disabled} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} value={value || ""}/></label>;
 }
 
-export default function SquadPanel({ agents, apiBase, authToken, config, cooldowns, fetcher, onError, onRefresh, presets }) {
+export default function SquadPanel({ agents, apiBase, config, cooldowns, fetcher, onError, onRefresh, presets }) {
   const [draft, setDraft] = useState(agents);
   const [presetName, setPresetName] = useState("");
   const [selectedPreset, setSelectedPreset] = useState("");
@@ -48,7 +48,7 @@ export default function SquadPanel({ agents, apiBase, authToken, config, cooldow
 
   const modelDiscovery = useProviderModelDiscovery({
     apiBase,
-    authToken,
+    fetcher,
     provider: defaults.provider,
     model: defaults.model,
     onModelChange: (model) => setDefaults((current) => ({ ...current, model })),

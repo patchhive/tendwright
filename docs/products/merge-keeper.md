@@ -105,8 +105,9 @@ the canonical `products/merge-keeper/frontend/` implementation.
 
 The canonical specialist workspace includes:
 
-- API-key login, first-key generation, sign-out, persistent suite theme, and
-  mobile navigation.
+- API-key login, first-key generation, sign-out, persistent suite theme, and the shared
+  sidebar. In Tendwright, the front page signs people in instead.
+- A board with the latest check of each pull request: blocked, hold and ready.
 - Directed `owner/repo` and positive PR-number validation, local/publish mode,
   and the per-run active-approval policy.
 - Readiness summary, PR identity/link, mergeability, base/head branches, manual

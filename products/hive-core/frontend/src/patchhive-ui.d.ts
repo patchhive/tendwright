@@ -1,0 +1,128 @@
+// The shared package is plain JavaScript. These are the parts that HiveCore's pages use.
+
+declare module "@patchhivehq/ui/tendwright" {
+  export const IN_TENDWRIGHT: boolean;
+  export function tendwrightFetch(url: string, options?: RequestInit): Promise<Response>;
+  export function tendwrightJson<T>(url: string, options?: RequestInit): Promise<T>;
+  export type Session =
+    | { state: "signed-in" | "signed-out" }
+    | { state: "new"; setupCodeRequired: boolean };
+  export function readSession(): Promise<Session>;
+  export function signIn(key: string): Promise<unknown>;
+  export function createKey(setupCode?: string): Promise<string>;
+  export function signOut(): Promise<Response>;
+  export function pageAfterSignIn(search: string, origin: string): string | null;
+  export function leaveIfSignedOut(): Promise<void>;
+}
+
+declare module "@patchhivehq/ui/suite-products" {
+  export interface SuiteProduct {
+    slug: string;
+    name: string;
+    job: string;
+    icon: string;
+  }
+  export const SUITE_PRODUCTS: SuiteProduct[];
+  export const HONEYCOMB_ROWS: string[][];
+  export function suiteProduct(slug: string): SuiteProduct;
+  export function productAddress(slug: string): string;
+}
+
+declare module "@patchhivehq/ui/honeycomb" {
+  import type { HTMLAttributes, ReactNode } from "react";
+  import type { SuiteProduct } from "@patchhivehq/ui/suite-products";
+  export function ProductIcon(props: { product: SuiteProduct; size?: number }): ReactNode;
+  export function Honeycomb(
+    props: HTMLAttributes<HTMLDivElement> & { rows: string[][]; cell: (slug: string) => ReactNode },
+  ): ReactNode;
+}
+
+declare module "@patchhivehq/ui/sidebar" {
+  import type { ReactNode } from "react";
+  export type StatusWord = "healthy" | "degraded" | "down" | "unknown";
+  /** A product that is switched off gives other words. Only one in use has a status. */
+  export function statusWord(status: string): StatusWord;
+  export function StatusDot(props: { status: string }): ReactNode;
+}
+
+declare module "@patchhivehq/ui/sidebar-store" {
+  export function rememberWorkspace(slug: string): void;
+  export function workspaceToReopen(address: { search: string; hash: string }): string | null;
+}
+
+declare module "@patchhivehq/ui/suite-home" {
+  export interface RunCounts {
+    running: number;
+    waiting: number;
+    started: number;
+    completed: number;
+    failed: number;
+    at_least: boolean;
+  }
+  export interface HomeProduct {
+    slug: string;
+    enabled: boolean;
+    status: string;
+    latency_ms: number | null;
+    counts: RunCounts | null;
+  }
+  export interface HomeRun {
+    product: string;
+    id: string;
+    lifecycle_status: string;
+    title: string;
+    summary: string;
+    created_at: string;
+  }
+  /** Null stands for what could not be read. */
+  export interface SuiteHome {
+    observed_at: string | null;
+    products: HomeProduct[];
+    runs: HomeRun[];
+    approvals: { id: string; product: string; action: string; repository: string | null; created_at: string }[] | null;
+    messages: { id: string; product: string; repository: string; number: number; author: string; received_at: string }[] | null;
+    pause: string | null;
+  }
+  export interface SuiteRead {
+    home: SuiteHome | null;
+    products: HomeProduct[];
+    failed: boolean;
+    refresh: () => Promise<void>;
+  }
+  export function useSuiteHome(on?: boolean): SuiteRead;
+}
+
+declare module "@patchhivehq/ui" {
+  import type { ComponentType, HTMLAttributes, ReactNode } from "react";
+  import type { SuiteRead } from "@patchhivehq/ui/suite-home";
+  type Icon = ComponentType<{ size: number }>;
+  type Tone = string;
+  export { StatusDot } from "@patchhivehq/ui/sidebar";
+  export function ThemeToggle(props: { className?: string }): ReactNode;
+  export function AppFrame(props: {
+    activeSection?: string;
+    children: ReactNode;
+    header?: ReactNode;
+    name: string;
+    productKey: string;
+    sections?: { id: string; label: string; icon?: unknown; href?: string }[];
+    suite?: SuiteRead;
+  }): ReactNode;
+  export function Hero(props: { actions?: ReactNode; aside?: ReactNode; children?: ReactNode; compact?: boolean; icon?: Icon; label: ReactNode; title: ReactNode }): ReactNode;
+  export function StatTiles(props: {
+    tiles: { active?: boolean; label: string; note?: string | null; onClick?: () => void; tone?: Tone; value?: number | string | null }[];
+  }): ReactNode;
+  export function Panel(props: HTMLAttributes<HTMLElement>): ReactNode;
+  export function PanelTabs(props: { active: string; label: string; onChange: (id: string) => void; tabs: { id: string; label: string; count?: number | null }[] }): ReactNode;
+  export function Row(props: Omit<HTMLAttributes<HTMLElement>, "title"> & { detail?: ReactNode; end?: ReactNode; href?: string; mark?: ReactNode; title: ReactNode; "data-product"?: string }): ReactNode;
+  export function State(props: { children: ReactNode; tone?: Tone }): ReactNode;
+  export function EmptyNote(props: { children: ReactNode }): ReactNode;
+  export function SearchField(props: { label: string; onChange: (value: string) => void; value: string }): ReactNode;
+  export function Dialog(props: { children: ReactNode; onClose: () => void; title: string }): ReactNode;
+  export function age(value: string): string;
+}
+
+declare module "*.webp" {
+  const address: string;
+  export default address;
+}

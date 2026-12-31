@@ -23,7 +23,7 @@ use crate::{
 
 use super::overview::build_runtime_products;
 use super::provision::provision_service_token_for_product;
-use super::{api_error, fetch_product_auth_status, resolve_api_url};
+use super::{api_error, fetch_product_auth_status, resolve_api_url, ProductStoredAuth};
 
 type BoxedApiError = Box<(StatusCode, Json<crate::models::ApiEnvelope<Value>>)>;
 
@@ -1546,6 +1546,14 @@ async fn auto_pair_products(
         if !matches!(runtime.status.as_str(), "online" | "degraded") {
             actions.push(format!(
                 "Skipped {} because it is not reachable yet.",
+                definition.title
+            ));
+            continue;
+        }
+
+        if ProductStoredAuth::for_product(definition, override_item).in_process {
+            actions.push(format!(
+                "{} runs in the same server as HiveCore, so it needs no pairing.",
                 definition.title
             ));
             continue;

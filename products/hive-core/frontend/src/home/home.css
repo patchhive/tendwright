@@ -1,0 +1,7 @@
+@import "tailwindcss" source(none);
+@import "@patchhivehq/ui/styles.css";
+@source "./";
+@source "../../../../../packages/ui/src";
+@custom-variant dark (&:is(.dark, .dark *));
+@import "./setup.css";
+@import "./deck.css";

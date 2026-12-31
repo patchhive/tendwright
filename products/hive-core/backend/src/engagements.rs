@@ -859,7 +859,7 @@ fn insert_engagement(
     load_engagement_with(&connection, &stored_id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
-fn load_engagements(limit: u32) -> rusqlite::Result<Vec<MaintainerEngagement>> {
+pub(crate) fn load_engagements(limit: u32) -> rusqlite::Result<Vec<MaintainerEngagement>> {
     let connection = db::connect()?;
     let mut statement = connection.prepare(
         "SELECT id,delivery_id,source_id,event_name,event_action,artifact_kind,repository,

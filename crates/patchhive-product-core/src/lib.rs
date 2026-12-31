@@ -25,6 +25,7 @@ pub mod smoke_manifest;
 pub mod specialist_routes;
 pub mod sqlite;
 pub mod startup;
+pub mod suite_sign_in;
 pub mod trust_gate;
 pub mod validation;
 pub mod write_authorization;

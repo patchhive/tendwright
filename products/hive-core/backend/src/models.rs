@@ -280,6 +280,53 @@ pub struct RunsEvidence {
     /// Saved runs that the product could not read, so `run_count` leaves them out.
     #[serde(default)]
     pub unreadable_runs: u32,
+    /// Missing in a snapshot from before these were counted.
+    #[serde(default)]
+    pub counts: Option<RunCounts>,
+}
+
+/// What a product's runs are doing now, and what became of those that started in the last
+/// 24 hours. Counted from the product's whole answer, not from the few runs kept here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunCounts {
+    pub running: u32,
+    pub waiting: u32,
+    pub started: u32,
+    pub completed: u32,
+    pub failed: u32,
+    /// The product lists only its newest runs, and all of them are from the last 24 hours.
+    pub at_least: bool,
+}
+
+impl RunCounts {
+    /// Every product lists at least this many runs, if it has them.
+    const LISTED: usize = 25;
+
+    pub fn of(runs: &[contract::ProductRunSummary], now: chrono::DateTime<Utc>) -> Self {
+        use contract::RunLifecycleStatus as Status;
+        let mut counts = Self::default();
+        let mut older = false;
+        for run in runs {
+            match run.lifecycle_status {
+                Status::Running => counts.running += 1,
+                Status::Queued | Status::Standby => counts.waiting += 1,
+                _ => {}
+            }
+            let started = chrono::DateTime::parse_from_rfc3339(&run.created_at);
+            if !started.is_ok_and(|started| now - started.to_utc() < chrono::Duration::hours(24)) {
+                older = true;
+                continue;
+            }
+            counts.started += 1;
+            match run.lifecycle_status {
+                Status::Completed => counts.completed += 1,
+                Status::Failed => counts.failed += 1,
+                _ => {}
+            }
+        }
+        counts.at_least = !older && runs.len() >= Self::LISTED;
+        counts
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

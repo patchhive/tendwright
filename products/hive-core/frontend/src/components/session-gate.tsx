@@ -3,6 +3,7 @@ import { Hexagon, KeyRound, Loader2, ShieldAlert } from "lucide-react";
 
 import { API } from "@/config";
 import { clearApiKey, readApiKey, storeApiKey } from "@/lib/http";
+import { IN_TENDWRIGHT, leaveIfSignedOut, readSession, signOut } from "@patchhivehq/ui/tendwright";
 
 /**
  * Operator session for the deck.
@@ -14,6 +15,9 @@ import { clearApiKey, readApiKey, storeApiKey } from "@/lib/http";
  * The key lives only in this JavaScript module's memory and travels as X-API-Key.
  * Reloading the page requires login again. There is no cookie, Web Storage copy, or
  * server-side session holding the cleartext credential.
+ *
+ * Inside Tendwright none of that applies: the front page signs people in for every
+ * product, and this gate only checks that session.
  */
 type Phase = "checking" | "bootstrap" | "login" | "ready" | "unreachable";
 
@@ -35,7 +39,33 @@ export function useOperatorSession(): SessionContextValue {
   return value;
 }
 
-export function SessionGate({ children }: { children: ReactNode }) {
+export const SessionGate = IN_TENDWRIGHT ? TendwrightGate : KeyGate;
+
+const tendwrightSession: SessionContextValue = {
+  signOut: () => {
+    signOut().finally(() => window.location.assign("/"));
+  },
+};
+
+function TendwrightGate({ children }: { children: ReactNode }) {
+  const [phase, setPhase] = useState<"checking" | "ready" | "unreachable">("checking");
+  useEffect(() => {
+    readSession().then(
+      ({ state }) => (state === "signed-in" ? setPhase("ready") : leaveIfSignedOut()),
+      () => setPhase("unreachable"),
+    );
+  }, []);
+  if (phase === "ready") {
+    return <SessionContext.Provider value={tendwrightSession}>{children}</SessionContext.Provider>;
+  }
+  return (
+    <main className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">
+      {phase === "checking" ? "Opening HiveCore…" : "Tendwright does not answer, or had too many requests in the last minute. Wait a moment, then reload."}
+    </main>
+  );
+}
+
+function KeyGate({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>("checking");
   const [error, setError] = useState("");
   const [key, setKey] = useState("");

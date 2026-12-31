@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Github, LogOut, Moon, Radio, Sun } from "lucide-react";
 import { usePatchHiveTheme } from "./theme.jsx";
+import { AppFrame } from "./app-frame.jsx";
+import { IN_TENDWRIGHT } from "./tendwright.js";
 import { V3_TEXT } from "./tokens.js";
 
 export { PATCHHIVE_THEME_BOOTSTRAP, PATCHHIVE_THEME_KEY, usePatchHiveTheme } from "./theme.jsx";
@@ -21,7 +23,7 @@ const PRODUCT_BRANDS = {
   "review-bee": { name: "ReviewBee", subtitle: "review resolution cell" },
   "trust-gate": { name: "TrustGate", subtitle: "trust guard cell" },
   "repo-memory": { name: "RepoMemory", subtitle: "memory comb" },
-  "merge-keeper": { name: "MergeKeeper", subtitle: "comb readiness" },
+  "merge-keeper": { name: "MergeKeeper", subtitle: "merge readiness" },
   "flake-sting": { name: "FlakeSting", subtitle: "CI sting detector" },
   "dep-triage": { name: "DepTriage", subtitle: "dependency comb" },
   "vuln-triage": { name: "VulnTriage", subtitle: "security comb" },
@@ -59,7 +61,7 @@ export function ProductShell({ children, productKey }) {
     };
   }, [productKey]);
 
-  return (
+  const page = (
     <main
       className="theme-transition min-h-screen overflow-x-clip"
       style={{ background: "var(--page-bg)", color: "var(--text-body)" }}
@@ -74,6 +76,8 @@ export function ProductShell({ children, productKey }) {
       </footer>
     </main>
   );
+  // In Tendwright every page has the sidebar, also one that keeps its own tabs for now.
+  return IN_TENDWRIGHT ? <AppFrame name={brand.name} productKey={productKey}>{page}</AppFrame> : page;
 }
 
 export function ProductHeader({
@@ -89,6 +93,9 @@ export function ProductHeader({
   subtitle,
   tabs = [],
 }) {
+  // Beside Tendwright's sidebar there is less room, and that has the theme and sign-out buttons.
+  const crowded = IN_TENDWRIGHT && tabs.length > 5;
+  const signOut = IN_TENDWRIGHT ? undefined : onSignOut;
   return (
     <header className="px-3 sm:px-6 pt-3 sm:pt-6">
       <div className="surface mx-auto max-w-[1440px] px-3 sm:px-5 min-h-16 flex items-center justify-between gap-2 overflow-hidden">
@@ -103,7 +110,7 @@ export function ProductHeader({
             </div>
           </div>
         </div>
-        <nav className="surface-inset hidden min-w-0 items-center gap-1 rounded-full p-1 xl:flex" aria-label={`${productName} sections`}>
+        <nav className={`surface-inset hidden min-w-0 items-center gap-1 rounded-full p-1 ${crowded ? "2xl:flex" : "xl:flex"}`} aria-label={`${productName} sections`}>
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -116,7 +123,7 @@ export function ProductHeader({
           ))}
         </nav>
         <div className="flex shrink-0 items-center gap-2">
-          <ThemeToggle />
+          {IN_TENDWRIGHT ? null : <ThemeToggle />}
           <div className={`surface-inset h-9 px-3 rounded-full text-[12px] ${V3_TEXT.body} hidden sm:flex items-center gap-2`}>
             <Github size={13} /> <span className="hidden sm:inline">{githubLabel}</span>
           </div>
@@ -128,10 +135,10 @@ export function ProductHeader({
           >
             <Radio size={13} /> {runLabel}
           </button>
-          {onSignOut ? (
+          {signOut ? (
             <button
               type="button"
-              onClick={onSignOut}
+              onClick={signOut}
               aria-label={`Sign out of ${productName}`}
               className={`surface-inset hidden h-9 w-9 rounded-full place-items-center hover:brightness-110 sm:grid ${V3_TEXT.mute}`}
             >
@@ -140,7 +147,7 @@ export function ProductHeader({
           ) : null}
         </div>
       </div>
-      <nav className="surface-inset mx-auto mt-2 flex max-w-[1440px] flex-wrap items-center justify-center gap-1 rounded-2xl p-1 xl:hidden" aria-label={`${productName} compact sections`}>
+      <nav className={`surface-inset mx-auto mt-2 flex max-w-[1440px] flex-wrap items-center justify-center gap-1 rounded-2xl p-1 ${crowded ? "2xl:hidden" : "xl:hidden"}`} aria-label={`${productName} compact sections`}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -151,8 +158,8 @@ export function ProductHeader({
             {tab.label}
           </button>
         ))}
-        {onSignOut ? (
-          <button type="button" onClick={onSignOut} className={`h-8 shrink-0 rounded-full px-4 text-[12px] ${V3_TEXT.mute}`}>
+        {signOut ? (
+          <button type="button" onClick={signOut} className={`h-8 shrink-0 rounded-full px-4 text-[12px] ${V3_TEXT.mute}`}>
             Sign out
           </button>
         ) : null}
@@ -183,6 +190,11 @@ export function MetricCard({ label, value, footerLeft, footerRight, icon: Icon }
 }
 
 export { NO_HISTORY_READ, historyNotice, historyReadFailed, historyUnknown, historyWasRead } from "./history-read.js";
+export { AppFrame } from "./app-frame.jsx";
+export { SearchField } from "./list-controls.jsx";
+export { StatusDot } from "./sidebar.jsx";
+export { Dialog, EmptyNote, Hero, Panel, PanelHead, PanelTabs, Row, State, StatTiles } from "./page-parts.jsx";
+export { FindingsPanel, MoreList, OutsideLink, ProductPage, age, toneOf } from "./product-page.jsx";
 export { countLabel, IntegratedProductApp, PriorityHighlights, ProductLoginScreen, readJson } from "./integrated-product.jsx";
 export { ActivityTimeline, CopyMarkdownButton, DashboardControls, describeScheduleExecution, GitHubPermissionGuidance, GuidanceNotice, HistoryDashboard, ProductScheduleManager, ProgressiveList, ScanWarnings, StartupCheckList, useSavedDashboardViews } from "./workspace.jsx";
 export {

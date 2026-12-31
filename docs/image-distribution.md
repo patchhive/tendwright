@@ -35,7 +35,8 @@ For another product, use its name in place of `mergekeeper`. Without a name, the
 command builds every image.
 
 Open `http://localhost:8100`, enter the setup code from the log, then generate a key and
-save it.
+save it. Tendwright's front page continues from there: it saves a GitHub token once GitHub
+accepts it, and asks which specialists you want.
 
 The volume holds the database and `patchhive.env`, which keeps the key. To update,
 replace the container and keep the volume. To move up to Tendwright, do the same with
@@ -53,9 +54,12 @@ a scan there.
 Creating the first key is normally allowed only from the same machine. Inside a
 container every visitor looks remote, so that rule would refuse everyone. These images
 log a random code while a product has no key, and the page asks for it. The code changes
-at each start, is never saved, and cannot replace an existing key. In Tendwright, one
-code covers every product that still needs a key. HiveCore uses the suite key. The other
-products still have a key each.
+at each start, is never saved, and cannot replace an existing key.
+
+Tendwright has one key for every product, and a browser signs in once for all of them.
+[Decision 2](decisions/0002-one-sign-in.md) explains this, and what happens to the key of a
+product that moves up to Tendwright. To change Tendwright's key, replace
+`PATCHHIVE_SUITE_API_KEY_HASH` in `patchhive.env` with the SHA-256 of a new one and restart.
 
 ## Which changes rebuild which images
 

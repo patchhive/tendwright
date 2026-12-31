@@ -26,7 +26,7 @@ const LIST_URL: &str = "https://registry.patchhive.dev/v1/public/repository-opt-
 const SWITCH: &str = "PATCHHIVE_OPT_OUT_LIST";
 const SOURCE: &str = "patchhive.dev";
 const TABLE: &str = "patchhive_opt_out_list";
-const CHECK: &str = "public_opt_out_list";
+pub(crate) const CHECK: &str = "public_opt_out_list";
 const MAX_AGE_HOURS: i64 = 24;
 const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
 
@@ -153,7 +153,7 @@ fn startup_check(db_path: &Path) -> StartupCheck {
             }
         }
         _ => StartupCheck::warn(format!(
-            "There is no recent public opt-out list. Reading goes on, but RepoReaper writes nothing to GitHub until there is one.{failure}"
+            "There is no recent public opt-out list. Reading goes on, but no pull request is opened until there is one.{failure}"
         ))
         .with_identity(CHECK, "missing"),
     }

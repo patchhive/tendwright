@@ -1,0 +1,35 @@
+/* Set --cell to the width of one cell, and data-product on each cell. */
+.honeycomb { display: grid; justify-items: center; --cell: 84px; }
+.honeycomb-row { display: flex; gap: 5px; margin-top: calc(var(--cell) * -.24); }
+.honeycomb-row:first-child { margin-top: 0; }
+.honeycomb-cell {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  width: var(--cell);
+  height: calc(var(--cell) * 1.15);
+  padding: 0;
+  border: 0;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: var(--accent-edge);
+  color: var(--accent);
+  text-decoration: none;
+}
+.honeycomb-cell::before {
+  content: "";
+  position: absolute;
+  inset: 1.5px;
+  clip-path: inherit;
+  background: var(--accent-tint);
+}
+.honeycomb-cell > * { position: relative; }
+.honeycomb-name { color: var(--text-strong); font-size: 11px; font-weight: 600; letter-spacing: -.02em; }
+/* The cell's own edge is cut away, so focus is drawn inside it. */
+.honeycomb-cell:is(a, button):hover { background: var(--accent); }
+.honeycomb-cell:is(a, button):focus-visible { outline: none; background: var(--text-strong); }
+.honeycomb-cell:is(a, button):focus-visible::before { inset: 4px; }
+.honeycomb-cell[aria-pressed="false"] { background: var(--surface-border); color: var(--text-dim); }
+.honeycomb-cell[aria-pressed="false"]::before { background: var(--surface-dim); }
+.honeycomb-cell[aria-pressed="false"] .honeycomb-name { color: var(--text-mute); }

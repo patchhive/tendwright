@@ -91,10 +91,8 @@ async function run(selection) {
   await ready(name);
 
   const keys = { suite: await createKey(name, "suite") };
-  // The suite's key is also HiveCore's. Every other product has its own.
-  for (const product of selection.products) {
-    keys[product] = product === "hive-core" ? keys.suite : await createKey(name, product);
-  }
+  // One key opens all of Tendwright.
+  for (const product of selection.products) keys[product] = keys.suite;
   await serves(selection, ask, keys);
   const kept = await save(selection, ask, keys);
 

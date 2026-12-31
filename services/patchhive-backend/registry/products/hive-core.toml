@@ -68,6 +68,11 @@ description = "Verify, classify, pause, and route messages on Tendwright-owned G
 
 [[routes]]
 method = "GET"
+path = "/api/products/hive-core/home"
+description = "Read what the front page and the sidebar show: product status, counts, approvals, recent runs and the suite pause."
+
+[[routes]]
+method = "GET"
 path = "/api/products/hive-core/governance"
 description = "Read topology, pause, smoke, resource, rate, and reputation evidence."
 

@@ -12,8 +12,8 @@ use crate::{
     models::{
         now_rfc3339, ok, CapabilitiesEvidence, HealthEndpointEvidence, Observation,
         OverviewResponse, OverviewSummary, ProductHealthSnapshot, ProductHealthStatus,
-        ProductRunDetailResponse, ProductRunsSnapshotResponse, ProductRuntimeItem, RunsEvidence,
-        StartupChecksEvidence, PRODUCT_TAGLINE, PRODUCT_TITLE, PRODUCT_VERSION,
+        ProductRunDetailResponse, ProductRunsSnapshotResponse, ProductRuntimeItem, RunCounts,
+        RunsEvidence, StartupChecksEvidence, PRODUCT_TAGLINE, PRODUCT_TITLE, PRODUCT_VERSION,
     },
     startup,
     state::{product_catalog, AppState, ProductDefinition},
@@ -360,7 +360,17 @@ fn unavailable_observation<T>(failed: bool, not_applicable: bool, reason: &str) 
     }
 }
 
+/// The newest runs that a snapshot keeps for each product.
+const KEPT_RUNS: usize = 6;
+
 static SNAPSHOT_LOOP_STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+static SNAPSHOT_DUE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Ask every product again now, instead of at the next turn. For when their answers have
+/// just changed: the server began to listen, or a setting was saved.
+pub fn refresh_soon() {
+    SNAPSHOT_DUE.notify_one();
+}
 
 pub(crate) fn start_snapshot_loop() {
     if SNAPSHOT_LOOP_STARTED.set(()).is_err() {
@@ -370,7 +380,8 @@ pub(crate) fn start_snapshot_loop() {
         let state = AppState::new();
         loop {
             refresh_suite_snapshot(&state).await;
-            tokio::time::sleep(Duration::from_secs(snapshot_interval_seconds())).await;
+            let interval = Duration::from_secs(snapshot_interval_seconds());
+            let _ = tokio::time::timeout(interval, SNAPSHOT_DUE.notified()).await;
         }
     });
 }
@@ -719,12 +730,15 @@ pub(super) async fn fetch_product_health(
     let fetched_runs = fetch_product_runs(client, api_url, auth).await;
     let runs_ok = fetched_runs.is_ok();
     let runs_error = fetched_runs.as_ref().err().cloned().unwrap_or_default();
-    let (recent_runs, unreadable_runs) =
+    let (mut recent_runs, unreadable_runs) =
         fetched_runs.map_or((Vec::new(), 0), |body| (body.runs, body.unreadable_runs));
+    let counts = RunCounts::of(&recent_runs, chrono::Utc::now());
+    recent_runs.truncate(KEPT_RUNS);
     let runs = if runs_ok {
         Observation::observed(RunsEvidence {
             run_count: recent_runs.len() as u32,
             unreadable_runs,
+            counts: Some(counts),
         })
     } else if auth.machine_auth_configured() {
         Observation::failed(&runs_error)
@@ -856,7 +870,7 @@ pub(super) fn local_hive_core_probe() -> ProductProbeSnapshot {
     let checks = startup::startup_checks();
     let (startup_errors, startup_warns, startup_infos) = startup::summarize_check_levels(&checks);
     let db_ok = db::health_check();
-    let action_runs = hive_core_action_run_values(6);
+    let action_runs = hive_core_action_run_values(100);
     let action_runs_failed = action_runs.is_err();
     let status = if startup_errors > 0 || !db_ok || action_runs_failed {
         "degraded"
@@ -876,10 +890,13 @@ pub(super) fn local_hive_core_probe() -> ProductProbeSnapshot {
     let (recent_runs, runs_evidence) = match action_runs {
         Ok(values) => {
             let body = contract::runs_from_history("hive-core", values);
-            let runs = body.runs;
+            let mut runs = body.runs;
+            let counts = RunCounts::of(&runs, chrono::Utc::now());
+            runs.truncate(KEPT_RUNS);
             let evidence = Observation::observed(RunsEvidence {
                 run_count: runs.len() as u32,
                 unreadable_runs: body.unreadable_runs,
+                counts: Some(counts),
             });
             (runs, evidence)
         }

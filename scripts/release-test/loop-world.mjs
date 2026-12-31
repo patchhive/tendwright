@@ -45,7 +45,7 @@ export async function createWorld({ image, id, repos, ...settings }) {
     sql: statement => docker("run", "--rm", "--user", "10001:10001", "--volume", `${id}-data:/data`, NODE_IMAGE, "node", "-e",
       `new (require("node:sqlite").DatabaseSync)("/data/patchhive.db").exec(process.argv[1])`, statement),
 
-    /** Pair RepoReaper with its key, then pass HiveCore's own checks as an owner would. */
+    /** Pair RepoReaper with Tendwright's key, then pass HiveCore's own checks as an owner would. */
     async earnAutonomy() {
       await hive("/products/repo-reaper/provision-service-token", { operator_api_key: world.reaperKey });
       for (const tier of TIERS) {
@@ -118,7 +118,7 @@ export async function createWorld({ image, id, repos, ...settings }) {
   try {
     await start();
     key = await createKey(suite, "suite");
-    world.reaperKey = await createKey(suite, "repo-reaper");
+    world.reaperKey = key;
     const team = await ask("/api/products/repo-reaper/agents", { key: world.reaperKey, body: { agents: TEAM } });
     check(team.status === 200, "save the AI team", team);
     await world.earnAutonomy();

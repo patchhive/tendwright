@@ -96,6 +96,7 @@ function agentFilteredStatusText(filteredCount) {
 export function useProviderModelDiscovery({
   apiBase,
   authToken = "",
+  fetcher = fetch,
   provider,
   model = "",
   onModelChange = () => {},
@@ -145,7 +146,7 @@ export function useProviderModelDiscovery({
         ...(authToken ? { "X-API-Key": authToken } : {}),
         ...(shouldPost ? { "Content-Type": "application/json" } : {}),
       };
-      const response = await fetch(buildModelEndpoint(apiBase, modelsPath, provider), {
+      const response = await fetcher(buildModelEndpoint(apiBase, modelsPath, provider), {
         method: shouldPost ? "POST" : "GET",
         headers,
         body: shouldPost ? JSON.stringify({ api_key: key, base_url: base }) : undefined,
@@ -201,7 +202,7 @@ export function useProviderModelDiscovery({
     setTestingModels((current) => ({ ...current, [provider]: true }));
 
     try {
-      const response = await fetch(`${buildModelEndpoint(apiBase, modelsPath, provider)}/test`, {
+      const response = await fetcher(`${buildModelEndpoint(apiBase, modelsPath, provider)}/test`, {
         method: "POST",
         headers: {
           ...(authToken ? { "X-API-Key": authToken } : {}),

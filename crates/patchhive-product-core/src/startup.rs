@@ -3,7 +3,10 @@ use http::{
     HeaderName, HeaderValue, Method,
 };
 use serde::{Deserialize, Serialize};
-use std::net::IpAddr;
+use std::{
+    net::IpAddr,
+    sync::{PoisonError, RwLock, RwLockReadGuard},
+};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -66,6 +69,54 @@ impl StartupCheck {
         self.code = Some(code.into());
         self.status = Some(status.into());
         self
+    }
+}
+
+/// What a product found when it looked at its settings. It looks at startup, and again when
+/// a setting is saved while it runs.
+pub struct StartupChecks(RwLock<Vec<StartupCheck>>);
+
+impl StartupChecks {
+    pub const fn new() -> Self {
+        Self(RwLock::new(Vec::new()))
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, Vec<StartupCheck>> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set(&self, checks: Vec<StartupCheck>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = checks;
+    }
+
+    /// Replace what depends on the settings. The state of the opt-out list does not.
+    pub fn renew(&self, mut checks: Vec<StartupCheck>) {
+        let opt_out_list = Some(crate::opt_out_list::CHECK);
+        checks.extend(
+            self.read()
+                .iter()
+                .filter(|check| check.code.as_deref() == opt_out_list)
+                .cloned(),
+        );
+        self.set(checks);
+    }
+
+    pub fn all(&self) -> Vec<StartupCheck> {
+        self.read().clone()
+    }
+
+    pub fn errors(&self) -> usize {
+        count_errors(&self.read())
+    }
+
+    pub fn github_verified(&self) -> bool {
+        crate::github_permissions::github_token_verified(&self.read())
+    }
+}
+
+impl Default for StartupChecks {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

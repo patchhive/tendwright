@@ -1,10 +1,13 @@
 // Single fetch wrapper for the control plane.
 //
-// Every protected suite route requires the operator key, and attaching it at each
-// call site is how one gets forgotten. This is the only place the deck reads the
-// in-memory key, and the only place it is attached to a request.
+// Every protected suite route requires a signed-in operator, and attaching that at each
+// call site is how one gets forgotten.
 //
-// The key goes to VITE_API_URL and nowhere else — no cookie, no third-party origin.
+// Inside Tendwright the browser's session does it and no page holds the key. When this
+// page and the server are at two addresses, the key stays in memory and goes to
+// VITE_API_URL and nowhere else.
+
+import { IN_TENDWRIGHT, leaveIfSignedOut, tendwrightFetch } from "@patchhivehq/ui/tendwright";
 
 import { API, API_KEY_STORAGE } from "@/config";
 
@@ -39,8 +42,13 @@ export function clearApiKey(): void {
   clearLegacyStoredKey();
 }
 
-/** Fetch a control-plane path with the operator key attached. */
-export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+/** Fetch a control-plane path as the signed-in operator. */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  if (IN_TENDWRIGHT) {
+    const response = await tendwrightFetch(`${API}${path}`, init);
+    if (response.status === 401) leaveIfSignedOut();
+    return response;
+  }
   const headers = new Headers(init.headers);
   const key = readApiKey();
   if (key) headers.set("X-API-Key", key);

@@ -53,6 +53,7 @@ open rather than written as settled architecture.
 ## Decisions
 
 - [Decision 1: hybrid distribution](decisions/0001-hybrid-distribution.md) — one build for Tendwright and the product images, what blocks publication, and the plan.
+- [Decision 2: one sign-in](decisions/0002-one-sign-in.md) — one key and one browser session for all of Tendwright, and what happens to a product's own key.
 
 ## Platform Docs
 

@@ -8,7 +8,6 @@ use axum::{
 use patchhive_product_core::contract;
 use patchhive_product_core::contract::{RunTriggerMode, TargetSelectionMode};
 use patchhive_product_core::history::{flagged, HistoryResult, Rows};
-use patchhive_product_core::startup::count_errors;
 use serde_json::json;
 
 use crate::{
@@ -89,7 +88,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
 }
 
 pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
-    Ok(Json(contract::runs_from_history(
+    Ok(Json(contract::finished_runs_from_history(
         "refactor-scout",
         db::history(30)?,
     )))
@@ -168,10 +167,7 @@ pub async fn rotate_service_token(
 }
 
 pub async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let errors = STARTUP_CHECKS
-        .get()
-        .map(|checks| count_errors(checks))
-        .unwrap_or(0);
+    let errors = STARTUP_CHECKS.errors();
     // Without an answer the counts are null, not zero.
     let counts = db::overview_counts().ok().map(|(_, counts)| counts);
     let schedules = db::list_schedules().ok();
@@ -207,7 +203,7 @@ pub async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
 pub async fn startup_checks_route() -> Json<serde_json::Value> {
     Json(
         json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
-            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            STARTUP_CHECKS.all(),
             crate::db::db_path().as_ref(),
         )}),
     )

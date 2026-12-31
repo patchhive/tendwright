@@ -511,10 +511,7 @@ async fn smoke_auth_checks(
 
     match fetch_product_auth_status(&state.client, api_url).await {
         Ok(status) => {
-            let ok = status.service_auth_enabled
-                && !status.service_auth_expired
-                && status.service_auth_scoped
-                && !status.service_auth_legacy;
+            let ok = auth.accepted_by(&status);
             push_step!(
                 steps,
                 &runtime.slug,
@@ -528,6 +525,7 @@ async fn smoke_auth_checks(
                 },
                 None,
                 json!({
+                    "in_process": auth.in_process,
                     "service_auth_enabled": status.service_auth_enabled,
                     "service_auth_scoped": status.service_auth_scoped,
                     "service_auth_legacy": status.service_auth_legacy,

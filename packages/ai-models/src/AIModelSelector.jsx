@@ -29,6 +29,7 @@ function statusCopy(provider, status, loading, localGatewayConfigured, globalKey
 export default function AIModelSelector({
   apiBase,
   authToken = "",
+  fetcher = fetch,
   provider,
   model,
   onProviderChange,
@@ -63,7 +64,7 @@ export default function AIModelSelector({
         ...(authToken ? { "X-API-Key": authToken } : {}),
         ...(shouldPost ? { "Content-Type": "application/json" } : {}),
       };
-      const response = await fetch(`${apiBase}/models/${provider}`, {
+      const response = await fetcher(`${apiBase}/models/${provider}`, {
         method: shouldPost ? "POST" : "GET",
         headers,
         body: shouldPost ? JSON.stringify({ api_key: key, base_url: base }) : undefined,

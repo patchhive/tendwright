@@ -40,6 +40,22 @@ pub async fn init_enabled_products(config: &Config) -> Result<()> {
     Ok(())
 }
 
+/// Have every product look at its settings again, after one was saved while this runs.
+pub async fn recheck_settings(config: &Config) {
+    macro_rules! recheck_all {
+        ($(($module:ident, $key:literal)),* $(,)?) => {
+            $(
+                if config.product_selection.enables($key) {
+                    $module::recheck_settings().await;
+                }
+            )*
+        };
+    }
+    for_each_product!(recheck_all);
+    #[cfg(feature = "hive-core")]
+    hive_core::refresh_suite_soon();
+}
+
 fn configure_in_process_peers(
     config: &Config,
     suite_base_url: &str,

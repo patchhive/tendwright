@@ -70,6 +70,16 @@ expect 200 "sign in" --header 'Content-Type: application/json' \
 if [[ "$api" == /api ]]; then
   expect 200 "HiveCore with the suite key" --header "X-API-Key: $key" \
     "$base/api/products/hive-core/settings"
+  expect 200 "another product with the suite key" --header "X-API-Key: $key" \
+    "$base/api/products/merge-keeper/runs"
+  # A page holds a session instead of the key.
+  cookie="$(curl --silent --noproxy 127.0.0.1 --output /dev/null --dump-header - \
+    --header 'Content-Type: application/json' --data "{\"api_key\":\"$key\"}" "$base/api/auth/login" \
+    | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p')"
+  expect 200 "a product with the session" --header "Cookie: $cookie" --header 'X-Tendwright-Session: 1' \
+    "$base/api/products/merge-keeper/runs"
+  expect 401 "the session from another site" --header "Cookie: $cookie" "$base/api/products/merge-keeper/runs"
+  expect 200 "HiveCore's control page" "$base/control/"
 fi
 
 # An update replaces the container and keeps the volume.

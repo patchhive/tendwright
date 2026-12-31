@@ -1,10 +1,12 @@
+const SUITE_KEY_VARIABLE: &str = "PATCHHIVE_SUITE_API_KEY_HASH";
+
 // Suite-layer operator auth, generated from the same builder every product uses so
 // there is one auth model in the codebase rather than two. Product routers keep
 // their own guards; this protects the suite API in front of them.
 patchhive_product_core::define_api_key_auth_module! {
     pub mod auth {
         patchhive_product_core::auth::ApiKeyAuthConfig::new(
-            "PATCHHIVE_SUITE_API_KEY_HASH",
+            crate::SUITE_KEY_VARIABLE,
             "ph-suite-",
         )
         .with_unauthorized_message(
@@ -26,6 +28,7 @@ fn suite_public_paths() -> Vec<String> {
         "/api/health",
         "/api/auth/status",
         "/api/auth/login",
+        "/api/auth/logout",
         "/api/auth/generate-key",
     ]
     .iter()
@@ -43,6 +46,8 @@ mod products;
 mod registry;
 mod routes;
 mod serve;
+#[cfg(feature = "hive-core")]
+mod setup;
 mod state;
 mod web;
 
@@ -66,13 +71,17 @@ async fn main() -> Result<()> {
     patchhive_product_core::github_api::check_github_api_setting()?;
     let bind_addr = config.bind_addr;
     let mut ai_gateway = ai_gateway_process::LocalAiGatewayProcess::start().await?;
+    // A build with HiveCore is Tendwright, whose key opens every product. Each product looks
+    // at its sign-in when it starts, so this comes first.
+    #[cfg(feature = "hive-core")]
+    patchhive_product_core::suite_sign_in::enable(SUITE_KEY_VARIABLE);
     products::init_enabled_products(&config).await?;
     let selected = products::selected(&config);
     anyhow::ensure!(
         selected.count > 0,
         "PATCHHIVE_PRODUCTS selects no product that this build contains"
     );
-    container::announce_setup_code(&config, &selected);
+    container::announce_setup_code(&selected);
     let state = Arc::new(AppState::new(config)?);
 
     // Auth is applied inside routes::router, to the suite routes only.
@@ -82,6 +91,9 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "patchhive-backend listening");
+    // HiveCore first looked before the products could answer.
+    #[cfg(feature = "hive-core")]
+    hive_core::refresh_suite_soon();
 
     let served = serve::until_shutdown(listener, app, shutdown_signal(), SHUTDOWN_GRACE).await;
     ai_gateway.shutdown().await;

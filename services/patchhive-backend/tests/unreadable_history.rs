@@ -365,6 +365,7 @@ async fn hivecore_remembers_when_it_last_read_a_history() {
     let read = RunsEvidence {
         run_count: 3,
         unreadable_runs: 2,
+        counts: None,
     };
     assert_eq!(poll("1", Observation::failed("no")), (None, 0, true));
     assert_eq!(

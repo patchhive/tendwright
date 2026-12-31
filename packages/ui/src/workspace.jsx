@@ -468,7 +468,7 @@ export function StartupCheckList({ checks = [] }) {
   if (!checks.length) return <div className={`py-14 text-center text-[13px] ${V3_TEXT.mute}`}>No startup checks were returned.</div>;
   return <div className="space-y-2">{checks.map((check, index) => {
     const status = String(check.status || check.level || "info").toLowerCase();
-    return <div className="surface-inset rounded-xl p-4" key={`${startupCheckTitle(check)}-${check.msg || check.message || index}`}><div className="flex items-start justify-between gap-3"><div><div className={`text-[13px] font-semibold ${V3_TEXT.strong}`}>{startupCheckTitle(check)}</div><div className={`mt-1 text-[12px] leading-relaxed ${V3_TEXT.mute}`}>{check.message || check.detail || check.msg || "No detail returned."}</div></div><span className={`inline-flex min-h-7 shrink-0 items-center justify-center rounded-full border px-2.5 text-[10px] uppercase tracking-wider ${startupLevelClass(status)}`}>{status}</span></div></div>;
+    return <div className="surface-inset rounded-xl p-4" key={`${startupCheckTitle(check)}-${check.msg || check.message || index}`}><div className="flex items-start justify-between gap-3"><div><div className={`text-[13px] font-semibold ${V3_TEXT.strong}`}>{startupCheckTitle(check)}</div><div className={`mt-1 text-[12px] leading-relaxed ${V3_TEXT.mute}`}>{check.message || check.detail || check.msg || "No detail returned."}</div></div><span className={`inline-flex min-h-7 shrink-0 items-center justify-center rounded-full border px-2.5 text-[10px] uppercase tracking-wider ${startupLevelClass(status)}`}>{status.replaceAll("_", " ")}</span></div></div>;
   })}</div>;
 }
 

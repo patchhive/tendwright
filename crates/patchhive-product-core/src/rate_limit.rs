@@ -157,7 +157,7 @@ async fn limit(limiter: &RateLimiter, req: Request, next: Next) -> Response {
         return rate_limited_response(retry_after_seconds);
     }
 
-    let key_hash = header_token(req.headers()).map(|token| hash_identity(&token));
+    let key_hash = credential(req.headers()).map(|value| hash_identity(&value));
     let response = next.run(req).await;
     let verified = response
         .extensions()
@@ -231,7 +231,7 @@ fn request_identity(
     }
     // Only a key that has passed authentication gets its own allowance. Otherwise a
     // caller could start a fresh one by making up another key.
-    header_token(headers)
+    credential(headers)
         .map(|token| hash_identity(&token))
         .filter(|key_hash| limiter.recently_verified(key_hash))
         .map(|key_hash| format!("api:{key_hash}"))
@@ -264,6 +264,12 @@ fn client_ip(
         }
     }
     peer_addr.map(|addr| addr.ip().to_string())
+}
+
+/// A key in a header, or the session of one of Tendwright's pages.
+fn credential(headers: &HeaderMap) -> Option<String> {
+    header_token(headers)
+        .or_else(|| crate::suite_sign_in::request_session(headers).map(str::to_string))
 }
 
 fn header_token(headers: &HeaderMap) -> Option<String> {

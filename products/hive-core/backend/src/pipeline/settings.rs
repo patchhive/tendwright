@@ -104,6 +104,7 @@ pub(super) async fn save_settings(
         )
     })?;
 
+    super::overview::refresh_soon();
     Ok(Json(ok(build_settings_response())))
 }
 

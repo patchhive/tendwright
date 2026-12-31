@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -175,7 +176,8 @@ function DeckInner() {
 
   return (
     <main className="hex-grid relative min-h-screen pb-16">
-      <URLSync />
+      <OpenLinkedSection />
+        <URLSync />
       <SanitizedSearchBanner />
       {scanlineOn && <div className="pointer-events-none absolute inset-0 scanline opacity-40" />}
       <div className="relative mx-auto max-w-[1400px] px-6 py-8 lg:px-10">
@@ -258,6 +260,24 @@ function URLSync() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registryFilter]);
 
+  return null;
+}
+
+/** Open at the section that a link names. The sections above it grow while they load. */
+function OpenLinkedSection() {
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    const go = () => document.getElementById(id)?.scrollIntoView({ block: "start" });
+    const timers = [0, 400, 1200].map((wait) => window.setTimeout(go, wait));
+    const stop = () => timers.forEach((timer) => window.clearTimeout(timer));
+    const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
+    inputs.forEach((name) => window.addEventListener(name, stop, { once: true, passive: true }));
+    return () => {
+      stop();
+      inputs.forEach((name) => window.removeEventListener(name, stop));
+    };
+  }, []);
   return null;
 }
 
@@ -348,7 +368,7 @@ function TopBar({ now }: { now: Date | null }) {
     { icon: KeyRound, label: "Tokens", id: "tokens" },
   ];
   return (
-    <header className="flex items-center justify-between gap-4 border-b border-border/60 pb-4">
+    <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-4">
       <div className="flex items-center gap-3">
         <div className="relative grid h-10 w-10 place-items-center">
           <Hexagon className="absolute inset-0 h-full w-full text-[var(--honey)]" strokeWidth={1.4} />
@@ -360,7 +380,7 @@ function TopBar({ now }: { now: Date | null }) {
             <span className="text-foreground">CORE</span>
           </div>
           <div className="font-display text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-            patchhive control plane // v0.1
+            {IN_TENDWRIGHT ? <a className="whitespace-nowrap underline hover:text-foreground" href="/#home">← Back to Tendwright</a> : "patchhive control plane // v0.1"}
           </div>
         </div>
       </div>
@@ -383,7 +403,7 @@ function TopBar({ now }: { now: Date | null }) {
           </button>
         ))}
       </nav>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={cycleTheme}
           className="rounded-md border border-border bg-card/60 p-1.5 text-muted-foreground transition hover:border-[var(--honey)]/50 hover:text-[var(--honey)]"

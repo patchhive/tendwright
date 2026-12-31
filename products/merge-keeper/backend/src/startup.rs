@@ -6,6 +6,11 @@ use patchhive_product_core::{
 };
 use reqwest::Client;
 
+/// MergeKeeper works without this product. A page for MergeKeeper alone sets these apart.
+fn not_connected(message: &str) -> StartupCheck {
+    StartupCheck::info(message).with_identity("optional_connection", "not_connected")
+}
+
 pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
     let mut checks = Vec::new();
 
@@ -66,7 +71,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
             "ReviewBee integration is configured at {url}. MergeKeeper can layer active review churn into readiness."
         )));
     } else {
-        checks.push(StartupCheck::info(
+        checks.push(not_connected(
             "ReviewBee integration is not configured. MergeKeeper will rely on GitHub review state alone.",
         ));
     }
@@ -76,7 +81,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
             "TrustGate integration is configured at {url}. MergeKeeper can keep risky PRs on hold even when checks are green."
         )));
     } else {
-        checks.push(StartupCheck::info(
+        checks.push(not_connected(
             "TrustGate integration is not configured. MergeKeeper will not layer diff-risk policy into readiness yet.",
         ));
     }
@@ -86,7 +91,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
             "RepoMemory integration is configured. MergeKeeper can pull repo-specific expectations into its merge call.",
         ));
     } else {
-        checks.push(StartupCheck::info(
+        checks.push(not_connected(
             "RepoMemory integration is not configured. MergeKeeper will skip repo-specific memory hints for now.",
         ));
     }

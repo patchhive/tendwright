@@ -1,16 +1,14 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-product="hive-core">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HiveCore — PatchHive control plane</title>
-    <meta
-      name="description"
-      content="Operational deck for the PatchHive suite: registry, runs, policy, budgets, and approvals."
-    />
+    <script>(function(){var d=true,r=document.documentElement;try{var s=localStorage,v=s.getItem("patchhive.theme"),k="patchhive.theme.default",f=s.getItem(k);if(f!=="dark"&&f!=="system"){f="dark";for(var i=0;i<s.length;i++)if(/\.v3\.tab$/.test(s.key(i)))f="system";s.setItem(k,f)}d=v==="dark"||(v!=="light"&&(f==="dark"||matchMedia("(prefers-color-scheme: dark)").matches))}catch(_){}r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"})();</script>
+    <title>Tendwright by PatchHive</title>
+    <meta name="description" content="Specialists that look after your repositories, and one place to run them." />
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/home/main.tsx"></script>
   </body>
 </html>

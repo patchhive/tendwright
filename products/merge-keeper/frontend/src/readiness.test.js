@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { gatesOf, latestChecks } from "./readiness.js";
+
+const states = (result) => Object.fromEntries(gatesOf(result).map((gate) => [gate.id, gate.state]));
+
+test("the board keeps the latest check of each pull request, whatever the letter case", () => {
+  const checks = latestChecks([
+    { id: "old", repo: "Acme/Calc", pr_number: 7, created_at: "2026-12-30T10:00:00Z" },
+    { id: "other", repo: "acme/calc", pr_number: 8, created_at: "2026-12-30T12:00:00Z" },
+    { id: "new", repo: "acme/calc", pr_number: 7, created_at: "2026-12-31T10:00:00Z" },
+  ]);
+  assert.deepEqual(checks.map((check) => check.id), ["new", "other"]);
+});
+
+test("a blocker closes its gate, a warning holds it, and an unfamiliar finding counts as risk", () => {
+  assert.deepEqual(
+    states({
+      blockers: [{ key: "checks-failing", label: "Checks are failing" }],
+      warnings: [{ key: "no-approval", label: "No current approval" }, { key: "checks-pending" }, { key: "something-new" }],
+    }),
+    { approvals: "waiting", checks: "closed", threads: "open", merge: "open", risk: "waiting" },
+  );
+});
+
+test("a number that was not saved is unknown, not zero", () => {
+  const [approvals, checks, threads, merge] = gatesOf({ metrics: {}, mergeable: "unknown" });
+  assert.deepEqual([approvals.reason, checks.reason, threads.reason, merge.reason], ["Unknown approvals", "Unknown passed", "Unknown open", "Not known yet"]);
+});

@@ -54,7 +54,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
 }
 
 pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
-    Ok(Json(contract::runs_from_history(
+    Ok(Json(contract::finished_runs_from_history(
         "vuln-triage",
         db::history(30)?,
     )))
@@ -133,17 +133,11 @@ pub async fn rotate_service_token(
 }
 
 pub async fn health() -> Json<serde_json::Value> {
-    let errors = STARTUP_CHECKS
-        .get()
-        .map(|checks| patchhive_product_core::startup::count_errors(checks))
-        .unwrap_or(0);
+    let errors = STARTUP_CHECKS.errors();
     // Without an answer the counts are null, not zero.
     let counts = db::overview_counts().ok();
     let db_ok = counts.is_some() && db::health_check();
-    let github_verified = STARTUP_CHECKS
-        .get()
-        .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
-        .unwrap_or(false);
+    let github_verified = STARTUP_CHECKS.github_verified();
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
@@ -171,7 +165,7 @@ pub async fn health() -> Json<serde_json::Value> {
 pub async fn startup_checks_route() -> Json<serde_json::Value> {
     Json(
         json!({"checks": patchhive_product_core::opt_out_list::with_current_state(
-            STARTUP_CHECKS.get().cloned().unwrap_or_default(),
+            STARTUP_CHECKS.all(),
             crate::db::db_path().as_ref(),
         )}),
     )

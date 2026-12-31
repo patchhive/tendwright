@@ -4871,7 +4871,9 @@ fn replace_overrides(
     overrides: &[ProductOverride],
     protector: &TokenProtector,
 ) -> Result<()> {
-    let tx = conn.transaction()?;
+    // This reads before it writes, so it takes its turn first. A snapshot saved in between
+    // would otherwise make it fail at once.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Secrets the current key cannot read were loaded as blank. Put them back as they
     // are, so that restoring the key restores them.
     let unreadable = unreadable_secrets(&tx, protector)?;
