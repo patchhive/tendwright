@@ -4,7 +4,7 @@ use once_cell::sync::Lazy;
 use patchhive_product_core::repo_policy;
 pub use patchhive_product_core::scope_policy::normalize_repo_name;
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use patchhive_trust_gate_engine::store;
+use patchhive_trust_gate_engine::{changes, store};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::{
@@ -176,6 +176,10 @@ pub fn delete_report_templates(repo: &str) -> Result<()> {
 
 pub fn save_review(review: &ReviewResult) -> Result<()> {
     store::save_review(&*connect()?, review)
+}
+
+pub fn reviewed_changes(repo: &str) -> Result<patchhive_product_core::trust_gate::ReviewedChanges> {
+    changes::reviewed_changes(&*connect()?, repo, changes::REVIEW_LIMIT)
 }
 
 pub fn list_reviews() -> Result<Vec<ReviewHistoryItem>> {

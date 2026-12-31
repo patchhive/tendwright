@@ -10,8 +10,8 @@ use crate::models::{
 
 mod candidates;
 pub use candidates::{
-    failguard_incident_seen, record_failguard_incident, related_failguard_candidates,
-    save_failguard_interpretation,
+    failguard_incident_seen, failguard_incidents, record_failguard_incident,
+    related_failguard_candidates, save_failguard_interpretation,
 };
 mod guardrails;
 mod repo_names;

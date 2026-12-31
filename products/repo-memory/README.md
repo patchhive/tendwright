@@ -59,6 +59,8 @@ RepoMemory owns the FailGuard review loop:
 - `POST /failguard/candidates/:id/promote` turns a reviewed candidate into a curated `failure_pattern` memory.
 - `POST /failguard/candidates/:id/dismiss` rejects noisy or unhelpful candidates, which then stay dismissed. `/reopen` undoes it.
 - `POST /failguard/guardrails/:id/retire` stops a promoted lesson, and `/restore` brings it back.
+- `POST /failguard/simulate` shows which changes TrustGate already reviewed a lesson
+  would have applied to, before it is promoted.
 - `POST /failguard/lessons` still captures an already-approved lesson directly.
 
 Promoted lessons carry path evidence, a prevention rule, and policy/pinned curation by default.

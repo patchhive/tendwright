@@ -23,6 +23,34 @@ pub struct TrustGateReview {
     pub findings: Vec<Value>,
 }
 
+/// One pull request or pasted diff, however many times TrustGate reviewed it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReviewedChange {
+    /// The `incident_ref` that FailGuard candidates carry for this change.
+    pub incident_ref: String,
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    /// The latest review. The verdict and `paths` are from this one.
+    pub review_id: String,
+    pub reviewed_at: String,
+    pub recommendation: String,
+    pub paths: Vec<String>,
+    /// Files that only earlier reviews of the same change contained.
+    #[serde(default)]
+    pub earlier_paths: Vec<String>,
+}
+
+/// What TrustGate can say about the earlier changes of a repository, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReviewedChanges {
+    pub changes: Vec<ReviewedChange>,
+    /// Older reviews exist and were left out.
+    pub older_left_out: bool,
+    /// Saved reviews that could not be read.
+    pub unreadable: u32,
+}
+
 /// TrustGate reviewed the diff and does not call it safe. Any other error means that there
 /// was no review.
 #[derive(Debug)]
@@ -127,6 +155,30 @@ pub async fn prove_review_is_possible(client: &Client, safe_sample: &str) -> Res
         review.recommendation,
         findings.join(" ")
     ))
+}
+
+/// The changes TrustGate reviewed in a repository. `None` when TrustGate is not connected.
+pub async fn fetch_reviewed_changes(
+    client: &Client,
+    repository: &str,
+) -> Result<Option<ReviewedChanges>> {
+    let Some(base_url) = trust_gate_url() else {
+        return Ok(None);
+    };
+    let response = apply_auth(client.post(format!("{base_url}/reviews/changes")))
+        .json(&serde_json::json!({ "repo": repository }))
+        .send()
+        .await
+        .context("could not reach TrustGate")?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(anyhow!("TrustGate answered HTTP {status}"));
+    }
+    let changes = response
+        .json()
+        .await
+        .context("TrustGate returned malformed changes")?;
+    Ok(Some(changes))
 }
 
 async fn ask(client: &Client, request: &ReviewRequest<'_>) -> Result<TrustGateReview> {

@@ -199,7 +199,7 @@ FailGuard lives in RepoMemory. It provides a review loop for bad outcomes before
 
 ## API Endpoints
 
-All endpoints verified from `main.rs`. Routes marked **public** do not require authentication; all others require `X-API-Key` or `X-PatchHive-Service-Token`. Service dispatch paths (`/ingest`, `/context`, `/failguard/lessons`, `/failguard/candidates`) accept service tokens.
+All endpoints verified from `main.rs`. Routes marked **public** do not require authentication; all others require `X-API-Key` or `X-PatchHive-Service-Token`. Service dispatch paths (`/ingest`, `/context`, `/failguard/lessons`, `/failguard/simulate`, `/failguard/candidates`) accept service tokens.
 
 ### Auth & Startup (public)
 
@@ -379,6 +379,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | POST | `/failguard/candidates/:id/reopen` | `pipeline::reopen_failguard_candidate` | Put a dismissed candidate back in the review queue. Returns `{ ok, message, candidate }`. |
 | POST | `/failguard/guardrails/:id/retire` | `pipeline::retire_failguard_guardrail` | Retire a guardrail and suppress its memory. Returns `{ ok, message, guardrail }`. |
 | POST | `/failguard/guardrails/:id/restore` | `pipeline::restore_failguard_guardrail` | Make a retired guardrail and its memory active again. Returns `{ ok, message, guardrail }`. |
+| POST | `/failguard/simulate` | `pipeline::simulate_failguard_lesson` | Show which changes TrustGate reviewed a lesson would have applied to. Body: `repo`, `candidate_id` (optional), `affected_paths`, `disposition`, `pinned`. Saves nothing. |
 | POST | `/failguard/lessons` | `pipeline::capture_failguard_lesson` | Capture an already-approved FailGuard lesson directly (skips candidate queue). Body: `FailGuardLessonRequest`. Returns `{ ok, message, run, entry }`. |
 
 **`FailGuardCandidateRequest` shape**:

@@ -128,6 +128,31 @@ pub async fn review(
     Ok(Json(review))
 }
 
+#[derive(serde::Deserialize)]
+pub struct ReviewedChangesRequest {
+    repo: String,
+}
+
+/// Reads saved reviews. It is a POST because service tokens may only GET `/runs`.
+pub async fn reviewed_changes(
+    Json(body): Json<ReviewedChangesRequest>,
+) -> Result<Json<patchhive_product_core::trust_gate::ReviewedChanges>, ApiError> {
+    let Some(repo) = crate::db::normalize_repo_name(&body.repo) else {
+        return Err(api_error(
+            axum::http::StatusCode::BAD_REQUEST,
+            "TrustGate expects repos in owner/repo format.",
+        ));
+    };
+    let failed =
+        |message: String| api_error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, message);
+    // Up to 500 whole diffs are parsed, which must not hold up other requests.
+    tokio::task::spawn_blocking(move || crate::db::reviewed_changes(&repo))
+        .await
+        .map_err(|err| failed(err.to_string()))?
+        .map(Json)
+        .map_err(|err| failed(err.to_string()))
+}
+
 pub async fn review_github_pr(
     State(state): State<AppState>,
     Json(body): Json<GitHubPrReviewRequest>,

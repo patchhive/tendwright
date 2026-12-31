@@ -299,6 +299,7 @@ authentication unless otherwise noted.
 | `POST` | `/failguard/candidates/:id/dismiss` | Dismiss an open candidate with a resolution note. |
 | `POST` | `/failguard/candidates/:id/reopen` | Put a dismissed candidate back in the review queue. |
 | `POST` | `/failguard/candidates/:id/interpret` | Retry bounded AI interpretation for an open candidate. |
+| `POST` | `/failguard/simulate` | Show which reviewed changes a lesson would have applied to. Saves nothing. |
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
 | `POST` | `/failguard/guardrails/:id/retire` | Retire a guardrail and suppress its memory. |
@@ -350,7 +351,28 @@ make that degraded integration visible.
 - Product behavior must describe whether enforcement is deterministic,
   advisory, or agent-contextual.
 
-## Planned: outcomes and simulation
+## Simulation before promotion
+
+An operator can try a lesson on earlier changes before promoting it. RepoMemory asks
+TrustGate for the changes it reviewed in that repository (`POST /reviews/changes`),
+compiles the lesson with the same code as a promotion, and applies the same file
+matching. It records no match and changes no count.
+
+- Reviews of one pull request, or of the same pasted diff, count as one change. The
+  latest review decides its files and its verdict.
+- Only the newest 500 reviews are read. The result says when older ones were left out.
+- The result names each change the lesson applies to, what TrustGate said about it and
+  what it would say now, and whether the lesson catches the failure it came from.
+- `trust_gate_not_connected`, `nothing_to_replay` and `failed` are separate results.
+  None of them means that the lesson has no effect.
+- The comparison covers files only. It cannot tell whether a change already followed
+  the lesson.
+- "What TrustGate said" includes the guardrails and rules that were active at the time.
+
+In Tendwright the two products find each other. A standalone RepoMemory needs
+`PATCHHIVE_TRUST_GATE_URL` and `PATCHHIVE_TRUST_GATE_SERVICE_TOKEN`.
+
+## Planned: outcomes
 
 None of this is built. Today a match is recorded without what happened next.
 
@@ -372,14 +394,9 @@ record holds one state:
 - A repeat that no lesson matched is a miss. It is recorded from outcome evidence,
   because there is no match to attach it to.
 
-Before a lesson is promoted, a simulation shows which earlier changes it would have
-matched. TrustGate already saves the diff of each review, so those reviews can be
-replayed. The result must say how many changes it covered, and "nothing to replay" is
-not "no effect".
-
 ## Remaining work
 
-- Build the outcomes and the simulation described above.
+- Build the outcomes described above.
 - Add ReviewBee, reverted-PR, incident, and release-failure producers when their
   evidence contracts are mature.
 - Give HiveCore a suite view of candidates, guardrails, matches, recurrences,

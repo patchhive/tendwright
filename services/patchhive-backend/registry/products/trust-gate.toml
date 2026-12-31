@@ -167,6 +167,11 @@ path = "/api/products/trust-gate/templates/{*repo}"
 description = "Delete TrustGate report templates."
 
 [[routes]]
+method = "POST"
+path = "/api/products/trust-gate/reviews/changes"
+description = "List the changes TrustGate reviewed in a repository, with their files."
+
+[[routes]]
 method = "GET"
 path = "/api/products/trust-gate/history"
 description = "List TrustGate decision history."
