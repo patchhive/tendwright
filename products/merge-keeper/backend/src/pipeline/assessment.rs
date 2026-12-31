@@ -157,15 +157,7 @@ pub async fn build_assessment(
             ),
             vec![format!("mergeable={mergeable}")],
         )),
-        MergeabilityPosture::PolicyHold => warnings.push(make_signal(
-            "merge-policy-hold",
-            "warn",
-            "GitHub merge policy is holding this PR",
-            format!(
-                "GitHub reports mergeable `{mergeable}` with state `{mergeable_state}`. The diff can merge mechanically, but a branch-protection or repository policy condition is still holding it."
-            ),
-            vec![format!("mergeable={mergeable}")],
-        )),
+        MergeabilityPosture::PolicyHold => warnings.extend(policy_hold(context, approvals)),
         MergeabilityPosture::Unsettled => warnings.push(make_signal(
             "merge-state-uncertain",
             "warn",
@@ -342,6 +334,40 @@ pub async fn build_assessment(
         github: None,
         github_report: None,
     }
+}
+
+/// GitHub only says `blocked`, not why. When MergeKeeper's own verdict is a required check, that
+/// is the answer until it passes. So look for something else that is missing.
+fn policy_hold(context: &GitHubMergeContext, approvals: u32) -> Option<MergeSignal> {
+    let required = match context.requirements.as_ref()? {
+        Ok(required) => required,
+        Err(error) => {
+            return Some(make_signal(
+                "merge-rules-unreadable",
+                "warn",
+                "The rules of the base branch can't be read",
+                "GitHub says that a rule is blocking this PR. MergeKeeper could not read the rules of the base branch, so it does not know which one, or whether it is only waiting for MergeKeeper.",
+                vec![truncate(&error.to_string(), 200)],
+            ));
+        }
+    };
+    let missing = required.missing(&context.commit_health, approvals, &github::OWN_CHECKS);
+    let own = github::OWN_CHECKS
+        .iter()
+        .any(|name| required.checks.contains(*name));
+    let detail = match (missing.is_empty(), own) {
+        // Any other rule is GitHub's to enforce. It still blocks the merge if one is broken.
+        (true, true) => return None,
+        (true, false) => "The diff can merge mechanically, and no required check or review is missing. Another branch-protection or repository policy condition is still holding it.",
+        (false, _) => "The diff can merge mechanically, but the base branch still requires something that is missing.",
+    };
+    Some(make_signal(
+        "merge-policy-hold",
+        "warn",
+        "GitHub merge policy is holding this PR",
+        detail,
+        missing,
+    ))
 }
 
 pub fn reviewer_states(context: &GitHubMergeContext) -> Vec<ReviewerState> {

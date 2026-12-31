@@ -50,7 +50,7 @@ statuses plus maintained PR comments.
 | VulnTriage | Code-scanning and Dependabot alerts | None |
 | RefactorScout | Public GitHub clone and repository metadata | None |
 | ReleaseSentry | Repository, tag, release, PR, issue, status, and Actions evidence | None |
-| MergeKeeper | PR, review, mergeability, and check evidence | `MERGE_KEEPER_GITHUB_TOKEN_RW` |
+| MergeKeeper | PR, review, mergeability, check, and branch-rule evidence | `MERGE_KEEPER_GITHUB_TOKEN_RW` |
 | ReviewBee | PR reviews, comments, and thread state | `REVIEW_BEE_GITHUB_TOKEN_RW` |
 | TrustGate | PR metadata and diff reads | `TRUST_GATE_GITHUB_TOKEN_RW` |
 | RepoReaper | None; its autonomous workflow is one write-capable boundary | `REPO_REAPER_GITHUB_TOKEN_RW` |

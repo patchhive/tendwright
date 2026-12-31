@@ -56,7 +56,7 @@ back here instead of living in parallel long-term.
 
 ## MergeKeeper
 
-- Add branch-protection and merge-queue awareness later if teams want MergeKeeper to mirror GitHub’s stricter merge rules more exactly.
+- Add merge-queue awareness, and branch rules beyond required checks and reviews, later if teams want MergeKeeper to mirror GitHub’s stricter merge rules more exactly.
 - Add repo-tunable MergeKeeper report/comment templates later if a second product needs the same merge-voice customization seam.
 - Add “what changed since the last readiness call?” so long-lived PRs do not require rereading the whole merge story every time.
 - Add reviewer and check-owner nudge suggestions so MergeKeeper can point to the exact humans or systems still blocking merge.
