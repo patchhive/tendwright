@@ -395,12 +395,28 @@ mod tests {
     }
 
     #[test]
+    fn a_product_in_this_process_needs_no_token_of_its_own() {
+        let status = super::ProductAuthStatusBody {
+            in_process_service_auth_enabled: true,
+            ..Default::default()
+        };
+        let here = ProductStoredAuth {
+            in_process: true,
+            ..Default::default()
+        };
+        assert!(here.accepted_by(&status));
+        assert!(!here.accepted_by(&Default::default()));
+        assert!(!ProductStoredAuth::default().accepted_by(&status));
+    }
+
+    #[test]
     fn authorized_request_prefers_service_token_header() {
         let request = authorized_request(
             Client::new().get("http://example.com"),
             &ProductStoredAuth {
                 service_token: "svc_signal".into(),
                 legacy_api_key: "signal-operator".into(),
+                in_process: false,
             },
         )
         .build()

@@ -51,6 +51,8 @@ pub struct StartupChecksBody {
 pub struct ProductStoredAuth {
     pub service_token: String,
     pub legacy_api_key: String,
+    /// The product runs in this process, which made the token. There is nothing to pair.
+    pub in_process: bool,
 }
 
 impl ProductStoredAuth {
@@ -67,12 +69,13 @@ impl ProductStoredAuth {
                     patchhive_product_core::peer_service::PeerServiceAuth::ServiceToken(token) => {
                         Self {
                             service_token: token,
-                            legacy_api_key: String::new(),
+                            in_process: true,
+                            ..Self::default()
                         }
                     }
                     patchhive_product_core::peer_service::PeerServiceAuth::ApiKey(key) => Self {
-                        service_token: String::new(),
                         legacy_api_key: key,
+                        ..Self::default()
                     },
                 };
             }
@@ -85,6 +88,7 @@ impl ProductStoredAuth {
             legacy_api_key: override_item
                 .map(|item| item.legacy_api_key.trim().to_string())
                 .unwrap_or_default(),
+            in_process: false,
         }
     }
 
@@ -98,6 +102,17 @@ impl ProductStoredAuth {
 
     pub fn machine_auth_configured(&self) -> bool {
         self.service_token_configured() || self.legacy_api_key_configured()
+    }
+
+    /// Whether the product accepts the token that HiveCore holds for it.
+    pub fn accepted_by(&self, status: &ProductAuthStatusBody) -> bool {
+        if self.in_process {
+            return status.in_process_service_auth_enabled;
+        }
+        status.service_auth_enabled
+            && !status.service_auth_expired
+            && status.service_auth_scoped
+            && !status.service_auth_legacy
     }
 
     pub fn auth_mode(&self) -> &'static str {
@@ -137,6 +152,8 @@ pub struct ProductAuthStatusBody {
     pub service_auth_token: Option<ProductAuthTokenStatus>,
     #[serde(default)]
     pub suite_bootstrap_enabled: bool,
+    #[serde(default)]
+    pub in_process_service_auth_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
