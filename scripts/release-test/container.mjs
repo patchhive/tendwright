@@ -39,3 +39,14 @@ export async function startProduct({ image, product, name, options = [] }) {
     }
   };
 }
+
+/** Wait until the fake GitHub in this container answers. A product reads the opt-out list once
+ *  at its start, and then only much later again. */
+export function fakeIsUp(name) {
+  const wait = `const ask = left => fetch("http://127.0.0.1/").catch(error => {
+    if (!left) throw error;
+    return new Promise(done => setTimeout(done, 100)).then(() => ask(left - 1));
+  });
+  ask(300);`;
+  docker("exec", name, "node", "-e", wait);
+}

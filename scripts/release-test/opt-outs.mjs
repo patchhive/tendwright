@@ -9,7 +9,7 @@
 // product that is broken cannot pass as one that respects the list.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { docker, startProduct } from "./container.mjs";
+import { docker, fakeIsUp, startProduct } from "./container.mjs";
 
 const NODE_IMAGE = readFileSync("docker/tendwright.Dockerfile", "utf8").match(/^ARG NODE_IMAGE=(.+)$/m)[1];
 const repo = "acme/calc";
@@ -72,6 +72,7 @@ async function run(product, list) {
   docker("run", "--detach", "--name", `${name}-github`, "--network", id, "--network-alias", host,
     "--env", `OPT_OUT_LIST=${list}`,
     "--volume", `${resolve("scripts/release-test/fake-github.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
+  fakeIsUp(`${name}-github`);
   const ask = await startProduct({
     image,
     product,

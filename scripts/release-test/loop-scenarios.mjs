@@ -24,6 +24,7 @@ async function dispatchUntil(world, item, request) {
   await world.until(request, async () => (await world.github()).requests.includes(request));
   return { running };
 }
+const asked = ({ requests }) => requests.filter(line => line.startsWith("POST /v1/")).length;
 const PATCH = "AI writes the patch";
 const PULL = "POST /repos/acme/calc/pulls";
 
@@ -88,7 +89,6 @@ export const SCENARIOS = [
   },
   {
     name: "a second approval while RepoReaper is busy",
-    issue: 68, should: "work that never ran must not be completed",
     setup: { ...two, aiDelay: 3000 },
     async act(world) {
       await world.mandate();
@@ -98,9 +98,11 @@ export const SCENARIOS = [
       await world.grant(second);
       const { running } = await dispatchUntil(world, first, PATCH);
       await world.dispatch(second);
+      const { lifecycle } = await world.item(second.id);
+      assert.equal(lifecycle.retryable, true, "work that never ran must get another turn");
       await running;
     },
-    today: { ...shipped, work: [...shipped.work, "beta/tool issue:8: completed"] },
+    today: { ...shipped, work: [...shipped.work, "beta/tool issue:8: blocked"] },
   },
   {
     name: "a day's AI budget that is too small",
@@ -114,7 +116,6 @@ export const SCENARIOS = [
   },
   {
     name: "no pull request slot left when the patch is ready",
-    issue: 68, should: "a refused run must not be completed",
     setup: calc,
     async act(world) {
       await world.mandate();
@@ -123,14 +124,13 @@ export const SCENARIOS = [
       await world.hive("/pr-budgets", { suite_limit: 0, products: [{ product: "repo-reaper", limit: 0 }] }, "PUT");
       await world.dispatch(item);
     },
-    today: { ...nothing, work: ["acme/calc issue:7: completed"], attempts: ["acme/calc #7: pr_budget_denied"] },
+    today: { ...nothing, work: ["acme/calc issue:7: blocked"], attempts: ["acme/calc #7: pr_budget_denied"] },
   },
   {
     name: "a patch that TrustGate holds",
-    issue: 68, should: "a held patch must not be completed",
     setup: { ...calc, fix: 'password = "hunter2hunter2"' },
     act: world => loop(world),
-    today: { ...nothing, work: ["acme/calc issue:7: completed"], attempts: ["acme/calc #7: trust_gate_blocked"] },
+    today: { ...nothing, work: ["acme/calc issue:7: blocked"], attempts: ["acme/calc #7: trust_gate_blocked"] },
   },
   {
     name: "a fork that is behind the project",
@@ -148,10 +148,66 @@ export const SCENARIOS = [
   },
   {
     name: "an issue that RepoReaper ranks below another",
-    issue: 67, should: "RepoReaper must fix the issue that was approved, #7",
     setup: { repos: { "acme/calc": [seven, eight] }, best: 8 },
     act: world => loop(world),
-    today: { ...shipped, pulls: ["acme/calc closes #8, open"], attempts: ["acme/calc #8: fixed"] },
+    today: shipped,
+  },
+  {
+    name: "an approved issue without the label that RepoReaper looks for",
+    setup: calc,
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.github({ world: { repos: { "acme/calc": [{ ...seven, unlabeled: true }, eight] } } });
+      await world.grant(item);
+      await world.dispatch(item);
+    },
+    today: shipped,
+  },
+  {
+    name: "an issue that is closed before its approval",
+    setup: { repos: { "acme/calc": [seven, eight] } },
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.github({ world: { closed: [7] } });
+      const before = asked(await world.github());
+      await world.grant(item);
+      await world.dispatch(item);
+      assert.equal(asked(await world.github()), before, "there is nothing to spend AI on");
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: abandoned"] },
+  },
+  {
+    name: "an issue that is closed while the patch is written",
+    setup: { ...calc, aiDelay: 3000 },
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      const { running } = await dispatchUntil(world, item, PATCH);
+      await world.github({ world: { closed: [7] } });
+      await running;
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: blocked"], attempts: ["acme/calc #7: issue_closed"] },
+  },
+  {
+    name: "an AI that stops answering",
+    setup: calc,
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      await world.github({ world: { aiFails: true } });
+      await world.dispatch(item);
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: blocked"] },
+  },
+  {
+    name: "a patch that does not apply",
+    setup: { ...calc, fix: null },
+    act: world => loop(world),
+    today: { ...nothing, work: ["acme/calc issue:7: failed"], attempts: ["acme/calc #7: patch_error"] },
   },
   {
     name: "two repositories whose issues share a number",
@@ -169,7 +225,7 @@ export const SCENARIOS = [
     issue: 106, should: "the open pull request must be tracked and keep its slot",
     setup: { ...calc, onPull: "lose" },
     act: world => loop(world),
-    today: { ...shipped, work: ["acme/calc issue:7: completed"], attempts: ["acme/calc #7: error"], slots: ["released"] },
+    today: { ...shipped, work: ["acme/calc issue:7: failed"], attempts: ["acme/calc #7: error"], slots: ["released"] },
   },
   {
     name: "a crash between approval and dispatch",

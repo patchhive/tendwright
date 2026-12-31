@@ -27,3 +27,6 @@ esac
 case "$product" in
   all | refactor-scout) node scripts/release-test/scan-locations.mjs "$image" ;;
 esac
+case "$product" in
+  all) node scripts/release-test/hive-core.mjs "$image" ;;
+esac

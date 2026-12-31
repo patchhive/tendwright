@@ -2,12 +2,13 @@
 
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::{
     agents::ai_was_unavailable,
     db,
+    ending::hold,
     github::{gh_issue_comments, is_managed_comment},
     pipeline::persist_run_phase,
 };
@@ -79,8 +80,7 @@ pub async fn hold_unchanged(
             Some(reason) => {
                 let name = issue["url"].as_str().unwrap_or("an issue");
                 persist_run_phase(run_id, "discover", &format!("Skipped {name}. {reason}"));
-                issue["status"] = json!("held");
-                issue["eligibility_reason"] = json!(reason);
+                hold(&mut issue, &reason, false);
                 held.push(issue);
             }
             None => issues.push(issue),

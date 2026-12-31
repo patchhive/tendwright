@@ -378,9 +378,7 @@ async fn execute(
                         event.error
                     };
                     if dispatched {
-                        last_body = Some(crate::work_engine::normalized_response(
-                            &event.response_json,
-                        ));
+                        last_body = Some(crate::verdict::answer(&event.response_json));
                     } else if !continue_on_failure {
                         halted = true;
                     }

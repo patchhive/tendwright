@@ -149,7 +149,23 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `issue_result` | `{"id":...,"status":"fixed\|skipped\|rejected\|error","pr":{...}}` | Fix |
 | `cost_update` | `{"run_cost":...,"lifetime_cost":...}` | Fix |
 | `error` | `{"msg":"..."}` | Any |
-| `done` | `{"total_fixed":...,"total_attempted":...,"run_id":"...","cost":...}` | Finalize |
+| `run_started` | `{"run_id":"..."}` | Start |
+| `done` | `{"status":"...","reason":"...","retry":false,"total_fixed":...,"total_attempted":...,"run_id":"...","cost":...}` | Always last |
+
+A stream that ends without `done` was cut off. HiveCore then records the result as uncertain.
+
+| `status` in `done` | Meaning |
+|--------------------|---------|
+| `done`, `partial` | All or some of the attempts opened a pull request, or the dry run reported |
+| `no_candidates` | No open issue matched |
+| `failed` | It tried and did not manage, or GitHub could not be read |
+| `skipped` | Rules stopped every attempt, for example the release review or a pull request limit |
+| `held` | Issues matched, and none qualified. `reason` says why |
+| `stale` | The issue in `target_issue` is closed or gone |
+| `refused` | The run never started because something is missing. It has no `run_id` |
+| `busy` | Another run is going on. It has no `run_id` |
+
+`retry` is `true` when the same request may work later.
 
 ---
 
@@ -160,6 +176,7 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `target_repo` | string | `""` | Optional directed repo target in `owner/repo` format. When present, RepoReaper hunts issues only inside that repo. When blank, RepoReaper uses autonomous repo discovery. |
+| `target_issue` | number | none | Work on this issue of `target_repo` and no other, whatever its labels. HiveCore sets it for approved work. |
 | `search_query` | string | `""` | Optional GitHub repository-search override. Blank uses `stars:>{min_stars} is:public archived:false language:{language}`. |
 | `language` | string | `"python"` | Programming language filter |
 | `min_stars` | u32 | `100` | Minimum repo stars |
