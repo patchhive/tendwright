@@ -16,14 +16,12 @@ use std::{
 };
 use uuid::Uuid;
 
-use crate::agents::{
-    ai_call, clear_cooldown, get_cooldowns, AgentCallParams, DEFAULT_MAX_TOKENS,
-    OPENROUTER_BASE_URL,
-};
+use crate::agents::{ai_call, clear_cooldown, get_cooldowns, AgentCallParams, DEFAULT_MAX_TOKENS};
 use crate::db::{
     agents_from_storage_json, agents_to_storage_json, get_conn, get_lifetime_cost,
     normalize_codex_agent, normalize_openrouter_agent, save_active_agents, set_setting,
 };
+use crate::provider_keys::{configured_base_url, keep_agent_key, saved_key, saved_key_for};
 use crate::state::{AgentConfig, AppState};
 
 pub fn router() -> Router<AppState> {
@@ -485,6 +483,23 @@ async fn discover_provider_models(
     }
 }
 
+/// Where to ask for models, and with which key. A typed key wins over the saved one.
+fn discovery_target(
+    provider: &str,
+    body: Option<&ModelDiscoveryBody>,
+) -> anyhow::Result<(String, Option<String>)> {
+    let base = clean_optional(body.and_then(|b| b.base_url.as_deref()))
+        .or_else(|| configured_base_url(provider))
+        .ok_or_else(|| {
+            anyhow::anyhow!("No custom OpenAI-compatible base URL available for model discovery")
+        })?;
+    let key = match clean_optional(body.and_then(|b| b.api_key.as_deref())) {
+        Some(key) => Some(key),
+        None => saved_key_for(provider, &base)?,
+    };
+    Ok((base, key))
+}
+
 async fn discover_openai_models(
     http: &reqwest::Client,
     body: Option<ModelDiscoveryBody>,
@@ -502,10 +517,7 @@ async fn discover_openai_models(
         ));
     }
 
-    let base = supplied_base
-        .or_else(|| clean_env("OPENAI_BASE_URL"))
-        .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
-    let key = supplied_key.or_else(|| provider_api_key("openai"));
+    let (base, key) = discovery_target("openai", body.as_ref())?;
     Ok((
         fetch_openai_compatible_models(http, &base, key.as_deref()).await?,
         "provider-api",
@@ -516,11 +528,7 @@ async fn discover_groq_models(
     http: &reqwest::Client,
     body: Option<ModelDiscoveryBody>,
 ) -> anyhow::Result<(Vec<String>, &'static str)> {
-    let base = clean_optional(body.as_ref().and_then(|b| b.base_url.as_deref()))
-        .or_else(|| clean_env("GROQ_BASE_URL"))
-        .unwrap_or_else(|| "https://api.groq.com/openai/v1".to_string());
-    let key = clean_optional(body.as_ref().and_then(|b| b.api_key.as_deref()))
-        .or_else(|| provider_api_key("groq"));
+    let (base, key) = discovery_target("groq", body.as_ref())?;
     Ok((
         fetch_openai_compatible_models(http, &base, key.as_deref()).await?,
         "provider-api",
@@ -531,11 +539,7 @@ async fn discover_openrouter_models(
     http: &reqwest::Client,
     body: Option<ModelDiscoveryBody>,
 ) -> anyhow::Result<(Vec<String>, &'static str, Value)> {
-    let base = clean_optional(body.as_ref().and_then(|b| b.base_url.as_deref()))
-        .or_else(|| clean_env("OPENROUTER_BASE_URL"))
-        .unwrap_or_else(|| OPENROUTER_BASE_URL.to_string());
-    let key = clean_optional(body.as_ref().and_then(|b| b.api_key.as_deref()))
-        .or_else(|| provider_api_key("openrouter"));
+    let (base, key) = discovery_target("openrouter", body.as_ref())?;
     let (models, metadata) = fetch_openrouter_models(http, &base, key.as_deref()).await?;
     Ok((models, "provider-api", metadata))
 }
@@ -544,13 +548,7 @@ async fn discover_custom_models(
     http: &reqwest::Client,
     body: Option<ModelDiscoveryBody>,
 ) -> anyhow::Result<(Vec<String>, &'static str)> {
-    let base = clean_optional(body.as_ref().and_then(|b| b.base_url.as_deref()))
-        .or_else(|| clean_env("CUSTOM_AI_BASE_URL"))
-        .ok_or_else(|| {
-            anyhow::anyhow!("No custom OpenAI-compatible base URL available for model discovery")
-        })?;
-    let key = clean_optional(body.as_ref().and_then(|b| b.api_key.as_deref()))
-        .or_else(|| provider_api_key("custom"));
+    let (base, key) = discovery_target("custom", body.as_ref())?;
     Ok((
         fetch_openai_compatible_models(http, &base, key.as_deref()).await?,
         "provider-api",
@@ -562,7 +560,7 @@ async fn discover_anthropic_models(
     body: Option<ModelDiscoveryBody>,
 ) -> anyhow::Result<(Vec<String>, &'static str)> {
     let key = clean_optional(body.as_ref().and_then(|b| b.api_key.as_deref()))
-        .or_else(|| provider_api_key("anthropic"))
+        .or_else(|| saved_key("anthropic"))
         .ok_or_else(|| anyhow::anyhow!("No Anthropic API key available for model discovery"))?;
 
     #[derive(Deserialize)]
@@ -599,7 +597,7 @@ async fn discover_gemini_models(
     body: Option<ModelDiscoveryBody>,
 ) -> anyhow::Result<(Vec<String>, &'static str)> {
     let key = clean_optional(body.as_ref().and_then(|b| b.api_key.as_deref()))
-        .or_else(|| provider_api_key("gemini"))
+        .or_else(|| saved_key("gemini"))
         .ok_or_else(|| anyhow::anyhow!("No Gemini API key available for model discovery"))?;
 
     #[derive(Deserialize)]
@@ -831,20 +829,6 @@ fn classify_model_test_error(message: &str) -> &'static str {
     "provider_error"
 }
 
-fn provider_api_key(provider: &str) -> Option<String> {
-    let provider_specific = match provider {
-        "anthropic" => clean_env("ANTHROPIC_API_KEY"),
-        "openai" => clean_env("OPENAI_API_KEY"),
-        "gemini" => clean_env("GEMINI_API_KEY").or_else(|| clean_env("GOOGLE_API_KEY")),
-        "groq" => clean_env("GROQ_API_KEY"),
-        "openrouter" => clean_env("OPENROUTER_API_KEY"),
-        "custom" => clean_env("CUSTOM_AI_API_KEY").or_else(|| clean_env("OPENAI_API_KEY")),
-        _ => None,
-    };
-
-    provider_specific.or_else(|| clean_env("PROVIDER_API_KEY"))
-}
-
 fn clean_model_ids(models: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::new();
     models
@@ -900,8 +884,7 @@ async fn set_team(State(state): State<AppState>, Json(body): Json<TeamBody>) -> 
             a.id = Uuid::new_v4().to_string()[..8].to_string();
         }
         let prior = previous.get(&a.id);
-        a.api_key = clean_optional(a.api_key.as_deref())
-            .or_else(|| prior.and_then(|agent| agent.api_key.clone()));
+        a.api_key = clean_optional(a.api_key.as_deref());
         a.base_url = clean_optional(a.base_url.as_deref());
         a.bot_token = clean_optional(a.bot_token.as_deref())
             .or_else(|| prior.and_then(|agent| agent.bot_token.clone()));
@@ -910,6 +893,7 @@ async fn set_team(State(state): State<AppState>, Json(body): Json<TeamBody>) -> 
         a.current_task = String::new();
         normalize_openrouter_agent(&mut a);
         normalize_codex_agent(&mut a);
+        keep_agent_key(&mut a, prior);
         map.insert(a.id.clone(), a);
     }
     let agents = map.values().cloned().collect::<Vec<_>>();
@@ -970,8 +954,7 @@ async fn save_preset(
     let active = state.agents.read().await;
     for agent in &mut body.agents {
         let prior = active.get(&agent.id);
-        agent.api_key = clean_optional(agent.api_key.as_deref())
-            .or_else(|| prior.and_then(|current| current.api_key.clone()));
+        agent.api_key = clean_optional(agent.api_key.as_deref());
         agent.bot_token = clean_optional(agent.bot_token.as_deref())
             .or_else(|| prior.and_then(|current| current.bot_token.clone()));
         agent.base_url = clean_optional(agent.base_url.as_deref());
@@ -980,6 +963,7 @@ async fn save_preset(
         agent.current_task.clear();
         normalize_openrouter_agent(agent);
         normalize_codex_agent(agent);
+        keep_agent_key(agent, prior);
     }
     drop(active);
     let Ok(conn) = get_conn() else {
@@ -1144,10 +1128,30 @@ async fn lifetime_cost() -> Json<Value> {
 #[cfg(test)]
 mod tests {
     use super::{
-        agent_browser_view, config_updates, openrouter_catalog, static_provider_models, ConfigSave,
-        OpenAiModels,
+        agent_browser_view, config_updates, discovery_target, openrouter_catalog,
+        static_provider_models, ConfigSave, ModelDiscoveryBody, OpenAiModels,
     };
     use crate::state::{AgentConfig, AgentStats};
+
+    #[test]
+    fn model_discovery_needs_a_typed_key_for_another_address() {
+        // No other test reads these two settings.
+        std::env::set_var("CUSTOM_AI_API_KEY", "saved-key");
+        std::env::set_var("CUSTOM_AI_BASE_URL", "https://ai.example/v1");
+        let target = |base_url: Option<&str>, api_key: Option<&str>| {
+            let body = ModelDiscoveryBody {
+                api_key: api_key.map(Into::into),
+                base_url: base_url.map(Into::into),
+            };
+            discovery_target("custom", Some(&body)).map(|(_, key)| key)
+        };
+        let other = Some("https://elsewhere.example/v1");
+
+        assert_eq!(target(None, None).unwrap().as_deref(), Some("saved-key"));
+        assert!(target(other, None).is_err());
+        let typed = target(other, Some("typed-key")).unwrap();
+        assert_eq!(typed.as_deref(), Some("typed-key"));
+    }
 
     #[test]
     fn blank_secrets_are_preserved_but_blank_plain_values_are_cleared() {

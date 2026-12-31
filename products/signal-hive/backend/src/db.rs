@@ -11,7 +11,7 @@ mod schema;
 /// synchronous policy filter that runs between GitHub calls. Callers open it for the
 /// filter and drop it, so no handle is parked across an await.
 pub fn policy_connection() -> anyhow::Result<rusqlite::Connection> {
-    rusqlite::Connection::open(schema::db_path()).map_err(Into::into)
+    patchhive_product_core::sqlite::open_private(schema::db_path()).map_err(Into::into)
 }
 
 pub use repos::{

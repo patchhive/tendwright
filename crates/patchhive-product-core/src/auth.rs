@@ -1069,6 +1069,10 @@ fn service_token_scope_error(config: &ApiKeyAuthConfig, method: &Method, path: &
     }
 }
 
+/// Left on a response whose request carried a verified operator key.
+#[derive(Clone, Copy)]
+pub(crate) struct OperatorKeyVerified;
+
 pub async fn auth_middleware(
     config: &ApiKeyAuthConfig,
     headers: HeaderMap,
@@ -1115,7 +1119,9 @@ pub async fn auth_middleware(
 
     let token = request_token(&headers);
     if operator_enabled && !token.is_empty() && verify_token(config, token) {
-        return next.run(request).await;
+        let mut response = next.run(request).await;
+        response.extensions_mut().insert(OperatorKeyVerified);
+        return response;
     }
 
     if token.is_empty() && service_token.is_empty() {

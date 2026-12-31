@@ -52,6 +52,8 @@ impl RateLimitConfig {
 struct RateLimiter {
     config: RateLimitConfig,
     buckets: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// Operator keys that passed authentication, by hash, and when they last did.
+    verified: Mutex<HashMap<String, Instant>>,
 }
 
 impl RateLimiter {
@@ -63,7 +65,24 @@ impl RateLimiter {
         Self {
             config,
             buckets: Mutex::new(HashMap::new()),
+            verified: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn remember_verified(&self, key_hash: String) {
+        if let Ok(mut verified) = self.verified.lock() {
+            let now = Instant::now();
+            verified.retain(|_, seen| now.duration_since(*seen) < self.config.window);
+            verified.insert(key_hash, now);
+        }
+    }
+
+    fn recently_verified(&self, key_hash: &str) -> bool {
+        self.verified.lock().is_ok_and(|verified| {
+            verified
+                .get(key_hash)
+                .is_some_and(|seen| seen.elapsed() < self.config.window)
+        })
     }
 
     fn check(&self, key: String, sensitive: bool) -> Result<(), u64> {
@@ -119,12 +138,16 @@ fn limiter() -> &'static RateLimiter {
 }
 
 pub async fn rate_limit_middleware(req: Request, next: Next) -> Response {
+    limit(limiter(), req, next).await
+}
+
+async fn limit(limiter: &RateLimiter, req: Request, next: Next) -> Response {
     let peer_addr = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(addr)| *addr);
     let (method, path) = (req.method(), req.uri().path());
-    if let Err(retry_after_seconds) = admit(limiter(), method, path, req.headers(), peer_addr) {
+    if let Err(retry_after_seconds) = admit(limiter, method, path, req.headers(), peer_addr) {
         tracing::warn!(
             path,
             %method,
@@ -134,7 +157,15 @@ pub async fn rate_limit_middleware(req: Request, next: Next) -> Response {
         return rate_limited_response(retry_after_seconds);
     }
 
-    next.run(req).await
+    let key_hash = header_token(req.headers()).map(|token| hash_identity(&token));
+    let response = next.run(req).await;
+    let verified = response
+        .extensions()
+        .get::<crate::auth::OperatorKeyVerified>();
+    if let (Some(_), Some(key_hash)) = (verified, key_hash) {
+        limiter.remember_verified(key_hash);
+    }
+    response
 }
 
 fn admit(
@@ -157,7 +188,7 @@ fn admit(
         (false, true) => "sensitive",
         (false, false) => "standard",
     };
-    let identity = request_identity(headers, peer_addr, sensitive);
+    let identity = request_identity(limiter, headers, peer_addr, sensitive);
     limiter.check(format!("{identity}:{bucket}"), sensitive && !webhook)
 }
 
@@ -186,15 +217,24 @@ fn is_sensitive_request(method: &Method, path: &str) -> bool {
         )
 }
 
-fn request_identity(headers: &HeaderMap, peer_addr: Option<SocketAddr>, sensitive: bool) -> String {
+fn request_identity(
+    limiter: &RateLimiter,
+    headers: &HeaderMap,
+    peer_addr: Option<SocketAddr>,
+    sensitive: bool,
+) -> String {
     let client = client_ip(headers, peer_addr, trust_proxy_enabled());
     if sensitive {
         return client
             .map(|ip| format!("sensitive-peer:{}", hash_identity(&ip)))
             .unwrap_or_else(|| "sensitive-unknown-peer".to_string());
     }
+    // Only a key that has passed authentication gets its own allowance. Otherwise a
+    // caller could start a fresh one by making up another key.
     header_token(headers)
-        .map(|token| format!("api:{}", hash_identity(&token)))
+        .map(|token| hash_identity(&token))
+        .filter(|key_hash| limiter.recently_verified(key_hash))
+        .map(|key_hash| format!("api:{key_hash}"))
         .or_else(|| client.map(|ip| format!("anon:{}", hash_identity(&ip))))
         .unwrap_or_else(|| "anonymous".to_string())
 }
@@ -290,22 +330,80 @@ mod tests {
         assert!(retry_after >= 1);
     }
 
+    fn test_limiter(standard_max: usize, sensitive_max: usize) -> RateLimiter {
+        RateLimiter::new(RateLimitConfig {
+            window: Duration::from_secs(60),
+            standard_max,
+            sensitive_max,
+        })
+    }
+
     #[test]
-    fn api_key_identity_is_hashed() {
+    fn a_verified_key_has_its_own_hashed_identity() {
+        let limiter = test_limiter(1, 1);
         let mut headers = HeaderMap::new();
         headers.insert("x-api-key", HeaderValue::from_static("secret-key"));
+        let peer = Some("127.0.0.1:9000".parse().unwrap());
 
-        let identity = request_identity(&headers, Some("127.0.0.1:9000".parse().unwrap()), false);
-
+        assert!(request_identity(&limiter, &headers, peer, false).starts_with("anon:"));
+        limiter.remember_verified(hash_identity("secret-key"));
+        let identity = request_identity(&limiter, &headers, peer, false);
         assert!(identity.starts_with("api:"));
         assert!(!identity.contains("secret-key"));
+    }
+
+    /// Made-up keys share one allowance, and cannot use up a real operator's.
+    #[tokio::test]
+    async fn made_up_keys_share_the_callers_allowance() {
+        use axum::{body::Body, middleware::from_fn, routing::get, Router};
+        use tower::ServiceExt;
+
+        const KEY_HASH: &str = "PATCHHIVE_TEST_MADE_UP_KEYS_HASH";
+        std::env::set_var(KEY_HASH, hash_identity("real-key"));
+        let config = crate::auth::ApiKeyAuthConfig::new(KEY_HASH, "t-");
+        let config: &'static _ = Box::leak(Box::new(config));
+        let limiter: &'static _ = Box::leak(Box::new(test_limiter(3, 3)));
+        let app = Router::new()
+            .route("/runs", get(|| async { "ok" }))
+            .layer(from_fn(move |req: Request, next: Next| {
+                crate::auth::auth_middleware(config, req.headers().clone(), req, next)
+            }))
+            .layer(from_fn(move |req: Request, next: Next| {
+                limit(limiter, req, next)
+            }));
+        let status = |key: String| {
+            let request = Request::builder()
+                .uri("/runs")
+                .header("x-api-key", key)
+                .body(Body::empty())
+                .unwrap();
+            let app = app.clone();
+            async move { app.oneshot(request).await.unwrap().status().as_u16() }
+        };
+
+        assert_eq!(status("real-key".into()).await, 200);
+        for expected in [401, 401, 429, 429] {
+            assert_eq!(status(uuid::Uuid::new_v4().to_string()).await, expected);
+        }
+        assert_eq!(status("real-key".into()).await, 200);
     }
 
     #[test]
     fn anonymous_identity_uses_the_socket_peer() {
         let headers = HeaderMap::new();
-        let first = request_identity(&headers, Some("192.0.2.10:4000".parse().unwrap()), false);
-        let second = request_identity(&headers, Some("192.0.2.11:4000".parse().unwrap()), false);
+        let limiter = test_limiter(1, 1);
+        let first = request_identity(
+            &limiter,
+            &headers,
+            Some("192.0.2.10:4000".parse().unwrap()),
+            false,
+        );
+        let second = request_identity(
+            &limiter,
+            &headers,
+            Some("192.0.2.11:4000".parse().unwrap()),
+            false,
+        );
 
         assert!(first.starts_with("anon:"));
         assert_ne!(first, second);

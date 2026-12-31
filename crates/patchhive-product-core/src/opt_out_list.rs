@@ -218,7 +218,7 @@ async fn fetch() -> Result<Value> {
 }
 
 fn open(db_path: &Path) -> Result<Connection> {
-    let conn = Connection::open(db_path)?;
+    let conn = crate::sqlite::open_private(db_path)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     repo_policy::init_schema(&conn)?;
     init_schema(&conn)?;

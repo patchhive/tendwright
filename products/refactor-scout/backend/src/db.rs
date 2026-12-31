@@ -35,7 +35,7 @@ fn connect() -> rusqlite::Result<PooledSqliteConnection<'static>> {
 /// accessor of the same name — the discovery path is meant to look identical in every
 /// product that has one.
 pub fn policy_connection() -> anyhow::Result<rusqlite::Connection> {
-    rusqlite::Connection::open(db_path()).map_err(Into::into)
+    patchhive_product_core::sqlite::open_private(db_path()).map_err(Into::into)
 }
 
 pub fn health_check() -> bool {

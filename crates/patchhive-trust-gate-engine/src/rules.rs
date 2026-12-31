@@ -91,7 +91,7 @@ pub fn build_rule_packs() -> Vec<RulePack> {
     ]
 }
 
-/// A request can only make saved rules stricter.
+/// A request can only make the saved or default rules stricter.
 pub fn merge_rules(mut floor: RepoRuleSet, incoming: RepoRuleSet) -> RepoRuleSet {
     merge_unique(&mut floor.blocked_paths, incoming.blocked_paths);
     merge_unique(&mut floor.warn_paths, incoming.warn_paths);

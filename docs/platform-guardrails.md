@@ -60,6 +60,8 @@ Operational rules:
   `PATCHHIVE_TRUST_PROXY=true` only when PatchHive is actually behind a trusted
   reverse proxy and `X-Forwarded-For` is sanitized by that proxy; otherwise
   forwarded client headers are ignored.
+- An operator key gets its own bucket only after it has passed authentication. Until
+  then, and for any key that is refused, requests count against the caller's address.
 - Signed webhook deliveries have their own bucket at the standard limit, and calls
   between engines in one process are not counted.
 - HiveCore should inherit and coordinate these caps, not bypass them.

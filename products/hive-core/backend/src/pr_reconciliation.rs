@@ -180,7 +180,7 @@ async fn send_lessons(client: &reqwest::Client) {
             prevention: "Use the promoted lesson, owner cooldown, and reputation governor to narrow future work.".into(),
             affected_paths: Vec::new(),
             evidence: vec![text("pr_url"), format!("work_item:{work_item_id}")],
-            confidence: Some(1.0),
+            confidence: Some(90.0),
         };
         let sent = patchhive_product_core::repo_memory::submit_failguard_candidate;
         let (kind, evidence) = match sent(client, &candidate).await {
