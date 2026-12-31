@@ -132,6 +132,11 @@ path = "/api/products/repo-memory/failguard/lessons"
 description = "Capture a curated FailGuard lesson."
 
 [[routes]]
+method = "POST"
+path = "/api/products/repo-memory/failguard/simulate"
+description = "Show which reviewed changes a FailGuard lesson would have applied to."
+
+[[routes]]
 method = "GET"
 path = "/api/products/repo-memory/failguard/candidates"
 description = "List reviewable FailGuard candidates."

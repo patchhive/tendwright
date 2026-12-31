@@ -8,6 +8,7 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/context",
                 "/memories/curation",
                 "/failguard/lessons",
+                "/failguard/simulate",
                 "/failguard/candidates",
                 "/failguard/guardrails",
                 "/failguard/guardrails/{id}/retire",
@@ -21,6 +22,7 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/api/products/repo-memory/context",
                 "/api/products/repo-memory/memories/curation",
                 "/api/products/repo-memory/failguard/lessons",
+                "/api/products/repo-memory/failguard/simulate",
                 "/api/products/repo-memory/failguard/candidates",
                 "/api/products/repo-memory/failguard/guardrails",
                 "/api/products/repo-memory/failguard/guardrails/{id}/retire",
@@ -113,6 +115,10 @@ pub fn router() -> Router {
     .route(
         "/failguard/candidates",
         get(pipeline::failguard_candidates).post(pipeline::create_failguard_candidate),
+    )
+    .route(
+        "/failguard/simulate",
+        post(pipeline::simulate_failguard_lesson),
     )
     .route("/failguard/guardrails", get(pipeline::failguard_guardrails))
     .route(

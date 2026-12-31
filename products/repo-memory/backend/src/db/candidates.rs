@@ -1,5 +1,7 @@
 // db/candidates.rs - Which failures a FailGuard candidate has already counted
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection};
 
 use crate::models::FailGuardCandidate;
@@ -67,6 +69,14 @@ pub fn failguard_incident_seen(candidate_id: &str, incident: &str) -> rusqlite::
         params![candidate_id, incident],
         |row| row.get(0),
     )
+}
+
+pub fn failguard_incidents(candidate_id: &str) -> rusqlite::Result<HashSet<String>> {
+    let conn = connect()?;
+    let mut stmt =
+        conn.prepare("SELECT incident_ref FROM failguard_incidents WHERE candidate_id = ?1")?;
+    let rows = stmt.query_map(params![candidate_id], |row| row.get(0))?;
+    rows.collect()
 }
 
 /// Saves only the interpretation. Other reports may have changed the candidate while the

@@ -56,6 +56,7 @@ mod guardrail_scope;
 mod helpers;
 mod memory_run;
 mod routes;
+mod simulation;
 mod utils;
 
 // Re-export public functions from submodules for backward compatibility
@@ -76,6 +77,7 @@ pub use routes::{
     history_detail, history_diff, ingest, known_repos, login, memories, overview, prompt_pack,
     rotate_service_token, runs, startup_checks_route,
 };
+pub use simulation::simulate_failguard_lesson;
 pub use utils::{
     bad_request, checked_repo, internal_error, normalize_disposition, not_found, path_bucket,
     STOPWORDS,

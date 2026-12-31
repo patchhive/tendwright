@@ -6,9 +6,11 @@ patchhive_product_core::define_api_key_auth_module! {
             .with_service_dispatch_paths([
                 "/review",
                 "/review/github/pr",
+                "/reviews/changes",
                 "/webhooks/github",
                 "/api/products/trust-gate/review",
                 "/api/products/trust-gate/review/github/pr",
+                "/api/products/trust-gate/reviews/changes",
                 "/api/products/trust-gate/webhooks/github",
             ])
             .with_unauthorized_message("Unauthorized — provide X-API-Key or X-PatchHive-Service-Token.")
@@ -102,6 +104,7 @@ pub fn router() -> Router {
     .route("/templates/{*repo}", delete(delete_templates))
     .route("/review", post(pipeline::review))
     .route("/review/github/pr", post(pipeline::review_github_pr))
+    .route("/reviews/changes", post(pipeline::reviewed_changes))
     .route("/webhooks/github", post(pipeline::github_webhook))
     .layer(middleware::from_fn(auth::auth_middleware))
     .layer(middleware::from_fn(rate_limit_middleware))

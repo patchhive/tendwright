@@ -31,6 +31,25 @@ pub async fn publish_failguard_candidate(client: &reqwest::Client, review: &Revi
     }
 }
 
+fn pr_url(review: &ReviewResult) -> Option<&str> {
+    review
+        .github
+        .as_ref()
+        .map(|github| github.pr_url.trim())
+        .filter(|url| !url.is_empty())
+}
+
+/// What counts as one change. Later pushes to a pull request are the same one, and so is
+/// the same pasted diff.
+pub fn incident_ref(review: &ReviewResult) -> String {
+    pr_url(review).map(String::from).unwrap_or_else(|| {
+        format!(
+            "diff:{}",
+            hex(&Sha256::digest(review.diff.trim().as_bytes()))
+        )
+    })
+}
+
 fn build_failguard_candidate_from_review(
     review: &ReviewResult,
 ) -> Option<FailGuardCandidateRequest> {
@@ -66,27 +85,8 @@ fn build_failguard_candidate_from_review(
         .first()
         .map(|f| f.label.as_str())
         .unwrap_or("review risk");
-    let source_ref = review
-        .github
-        .as_ref()
-        .and_then(|gh| {
-            if gh.pr_url.trim().is_empty() {
-                None
-            } else {
-                Some(gh.pr_url.clone())
-            }
-        })
-        .unwrap_or_else(|| review.id.clone());
-
-    // Later pushes to a pull request are the same failure, and so is the same pasted diff.
-    let incident_ref = if source_ref == review.id {
-        format!(
-            "diff:{}",
-            hex(&Sha256::digest(review.diff.trim().as_bytes()))
-        )
-    } else {
-        source_ref.clone()
-    };
+    let source_ref = pr_url(review).unwrap_or(&review.id).to_string();
+    let incident_ref = incident_ref(review);
 
     let mut evidence = vec![
         format!("TrustGate review {}", review.id),

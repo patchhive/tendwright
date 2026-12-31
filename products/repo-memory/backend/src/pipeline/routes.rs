@@ -97,6 +97,15 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
             ),
             contract::action(
+                "simulate_failguard_lesson",
+                "Simulate FailGuard lesson",
+                "POST",
+                "/failguard/simulate",
+                "Show which reviewed changes a lesson would have applied to.",
+                false,
+                contract::ActionSafety::automatic(contract::ActionEffect::ReadOnly),
+            ),
+            contract::action(
                 "suggest_failguard_candidate",
                 "Suggest FailGuard candidate",
                 "POST",
