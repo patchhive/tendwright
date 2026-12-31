@@ -55,7 +55,12 @@ pub struct World {
     /// fails, or `failed` when GitHub only fails.
     pub on_pull: &'static str,
     /// What GitHub answers when asked for a list of pull requests: `known`, `down`, or an empty list.
+    /// `dies` becomes `down` once a pull request is opened.
     pub list: &'static str,
+    /// The repository that the bot's fork with the plain name came from, when it is another one.
+    pub parent: &'static str,
+    /// The fork that already has the bot's branch, or `down` when GitHub does not say.
+    pub branch_on: &'static str,
     /// Branches that RepoReaper deleted.
     pub deleted: Vec<String>,
     /// What GitHub says about every pull request: `open`, `closed`, or nothing.
@@ -254,6 +259,11 @@ pub async fn answer(
                 "number": 42, "title": "human fix", "state": "open",
                 "html_url": "https://github.com/acme/app/pull/42", "pull_request": {},
             } } }]),
+            ("timeline", _) if title == "elsewhere" => json!([{ "source": { "issue": {
+                "number": 42, "title": "mentions it", "state": "closed",
+                "html_url": "https://github.com/acme/other/pull/42",
+                "pull_request": { "url": "https://api.github.com/repos/acme/other/pulls/42" },
+            } } }]),
             // The last question before the start of the attempt is saved.
             ("timeline", _) if title == "full-at-start" => {
                 world.held = all_free_connections();
@@ -293,7 +303,15 @@ pub async fn answer(
                 })
             })
             .collect(),
+        "forks" if !world.parent.is_empty() => {
+            json!({ "full_name": format!("{}-1", repo.replace("acme/", "bot/")) })
+        }
+        "git/ref/heads/reaper/issue-1" if world.branch_on == "down" => {
+            return Err(StatusCode::BAD_GATEWAY)
+        }
+        "git/ref/heads/reaper/issue-1" if world.branch_on == repo => json!({}),
         "" | "forks" => json!({
+            "parent": { "full_name": (!world.parent.is_empty()).then_some(world.parent) },
             "full_name": repo.replace("acme/", "bot/"), "default_branch": "main", "clone_url": world.clone_url,
         }),
         "pulls" if method == Method::POST && world.on_pull == "failed" => {
@@ -301,6 +319,9 @@ pub async fn answer(
         }
         "pulls" if method == Method::POST && repo != "acme/open" => {
             world.pulls.push(body);
+            if world.list == "dies" {
+                world.list = "down";
+            }
             if world.on_pull == "lost" {
                 return Err(StatusCode::BAD_GATEWAY);
             }
@@ -330,7 +351,7 @@ pub async fn answer(
             });
             pulls.collect()
         }
-        "pulls" | "branches" => json!([]),
+        "pulls" => json!([]),
         _ if method == Method::DELETE => {
             world.deleted.push(rest.replace("git/refs/heads/", ""));
             json!({})
@@ -339,6 +360,17 @@ pub async fn answer(
         _ if rest.starts_with("compare/") => json!({ "ahead_by": 0 }),
         _ => return Err(StatusCode::NOT_FOUND),
     }))
+}
+
+/// The fork keeps the branch of an earlier pull request for the same issue.
+pub fn forget_pushed_branches(night: &Night) {
+    let script = "git for-each-ref --format='delete %(refname)' refs/heads | grep -v main | git update-ref --stdin";
+    let app = night.folder.join("app");
+    let done = Command::new("sh")
+        .args(["-c", script])
+        .current_dir(app)
+        .status();
+    assert!(done.unwrap().success());
 }
 
 pub fn request(mode: &str, repo: &str) -> RunRequest {
@@ -435,6 +467,7 @@ pub async fn start(with_trust_gate: bool) -> Night {
                 ["fixable"; 2].iter().enumerate().map(issue).collect(),
             ),
             ("acme/alone".into(), vec![issue((0, &"fixable"))]),
+            ("acme/mention".into(), vec![issue((0, &"elsewhere"))]),
         ]),
         clone_url: format!("file://{}/app", folder.display()),
         ..World::default()

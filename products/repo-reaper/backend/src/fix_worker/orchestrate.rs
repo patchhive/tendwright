@@ -248,6 +248,14 @@ async fn update_issue_status_comment(
     }
 }
 
+/// Whether somebody already works on the issue.
+enum Covered {
+    By(OpenLinkedPr),
+    /// An open pull request or a pushed branch of the bot.
+    ByUs,
+    No,
+}
+
 pub async fn fix_one(job: FixIssueJob) {
     let FixIssueJob {
         issue,
@@ -462,8 +470,24 @@ pub async fn fix_one(job: FixIssueJob) {
         }
     };
 
-    match gh_find_open_linked_pr(&http, &scope.repo, scope.issue_num, Some(&bot_token)).await {
-        Ok(Some(pr)) => {
+    let covered = async {
+        let issue_url = issue["url"].as_str().unwrap_or("");
+        let token = Some(bot_token.as_str());
+        let linked =
+            gh_find_open_linked_pr(&http, &scope.repo, scope.issue_num, issue_url, token).await?;
+        Ok::<_, anyhow::Error>(match linked {
+            Some(pr) => Covered::By(pr),
+            None if gh_check_duplicate(&http, &scope.repo, &scope.branch, &bot_user, token)
+                .await? =>
+            {
+                Covered::ByUs
+            }
+            None => Covered::No,
+        })
+    }
+    .await;
+    match covered {
+        Ok(Covered::By(pr)) => {
             let detail = existing_pr_detail(&pr);
             if !start().await {
                 return;
@@ -488,10 +512,35 @@ pub async fn fix_one(job: FixIssueJob) {
                 .await;
             return;
         }
-        Ok(None) => {}
+        Ok(Covered::ByUs) => {
+            update_issue_status_comment(
+                &http,
+                &issue,
+                &scope,
+                &bot_token,
+                issue_comment_held(&issue, &params.run_id, &attempt_id, "duplicate"),
+            )
+            .await;
+            let _ = tx
+                .send(alog(
+                    &agents.reaper,
+                    &format!("[#{}] Branch/PR exists — skipping", scope.issue_num),
+                    "warn",
+                ))
+                .await;
+            let _ = tx
+                .send(sse_ev(
+                    "issue_result",
+                    json!({"id":issue["id"],"status":"skipped","reason":"duplicate"}),
+                ))
+                .await;
+            return;
+        }
+        Ok(Covered::No) => {}
         Err(error) => {
-            let detail =
-                format!("Could not verify linked PR state before attempting a fix: {error}");
+            let detail = format!(
+                "Could not verify that no pull request or branch exists for this issue: {error}"
+            );
             if !start().await {
                 return;
             }
@@ -520,39 +569,6 @@ pub async fn fix_one(job: FixIssueJob) {
                 .await;
             return;
         }
-    }
-
-    if gh_check_duplicate(
-        &http,
-        &scope.repo,
-        &scope.branch,
-        Some(&bot_user),
-        Some(&bot_token),
-    )
-    .await
-    {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "duplicate"),
-        )
-        .await;
-        let _ = tx
-            .send(alog(
-                &agents.reaper,
-                &format!("[#{}] Branch/PR exists — skipping", scope.issue_num),
-                "warn",
-            ))
-            .await;
-        let _ = tx
-            .send(sse_ev(
-                "issue_result",
-                json!({"id":issue["id"],"status":"skipped","reason":"duplicate"}),
-            ))
-            .await;
-        return;
     }
 
     let _ = tx

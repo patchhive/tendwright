@@ -128,7 +128,9 @@ function github(method, path, query, body) {
   if (rest === "/issues") return [200, open.filter(item => !item.unlabeled).map(item => issue(full, item))];
   const one = world.repos[full]?.find(item => rest === `/issues/${item.number}`);
   if (one) return [200, { ...issue(full, one), state: open.includes(one) ? "open" : "closed" }];
-  if (rest === "/branches") return [200, branches(full).map(name => ({ name }))];
+  const ref = rest.match(/^\/git\/ref\/heads\/(.+)$/)?.[1];
+  // GitHub says 404 for a branch that is not there, so that is an answer too.
+  if (ref) return branches(full).includes(ref) ? [200, { ref: `refs/heads/${ref}` }] : [404, { message: "Not Found" }, "known"];
   if (rest === "/pulls") {
     const head = query.get("head")?.split(":")[1];
     const state = query.get("state") ?? "open";
@@ -219,8 +221,8 @@ createServer(async (request, response) => {
     const content = JSON.stringify(await model(body));
     return send(200, { choices: [{ finish_reason: "stop", message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 100 } });
   }
-  const [status, answer] = github(request.method, decodeURIComponent(url.pathname), url.searchParams, body);
-  if (status === 404) missing.push(`${request.method} ${url.pathname}`);
+  const [status, answer, known] = github(request.method, decodeURIComponent(url.pathname), url.searchParams, body);
+  if (status === 404 && !known) missing.push(`${request.method} ${url.pathname}`);
   if (["hang", "drop"].includes(world.onPull) && request.method === "POST" && url.pathname.endsWith("/pulls")) return;
   const past = Number(url.searchParams.get("page") ?? 1) > 1;
   send(status, past && Array.isArray(answer) ? [] : answer);

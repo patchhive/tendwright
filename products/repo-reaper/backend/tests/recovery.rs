@@ -88,7 +88,7 @@ async fn nothing_that_was_started_is_forgotten() {
     assert!(!recovery::is_uncertain(found["run_id"].as_str().unwrap()).unwrap());
 
     // GitHub opens it, and can't be asked for a while.
-    night.world().list = "down";
+    night.world().list = "dies";
     let stream = run(&night, "silent").await;
     assert!(stream.contains(r#""status":"uncertain""#), "{stream}");
     look(&night).await;
