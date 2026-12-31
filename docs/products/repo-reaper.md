@@ -726,18 +726,25 @@ every one of these holds:
 | The message receives an exact operator approval | `operator_approval_required` |
 | RepoReaper opened the pull request (present in `repo_reaper_pr_tracking`) | `not_our_pull_request` |
 | The pull request is open and unmerged | `pull_request_closed` |
+| The pull request is a draft | `pull_request_not_draft` |
 | Fewer than three follow-ups already attempted on it | `follow_up_cap_reached` |
 | Repository policy permits automated writes | `repository_blocked` |
 | The public opt-out list is from the last 24 hours, or turned off | `opt_out_list_outdated` |
 | A Reaper agent is configured | `no_reaper_agent` |
+| A Smith agent is configured | `no_smith_agent` |
+| Smith approves the corrected patch | `smith_rejected` |
 | The corrected patch reaches `MIN_REVIEW_CONFIDENCE` | `confidence_below_floor` |
+| TrustGate finds the final diff safe | `trust_gate_rejected` |
 
 Every refusal is recorded as run evidence, so a follow-up that does not happen is visible in History and to HiveCore rather than silent. The cap is consumed when the attempt starts, so a failed follow-up cannot be retried indefinitely by re-commenting.
 
-Automated follow-up commits are draft-only. Validation runs before the commit is
-pushed; a failing validation does not publish the follow-up. Ready-for-review
-pull requests require an operator-controlled path rather than an automatic draft
-state change.
+Automated follow-up commits go to draft pull requests only. Validation runs before
+the commit is pushed, but its result does not hold the commit back: when tests
+fail, are disabled, or find no usable runner, RepoReaper still pushes, the pull
+request stays a draft, and its comment there says the tests failed or the commit
+is unverified. A ready-for-review pull request is refused, including one
+RepoReaper opened that way because its tests passed. RepoReaper does not turn it
+back into a draft to make room for the follow-up.
 
 ### Scheduled Runs
 

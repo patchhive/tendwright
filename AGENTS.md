@@ -254,7 +254,8 @@ patchhive/
   conservatively. Stop, opt-out, and security language pauses the repository;
   acknowledgements receive no automated reply; substantive replies and code
   follow-ups become exact approval-gated work items. RepoReaper may update only its
-  own open draft PR under its normal cap, test, Smith, and TrustGate gates. See
+  own open draft PR under its normal cap, Smith, and TrustGate gates. Its tests run
+  first, but a failure is reported on the PR rather than blocking the push. See
   `docs/maintainer-engagement-loop.md`.
 - Maintainer-engagement webhook ingestion requires an explicit PatchHive bot
   login as well as the signing secret. Missing bot identity fails ingestion
