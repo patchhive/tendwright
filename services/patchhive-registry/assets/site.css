@@ -47,3 +47,25 @@ button {
 button.quiet { color: var(--ink); background: transparent; border-color: var(--soft); }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 footer { margin-top: 4rem; padding-top: 1.2rem; padding-bottom: 2.5rem; color: var(--soft); font-size: .92rem; border-top: 1px solid var(--line); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; margin: 1.8rem 0 .6rem; }
+.tiles div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 1rem 1.2rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.tiles dd { margin: 0; font-size: 2.3rem; font-weight: 700; line-height: 1.1; }
+.tiles dt { color: var(--soft); font-size: .95rem; }
+.note { color: var(--soft); font-size: .92rem; }
+.pulls { max-width: none; margin: 1.2rem 0; padding: 0; list-style: none; }
+.pulls li { display: flex; align-items: flex-start; gap: .9rem; margin: 0; padding: .9rem 0; border-top: 1px solid var(--line); }
+.pulls li > div { min-width: 0; overflow-wrap: anywhere; }
+.pulls p { margin: .15rem 0 0; color: var(--soft); font-size: .92rem; }
+.badge { flex: none; width: 4.9rem; padding: .1rem 0; font-size: .82rem; font-weight: 650; text-align: center; border: 1px solid currentColor; border-radius: 99px; }
+.badge.merged { color: var(--good); }
+.badge.closed { color: var(--soft); }
+.badge.open { color: var(--gold); }
+.wide { overflow-x: auto; }
+table { margin: 1.4rem 0; border-collapse: collapse; }
+th, td { padding: .6rem 1.4rem .6rem 0; text-align: left; border-bottom: 1px solid var(--line); }
+td, thead th + th { text-align: right; font-variant-numeric: tabular-nums; }
+tbody th { font-weight: 400; }
+.milestone { border-left: 4px solid var(--gold); }
+.milestone h3 { margin: .1rem 0 .5rem; font-size: 1.25rem; }
+.milestone p { margin: .6rem 0; }
+.milestone .when { margin: 0; color: var(--gold); font-weight: 650; }

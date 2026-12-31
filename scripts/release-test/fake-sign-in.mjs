@@ -1,13 +1,61 @@
-// A stand-in for GitHub's sign-in, for registry.mjs. The code a visitor brings back is just the
-// name of the person who signed in.
+// A stand-in for GitHub, for registry.mjs: its sign-in, and the pull requests of one account. The
+// code a visitor brings back is just the name of the person who signed in.
 import { createServer } from "node:http";
 
 const people = ["owner", "stranger"];
-const repositories = ["acme/calc", "acme/tools", "acme/secret"];
+const repositories = ["acme/calc", "acme/tools", "acme/secret", "viame/viame"];
 const given = [];
 const returned = [];
 
+// The real ones of December 2026, one by a coding agent, and one in a repository that went private.
+const signed = "*RepoReaper by [PatchHive](https://github.com/patchhive)*";
+const pull = (repository, number, branch, title, opened, finished, merged, more) => ({
+  id: number, number, title, body: signed, html_url: `https://github.com/${repository}/pull/${number}`,
+  state: finished ? "closed" : "open", draft: false, user: { login: "patchhive" }, head: { ref: branch },
+  base: { repo: { id: repository.length, full_name: repository, private: false } }, created_at: opened,
+  updated_at: finished ?? opened, closed_at: finished, merged_at: merged ? finished : null,
+  merged_by: merged ? { login: merged } : null, additions: 1, deletions: 1, changed_files: 1, ...more,
+});
+const sandbox = "coe0718/patchhive-reaper-sandbox";
+let pulls = [
+  pull("VIAME/VIAME", 264, "reaper/issue-245", "fix: Arctic seal IR yolo pipeline crash (closes #245)",
+    "2026-07-03T03:11:15Z", "2026-07-08T14:26:51Z", "mattdawkins"),
+  pull("VIAME/VIAME", 265, "reaper/issue-253",
+    "fix: FileNotFoundError measurement_track_fish_in_3d_from_rect_disp.pipe (closes #253)",
+    "2026-07-03T03:12:03Z", "2026-09-10T17:17:03Z"),
+  pull("VIAME/VIAME", 266, "reaper/issue-235", "fix: Tracks only adjust CSV pipeline crash (closes #235)",
+    "2026-07-03T03:12:20Z", "2026-09-10T15:36:59Z"),
+  pull(sandbox, 5, "reaper/issue-2", "fix: slugify should lowercase and collapse repeated spaces (closes #2)",
+    "2026-07-03T12:33:27Z", null, null, { draft: true }),
+  pull(sandbox, 21, "reaper/issue-1", "fix: safe_average should return zero for an <empty> list (closes #1)",
+    "2026-07-25T14:00:42Z", null, null, { draft: true }),
+  pull("patchhive/tendwright", 80, "claude/images", "Product images: build again, and include git",
+    "2026-12-29T18:56:18Z", "2026-12-29T21:29:35Z", "coe0718", { body: "By a coding agent" }),
+  pull("acme/hidden", 1, "reaper/issue-3", "secret plans", "2026-12-01T00:00:00Z", null, null,
+    { base: { repo: { id: 1, full_name: "acme/hidden", private: true } } }),
+];
+let up = true;
+
+function publicPulls(path) {
+  if (!up) return [503, { message: "Unavailable" }];
+  if (path.startsWith("/search/issues?")) {
+    const query = new URLSearchParams(path.split("?")[1]).get("q");
+    if (query !== "type:pr author:patchhive is:public") return [422, { message: query }];
+    const items = pulls.map(({ base, ...item }) => ({ ...item, repository_url: `https://api.github.com/repos/${base.repo.full_name}` }));
+    return [200, { total_count: items.length, incomplete_results: false, items }];
+  }
+  const found = pulls.find(item => path.toLowerCase() === `/repos/${item.base.repo.full_name}/pulls/${item.number}`.toLowerCase());
+  return found && [200, found];
+}
+
 function answer(method, path, headers, body) {
+  if (path === "/set") {
+    up = body.up;
+    pulls = pulls.filter(item => item.number !== body.remove);
+    return [200, {}];
+  }
+  const shown = method === "GET" && publicPulls(path);
+  if (shown && (path.startsWith("/search") || path.includes("/pulls/"))) return shown;
   if (path === "/tokens") return [200, { given, returned }];
   if (method === "POST" && path === "/login/oauth/access_token") {
     if (body.client_secret !== process.env.SECRET) return [200, { error: "incorrect_client_credentials" }];

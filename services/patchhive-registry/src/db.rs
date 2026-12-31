@@ -50,7 +50,7 @@ ON repository_opt_out_events(repository, id DESC);
 "#;
 
 pub struct RegistryStore {
-    pool: SqlitePool,
+    pub(crate) pool: SqlitePool,
 }
 
 impl RegistryStore {
@@ -64,6 +64,7 @@ impl RegistryStore {
     pub fn init(&self) -> Result<()> {
         let conn = self.pool.get()?;
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(crate::contributions::SCHEMA)?;
         let has_github_id = conn
             .prepare(
                 "SELECT 1 FROM pragma_table_info('repository_opt_outs') WHERE name='github_id'",
@@ -388,6 +389,21 @@ impl RegistryStore {
             .query_map([], decode_repository_opt_out)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(assertions)
+    }
+
+    /// With GitHub's id, which still finds a repository after a rename.
+    pub fn repository_opt_outs_with_ids(
+        &self,
+    ) -> Result<Vec<(Option<i64>, RepositoryOptOutAssertion)>> {
+        let conn = self.pool.get()?;
+        let mut statement = conn.prepare(
+            "SELECT repository, actor_login, reason, state_kind, state_json, verified_at, updated_at,
+                    github_id
+             FROM repository_opt_outs",
+        )?;
+        let rows =
+            statement.query_map([], |row| Ok((row.get(7)?, decode_repository_opt_out(row)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     fn repository_opt_out(

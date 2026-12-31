@@ -68,7 +68,7 @@ async function signIn(person, repository, action, change = {}) {
 }
 
 async function check() {
-  compose("up", "--detach", "--wait", "--no-build");
+  compose("create", "--no-build");
   docker("run", "--detach", "--name", github, "--network", `${project}_default`, "--network-alias", "github.test",
     "--publish", `127.0.0.1:${githubPort}:80`, "--env", `SECRET=${secret}`,
     "--volume", `${resolve("scripts/release-test/fake-sign-in.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
@@ -77,6 +77,7 @@ async function check() {
     await new Promise(done => setTimeout(done, 250));
   }
 
+  compose("up", "--detach", "--wait", "--no-build");
   assert.equal((await get(`${list}/health`)).status, 200);
   assert.deepEqual(await listed(), {});
   const elsewhere = await get(`${list}/opt-out`);
@@ -105,15 +106,41 @@ async function check() {
   assert.equal((await signIn("owner", "https://github.com/Acme/Calc", "opt-out")).status, 200);
   assert.equal((await signIn("owner", "acme/tools", "opt-out")).status, 200);
   assert.equal((await signIn("owner", "acme/tools", "withdraw")).status, 200);
-  const both = { "acme/calc": "active", "acme/tools": "revoked" };
+  let both = { "acme/calc": "active", "acme/tools": "revoked" };
   assert.deepEqual(await listed(), both);
   const { given, returned } = await (await get(`http://127.0.0.1:${githubPort}/tokens`)).json();
   assert.equal(given.length, 5);
   assert.deepEqual(returned, given, "a used sign-in was not given back");
 
+  // The account's pull requests, read at the start.
+  const numbers = async () => (await get(`${list}/v1/public/contributions`)).json();
+  for (let left = 40; !(await numbers()).checked_at; left -= 1) {
+    assert.ok(left, "the pull requests were never read completely");
+    await new Promise(done => setTimeout(done, 250));
+  }
+  const { others, own, pull_requests: pulls } = await numbers();
+  assert.deepEqual(others, { opened: 3, open: 0, merged: 1, closed_without_merge: 2, repositories_helped: 1, merged_percent: null });
+  assert.deepEqual([own.opened, own.open, own.merged], [2, 2, 0]);
+  assert.deepEqual(pulls.map(pull => pull.number), [21, 5, 266, 265, 264], "someone else's work or a private repository counts");
+  const read = async path => {
+    const answer = await get(site + path);
+    assert.equal(answer.status, 200, path);
+    return answer.text();
+  };
+  assert.match(await read("/"), /RepoReaper's first merged fix/);
+  assert.match(await read("/milestones"), /changed the line again/);
+  assert.match(await read("/statistics"), /once 20 pull requests/);
+  assert.match(await read("/activity"), /an &lt;empty&gt; list/);
+  assert.equal((await signIn("owner", "VIAME/VIAME", "opt-out")).status, 200);
+  assert.doesNotMatch(await read("/activity") + await read("/") + await read("/milestones"), /VIAME/, "an owner who opted out is named");
+  assert.equal((await numbers()).others.merged, 1);
+  assert.equal((await signIn("owner", "VIAME/VIAME", "withdraw")).status, 200);
+  both = { ...both, "viame/viame": "revoked" };
+
   // Today's copy was made at the first start, with nothing in it. Without it, a restart makes one.
   const inData = script => docker("run", "--rm", "--user", "10001", "--volume", `${project}_data:/data`,
     "--entrypoint", "sh", NODE_IMAGE, "-c", script);
+  const lastNumbers = await numbers();
   assert.match(inData("ls /data/backups"), /^registry-\d{4}-\d\d-\d\d\.db$/);
   inData("rm /data/backups/*.db");
   const before = Date.now();
@@ -121,8 +148,13 @@ async function check() {
   assert.ok(Date.now() - before < 8000, "stopping took too long");
   const id = compose("ps", "--all", "--quiet", "registry");
   assert.equal(docker("inspect", "--format", "{{.State.ExitCode}}", id), "0");
+  // GitHub is down at this start. What was read before stays, with its time.
+  await get(`http://127.0.0.1:${githubPort}/set`, { method: "POST", body: '{"up":false}' });
+  const { checked_at: earlier } = lastNumbers;
   compose("up", "--detach", "--wait", "--no-build");
   assert.deepEqual(await listed(), both, "a restart lost the list");
+  assert.equal((await numbers()).checked_at, earlier);
+  assert.equal((await numbers()).others.opened, 3);
 
   assert.equal((await signIn("owner", "acme/calc", "withdraw")).status, 200);
   assert.equal((await listed())["acme/calc"], "revoked");
@@ -130,6 +162,15 @@ async function check() {
   assert.match(compose("run", "--rm", "--no-deps", "registry", "restore"), /^Restored /);
   compose("up", "--detach", "--wait", "--no-build");
   assert.deepEqual(await listed(), both, "the copy did not bring the list back");
+
+  // One that is gone from GitHub goes from here too.
+  await get(`http://127.0.0.1:${githubPort}/set`, { method: "POST", body: '{"up":true,"remove":265}' });
+  compose("restart", "registry");
+  compose("up", "--detach", "--wait", "--no-build");
+  for (let left = 40; (await numbers()).others.opened !== 2; left -= 1) {
+    assert.ok(left, "a deleted pull request still counts");
+    await new Promise(done => setTimeout(done, 250));
+  }
 
   const words = `${secret}|token-of-`;
   assert.equal(inData(`grep -rlE '${words}' /data || true`), "", "a secret was stored");

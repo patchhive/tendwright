@@ -4,7 +4,7 @@ One small server runs the public registry, at two addresses:
 
 | Address | What it serves |
 | --- | --- |
-| `tendwright.patchhive.dev` | the site, with the page where owners opt out, and the API |
+| `tendwright.patchhive.dev` | the site, with RepoReaper's results and the page where owners opt out, and the API |
 | `registry.patchhive.dev` | the API only. This address is built into every install |
 
 RepoReaper writes nothing to GitHub without a list from the last 24 hours. So when the registry
@@ -41,12 +41,16 @@ a crash or a reboot.
 
 To try it at other addresses, set `REGISTRY_SITE` and `REGISTRY_LIST` in the same file.
 
+The site counts the pull requests of the `patchhive` account, and counts repositories of `patchhive`
+and `coe0718` as our own. `REGISTRY_ACCOUNT` and `REGISTRY_OWN_OWNERS` change that.
+
 Without the OAuth app everything works except the page's form, which says that signing in isn't
 set up yet.
 
 ## Check it
 
 - `https://registry.patchhive.dev/v1/public/repository-opt-outs` returns the list.
+- `https://tendwright.patchhive.dev/statistics` has numbers, and says when GitHub was last read.
 - Opt out a repository that an organization owns, signed in as an administrator who is not its
   owner. The sign-in asks for no permissions, and this is the one case the automatic test can only
   imitate. Then withdraw it.
@@ -88,5 +92,5 @@ docker compose up --detach --build --wait
 ## What the tests cover
 
 `scripts/release-test/registry.mjs` starts these same files with a stand-in for GitHub. It opts
-repositories out and back in, tries what must be refused, restarts the registry, and restores a
+repositories out and back in, checks the numbers on the site, tries what must be refused, restarts the registry, and restores a
 copy.
