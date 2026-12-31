@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { PATCHHIVE_THEME_KEY, resolvePatchHiveTheme } from "./theme-choice.js";
 
-export const PATCHHIVE_THEME_KEY = "patchhive.theme";
+export { PATCHHIVE_THEME_BOOTSTRAP, PATCHHIVE_THEME_KEY } from "./theme-choice.js";
 
 function storage() {
   if (typeof window === "undefined") return null;
@@ -12,9 +13,8 @@ function storage() {
 }
 
 export function readPatchHiveTheme() {
-  const stored = storage()?.getItem(PATCHHIVE_THEME_KEY);
-  if (stored === "dark" || stored === "light") return stored;
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const systemPrefersDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  return resolvePatchHiveTheme(storage(), systemPrefersDark);
 }
 
 export function applyPatchHiveTheme(theme) {
@@ -25,7 +25,7 @@ export function applyPatchHiveTheme(theme) {
 
 export function usePatchHiveTheme() {
   const [theme, setTheme] = useState(() => (
-    typeof window === "undefined" ? "light" : readPatchHiveTheme()
+    typeof window === "undefined" ? "dark" : readPatchHiveTheme()
   ));
 
   useEffect(() => {
@@ -34,11 +34,7 @@ export function usePatchHiveTheme() {
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const onSystemTheme = (event) => {
-      if (!storage()?.getItem(PATCHHIVE_THEME_KEY)) {
-        setTheme(event.matches ? "dark" : "light");
-      }
-    };
+    const onSystemTheme = () => setTheme(readPatchHiveTheme());
     const onStorage = (event) => {
       if (event.key === PATCHHIVE_THEME_KEY || event.key === null) {
         setTheme(readPatchHiveTheme());
@@ -63,5 +59,3 @@ export function usePatchHiveTheme() {
 
   return { dark: theme === "dark", theme, toggleTheme };
 }
-
-export const PATCHHIVE_THEME_BOOTSTRAP = `(function(){try{var k='${PATCHHIVE_THEME_KEY}',v=localStorage.getItem(k),d=v==='dark'||(!v&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);document.documentElement.style.colorScheme=d?'dark':'light'}catch(e){}})();`;

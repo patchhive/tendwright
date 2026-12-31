@@ -29,7 +29,14 @@ primitives directly.
 
 ## Required behavior
 
-- Persist the suite theme as `patchhive.theme` and apply it before React mounts.
+- Persist the suite theme as `patchhive.theme` and apply it before React mounts. Every
+  `index.html` holds the same inline script, `PATCHHIVE_THEME_BOOTSTRAP`. A stored choice
+  wins. Without one, a browser that used PatchHive before keeps following the system, and
+  a new one starts dark. `patchhive.theme.default` remembers which of the two it is.
+- Load nothing from another site. Fonts ship in `packages/ui/src/fonts/`, and the content
+  policy allows only the page's own origin.
+- Use the product's accent for icons, lines and large text, never for small text. A filled
+  button uses the `accent-button` class, which stays readable in both themes.
 - Show aggregate KPIs once. Use reclaimed dashboard space for prioritized,
   clickable evidence rather than duplicate totals.
 - Read-only products describe an assessment and explain what drives review
@@ -52,8 +59,11 @@ primitives directly.
 ## Design source and verification
 
 `packages/ui/` is the canonical implementation and design reference for tokens,
-typography, spacing, radii, glass surfaces, shadows, backgrounds, motion, and
-responsive behavior. Product screenshots are verification evidence, not a
+typography, spacing, radii, surfaces, backgrounds, motion, and responsive behavior.
+It follows the Honeycomb design: flat pages, solid panels with thin borders, Inter for all
+text and JetBrains Mono for code. The twelve product accents, light and dark, are in
+`packages/ui/src/styles.css`. A page sets `data-product` on `<html>`, and a cell or menu
+entry for another product sets it on itself. Product screenshots are verification evidence, not a
 replacement implementation source.
 
 For a changed specialist frontend, run its production build and the shared

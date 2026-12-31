@@ -107,7 +107,7 @@ export function DashboardControls({
         </div>
         <div className="flex min-w-0 items-center gap-2">
           <input value={viewName} onChange={(event) => setViewName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") save(); }} placeholder="Name this view" className={`surface-inset h-9 min-w-0 rounded-full bg-transparent px-3 text-[11px] outline-none ${V3_TEXT.strong}`} />
-          <button disabled={!viewName.trim()} onClick={save} className="h-9 shrink-0 rounded-full px-4 text-[11px] font-semibold text-white disabled:opacity-40" style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))" }} type="button">Save view</button>
+          <button disabled={!viewName.trim()} onClick={save} className="accent-button h-9 shrink-0 rounded-full px-4 text-[11px] font-semibold disabled:opacity-40" type="button">Save view</button>
         </div>
       </div>
     </div>
@@ -312,7 +312,7 @@ export function ProductScheduleManager({
         </div>
         {targetConfiguration}
         <div className="mt-5 flex flex-wrap gap-2">
-          <button className="h-10 rounded-full px-4 text-[12px] font-semibold text-white disabled:opacity-40" disabled={busy || !name.trim()} onClick={saveSchedule} style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))" }} type="button">Save schedule</button>
+          <button className="accent-button h-10 rounded-full px-4 text-[12px] font-semibold disabled:opacity-40" disabled={busy || !name.trim()} onClick={saveSchedule} type="button">Save schedule</button>
           <button className={`surface-inset h-10 rounded-full px-4 text-[12px] ${V3_TEXT.body} disabled:opacity-40`} disabled={busy || !selected} onClick={loadInputs} type="button">Load inputs</button>
           <button className={`surface-inset inline-flex h-10 items-center gap-2 rounded-full px-4 text-[12px] ${V3_TEXT.body} disabled:opacity-40`} disabled={busy || !selected} onClick={runNow} type="button">{runningName ? <LoaderCircle className="animate-spin" size={13} /> : <Play size={13} />}{runningName ? "Running…" : "Run now"}</button>
           <button className="surface-inset h-10 rounded-full px-4 text-[12px] text-red-700 disabled:opacity-40 dark:text-red-300" disabled={busy || !selected} onClick={deleteSchedule} type="button"><span className="inline-flex items-center gap-2"><Trash2 size={13} />Delete</span></button>
@@ -506,7 +506,7 @@ export function ActivityTimeline({ caption, eventTypes, events }) {
       </div>
       <ol className="relative mt-6 border-l pl-5" style={{ borderColor: "var(--surface-border-2)" }}>
         {visible.map((event, index) => <li id={index === 0 ? `activity-${event.kind}` : undefined} className="relative mb-5 last:mb-0" key={event.id}>
-          <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full" style={{ background: "var(--accent-2)" }} />
+          <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full" style={{ background: "var(--accent)" }} />
           <div className={`text-[10px] uppercase tracking-widest ${V3_TEXT.mute}`}>{event.kind} · {new Date(event.at).toLocaleString()}</div>
           <div className={`mt-1 text-[13px] ${V3_TEXT.strong}`}>{event.message}</div>
           <div className={`mt-0.5 text-[11px] ${V3_TEXT.dim}`}>by {event.actor}</div>

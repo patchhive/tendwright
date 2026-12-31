@@ -9,5 +9,5 @@ export function Field({ full = false, label, onChange, placeholder, rows, value 
 }
 
 export function Action({ children, danger = false, disabled, primary = false, onClick }) {
-  return <button className={`inline-flex h-9 items-center gap-2 rounded-full px-4 text-[11px] font-medium disabled:opacity-40 ${primary ? "text-white" : `surface-inset ${danger ? "text-red-700 dark:text-red-300" : V3_TEXT.body}`}`} disabled={disabled} onClick={onClick} style={primary ? { backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))" } : undefined} type="button">{children}</button>;
+  return <button className={`inline-flex h-9 items-center gap-2 rounded-full px-4 text-[11px] font-medium disabled:opacity-40 ${primary ? "accent-button" : `surface-inset ${danger ? "text-red-700 dark:text-red-300" : V3_TEXT.body}`}`} disabled={disabled} onClick={onClick} type="button">{children}</button>;
 }

@@ -43,9 +43,9 @@ async fn guard(request: Request, next: Next) -> Response {
         (
             HeaderName::from_static("content-security-policy"),
             "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
-             style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+             style-src 'self' 'unsafe-inline'; \
              script-src 'self' 'unsafe-inline'; \
-             font-src 'self' data: https://fonts.gstatic.com; frame-ancestors 'none'",
+             font-src 'self'; frame-ancestors 'none'",
         ),
     ] {
         response

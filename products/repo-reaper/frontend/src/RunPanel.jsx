@@ -114,7 +114,7 @@ export default function RunPanel({
         <Field label="Cost budget USD" min="0" step="0.01" onChange={set("cost_budget_usd")} type="number" value={params.cost_budget_usd}/>
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button className="h-11 rounded-full px-5 text-[12px] font-semibold text-white disabled:opacity-40" disabled={stream.running || engineBusy || !ready || !validTarget} onClick={() => onStart(serializeRunParams(params, targetSelectionMode))} style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))", boxShadow: "var(--accent-glow)" }} type="button">{stream.running ? `${livePhaseLabel}…` : dry ? "Run Dry Stalk" : "Launch mission"}</button>
+        <button className="accent-button h-11 rounded-full px-5 text-[12px] font-semibold disabled:opacity-40" disabled={stream.running || engineBusy || !ready || !validTarget} onClick={() => onStart(serializeRunParams(params, targetSelectionMode))} type="button">{stream.running ? `${livePhaseLabel}…` : dry ? "Run Dry Stalk" : "Launch mission"}</button>
         <CopyMarkdownButton content={reportMarkdown({ dry, stream, targetSelectionMode })} label="Copy evidence Markdown"/>
       </div>
       {reattached ? <GuidanceNotice label="Reattached to a running operation">This operation was started without this browser attached, so the live agent stream is gone. RepoReaper is showing the run's saved evidence, refreshed every few seconds; the candidate queue and per-agent status stay empty until the run is saved to History.</GuidanceNotice> : null}

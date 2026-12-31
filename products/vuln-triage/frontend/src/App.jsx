@@ -69,13 +69,6 @@ const PRIORITY_RANK = { "fix now": 3, "plan next": 2, watch: 1 };
 const SEVERITY_RANK = { critical: 5, high: 4, medium: 3, moderate: 3, low: 2, unknown: 1 };
 const SECURITY_SCOPE_HINT = "Use a classic PAT with public_repo (recommended for public repositories) or repo (private repositories), plus security_events. The token owner must have security-alert access.";
 
-const METRIC_TONES = {
-  fix_now: "from-orange-700/70 to-red-900/60",
-  plan_next: "from-amber-600/70 to-yellow-800/50",
-  watch: "from-slate-500/70 to-slate-800/60",
-  runtime_scoped: "from-stone-500/70 to-stone-800/60",
-};
-
 const RECOMMENDATION_CLASSES = {
   "fix now": "bg-red-900/10 text-red-800 border-red-900/30 dark:bg-red-500/10 dark:text-red-300 dark:border-red-400/25",
   "plan next": "bg-amber-900/10 text-amber-800 border-amber-900/30 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-400/25",
@@ -314,10 +307,9 @@ function LoginScreen({ auth }) {
     <ProductShell productKey="vuln-triage">
       <div className="min-h-[calc(100vh-80px)] grid place-items-center px-6 py-20">
         <section className="surface w-full max-w-lg p-8 overflow-hidden">
-          <div className="absolute -top-20 -right-16 h-56 w-56 rounded-full opacity-40 blur-2xl" style={{ backgroundImage: "var(--orb-1)" }} />
           <div className="relative">
             <div className="flex items-center justify-between">
-              <div className="h-12 w-12 rounded-xl grid place-items-center text-white" style={{ backgroundImage: "linear-gradient(135deg, var(--accent-2), var(--accent-3))", boxShadow: "var(--accent-glow)" }}>
+              <div className="accent-badge h-12 w-12 rounded-xl grid place-items-center">
                 <ShieldAlert size={20} />
               </div>
               <ThemeToggle />
@@ -339,7 +331,7 @@ function LoginScreen({ auth }) {
               {error ? <p className="text-[12px] text-red-700 dark:text-red-300">{error}</p> : null}
               {generatedKey ? <p className={`text-[11px] ${V3_TEXT.mute}`}>Save this key now. It will not be shown again.<code className={`surface-inset mt-2 block select-all break-all rounded-xl p-3 font-mono text-[12px] ${V3_TEXT.strong}`}>{generatedKey}</code></p> : null}
               <div className="flex gap-2 pt-2">
-                <button disabled={busy || !key.trim()} className="h-10 flex-1 rounded-full text-[12px] font-semibold text-white disabled:opacity-50" style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))", boxShadow: "var(--accent-glow)" }} type="submit">
+                <button disabled={busy || !key.trim()} className="accent-button h-10 flex-1 rounded-full text-[12px] font-semibold disabled:opacity-50" type="submit">
                   {busy ? "Connecting…" : "Connect"}
                 </button>
                 {auth.bootstrapRequired ? <button disabled={busy} onClick={generate} className={`surface-inset h-10 px-4 rounded-full text-[12px] ${V3_TEXT.body}`} type="button">Generate key</button> : null}
@@ -663,10 +655,10 @@ function MainProduct({ auth }) {
           <>
             <section className="grid grid-cols-12 gap-6 items-stretch">
               <div className="surface col-span-12 lg:col-span-8 p-6 sm:p-10">
-                <div className={`flex items-center gap-2 text-[11px] tracking-[0.2em] uppercase ${V3_TEXT.mute}`}><Sparkles size={12} style={{ color: "var(--accent-2)" }} /> Security queue · {activeRepo}</div>
+                <div className={`flex items-center gap-2 text-[11px] tracking-[0.2em] uppercase ${V3_TEXT.mute}`}><Sparkles size={12} style={{ color: "var(--accent)" }} /> Security queue · {activeRepo}</div>
                 <h1 className={`font-display mt-4 text-[44px] sm:text-[68px] leading-[0.95] tracking-[-0.03em] font-semibold ${V3_TEXT.strong}`}>
                   Security findings <br />
-                  ranked by{" "}<span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2), #cbd5e1)" }}>urgency.</span>
+                  ranked by{" "}<span style={{ color: "var(--accent)" }}>urgency.</span>
                 </h1>
                 <p className={`mt-6 max-w-xl text-[15px] ${V3_TEXT.body} leading-relaxed`}>Reads GitHub code scanning and Dependabot alerts, then sorts them into fix-now, plan-next, and watch—all in one calm, luminous surface.</p>
                 <div className="mt-8 flex flex-wrap gap-2">
@@ -674,22 +666,21 @@ function MainProduct({ auth }) {
                 </div>
               </div>
               <div className="surface col-span-12 lg:col-span-4 p-6 overflow-hidden">
-                <div className="absolute -top-20 -right-16 h-56 w-56 rounded-full opacity-40 blur-2xl" style={{ backgroundImage: "var(--orb-1)" }} />
                 <div className="relative">
                   <div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute} flex items-center gap-1.5`}><Clock size={11} /> Current assessment</div>
                   <div className={`mt-3 font-display text-[46px] font-semibold ${V3_TEXT.strong} leading-none`}>{scan?.warnings?.length ? "partial" : metrics.fix_now ? "fix now" : metrics.plan_next ? "plan next" : metrics.tracked_findings ? "watch" : scan ? "clear" : "idle"}</div>
                   <div className={`mt-2 text-[12px] leading-relaxed ${V3_TEXT.mute}`}>{scanSummary(scan)}</div>
-                  <div className="mt-6 h-2 rounded-full overflow-hidden" style={{ background: "var(--surface-border)" }}><div className="h-full rounded-full" style={{ width: scan ? "100%" : "8%", backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))" }} /></div>
+                  <div className="mt-6 h-2 rounded-full overflow-hidden" style={{ background: "var(--surface-border)" }}><div className="h-full rounded-full" style={{ width: scan ? "100%" : "8%", background: "var(--accent)" }} /></div>
                   <PriorityHighlights className="mt-6" emptyLabel={scan ? "No active security findings in this scan." : "Run a security scan to load prioritized findings."} items={priorityFindings} label="Prioritized findings" onOpen={(item) => setSelectedFinding(item.finding)} />
                 </div>
               </div>
             </section>
             <ScanWarnings formatWarning={warningLabel} warnings={scan?.warnings || []} />
             <section className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <MetricCard icon={Activity} label="Fix now" value={metrics.fix_now || 0} footerLeft="live" footerRight="highest urgency" tone={METRIC_TONES.fix_now} />
-              <MetricCard icon={Activity} label="Plan next" value={metrics.plan_next || 0} footerLeft="live" footerRight="owner follow-up" tone={METRIC_TONES.plan_next} />
-              <MetricCard icon={Activity} label="Watch" value={metrics.watch || 0} footerLeft="live" footerRight="low pressure" tone={METRIC_TONES.watch} />
-              <MetricCard icon={Activity} label="Runtime scoped" value={runtimeScoped(metrics)} footerLeft="heuristic" footerRight="not exploit proof" tone={METRIC_TONES.runtime_scoped} />
+              <MetricCard icon={Activity} label="Fix now" value={metrics.fix_now || 0} footerLeft="live" footerRight="highest urgency" />
+              <MetricCard icon={Activity} label="Plan next" value={metrics.plan_next || 0} footerLeft="live" footerRight="owner follow-up" />
+              <MetricCard icon={Activity} label="Watch" value={metrics.watch || 0} footerLeft="live" footerRight="low pressure" />
+              <MetricCard icon={Activity} label="Runtime scoped" value={runtimeScoped(metrics)} footerLeft="heuristic" footerRight="not exploit proof" />
             </section>
             <section className="mt-8 grid grid-cols-12 gap-6">
               <div className="col-span-12 lg:col-span-8 space-y-6">
@@ -739,11 +730,10 @@ function MainProduct({ auth }) {
               </div>
               <aside className="col-span-12 lg:col-span-4 space-y-6">
                 <div className="surface p-5 overflow-hidden">
-                  <div className="absolute -top-10 -right-10 h-32 w-32 rounded-full opacity-60 blur-2xl" style={{ backgroundImage: "var(--orb-1)" }} />
                   <div className="relative"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Active repo</div><div className={`mt-2 font-display text-[22px] font-semibold ${V3_TEXT.strong}`}>{activeRepo}</div><div className={`mt-1 text-[12px] ${V3_TEXT.mute}`}>{scan ? `${countLabel(metrics.tracked_findings, "finding")} from GitHub security feeds · scanned ${timeAgo(scan.created_at)} ago` : "GitHub security feeds"}</div></div>
                 </div>
                 <div className="surface p-5">
-                  <div className="flex items-center justify-between mb-3"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Feeds</div><Zap size={13} style={{ color: "var(--accent-2)" }} /></div>
+                  <div className="flex items-center justify-between mb-3"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Feeds</div><Zap size={13} style={{ color: "var(--accent)" }} /></div>
                   {[["Code scanning", metrics.code_scanning_alerts || 0, "bg-orange-600"], ["Dependabot", metrics.dependency_alerts || 0, "bg-amber-500"], ["Owner scoped", metrics.owner_scoped || 0, "bg-slate-500"], ["Runtime scoped", runtimeScoped(metrics), "bg-red-700"]].map(([label, value, dot], index) => <div key={label} className={`flex items-center justify-between py-2.5 ${index ? "border-t" : ""}`} style={index ? { borderColor: "var(--surface-border-2)" } : undefined}><span className={`flex items-center gap-2 text-[13px] ${V3_TEXT.body}`}><span className={`h-1.5 w-1.5 rounded-full ${dot}`} />{label}</span><span className={`font-display text-[15px] font-semibold tabular-nums ${V3_TEXT.strong}`}>{value}</span></div>)}
                 </div>
                 <div className="surface p-5">
@@ -772,7 +762,7 @@ function ChecksTab({ checks, health, onRefresh }) {
 }
 
 function SourcesTab({ form, health, onChange, onRun, repoInput, running }) {
-  return <div className="grid grid-cols-12 gap-6"><section className="surface col-span-12 lg:col-span-8 p-8"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>GitHub intake</div><h1 className={`font-display mt-2 text-[42px] tracking-tight font-semibold ${V3_TEXT.strong}`}>Choose a repository.</h1><p className={`mt-3 max-w-xl text-[14px] ${V3_TEXT.body}`}>VulnTriage reads security feeds without changing repository code.</p><div className="mt-7"><label className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`} htmlFor="repo">Repository</label><div className="surface-inset mt-2 rounded-xl h-12 px-4 flex items-center gap-2"><Github size={14} className={V3_TEXT.dim} /><input id="repo" ref={repoInput} value={form.repo} onChange={(event) => onChange((current) => ({ ...current, repo: event.target.value }))} placeholder="owner/repository" className={`bg-transparent outline-none w-full text-[13px] ${V3_TEXT.strong}`} /></div></div><div className="mt-5 grid grid-cols-2 gap-3">{[["include_code_scanning", "Code scanning alerts"], ["include_dependency_alerts", "Dependabot alerts"]].map(([key, label]) => <label className={`surface-inset rounded-xl p-4 flex items-center gap-3 text-[13px] ${V3_TEXT.body}`} key={key}><input checked={form[key]} onChange={(event) => onChange((current) => ({ ...current, [key]: event.target.checked }))} type="checkbox" className="accent-[color:var(--accent-2)]" />{label}</label>)}</div><button disabled={running || !form.repo.trim()} onClick={onRun} className="mt-6 h-11 px-5 rounded-full text-[12px] font-semibold text-white disabled:opacity-50" style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))", boxShadow: "var(--accent-glow)" }} type="button">{running ? "Scanning…" : "Run security scan"}</button></section><aside className="surface col-span-12 lg:col-span-4 p-6 overflow-hidden"><div className="absolute -top-16 -right-12 h-48 w-48 rounded-full opacity-40 blur-2xl" style={{ backgroundImage: "var(--orb-1)" }} /><div className="relative"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Connection</div><div className={`mt-3 font-display text-[36px] font-semibold ${V3_TEXT.strong}`}>{health.github_ready ? "Verified" : health.github?.token_configured ? "Unverified" : "Needs token"}</div><p className={`mt-3 text-[13px] leading-relaxed ${V3_TEXT.body}`}>{health.github_ready ? "GitHub accepted the token. Security-feed access is verified for each repository during its scan." : health.github?.token_configured ? "GitHub could not verify the configured token. Check startup evidence before scanning." : "Configure a GitHub token with security-alert read access before scanning."}</p><GitHubPermissionGuidance>{SECURITY_SCOPE_HINT}</GitHubPermissionGuidance></div></aside></div>;
+  return <div className="grid grid-cols-12 gap-6"><section className="surface col-span-12 lg:col-span-8 p-8"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>GitHub intake</div><h1 className={`font-display mt-2 text-[42px] tracking-tight font-semibold ${V3_TEXT.strong}`}>Choose a repository.</h1><p className={`mt-3 max-w-xl text-[14px] ${V3_TEXT.body}`}>VulnTriage reads security feeds without changing repository code.</p><div className="mt-7"><label className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`} htmlFor="repo">Repository</label><div className="surface-inset mt-2 rounded-xl h-12 px-4 flex items-center gap-2"><Github size={14} className={V3_TEXT.dim} /><input id="repo" ref={repoInput} value={form.repo} onChange={(event) => onChange((current) => ({ ...current, repo: event.target.value }))} placeholder="owner/repository" className={`bg-transparent outline-none w-full text-[13px] ${V3_TEXT.strong}`} /></div></div><div className="mt-5 grid grid-cols-2 gap-3">{[["include_code_scanning", "Code scanning alerts"], ["include_dependency_alerts", "Dependabot alerts"]].map(([key, label]) => <label className={`surface-inset rounded-xl p-4 flex items-center gap-3 text-[13px] ${V3_TEXT.body}`} key={key}><input checked={form[key]} onChange={(event) => onChange((current) => ({ ...current, [key]: event.target.checked }))} type="checkbox" className="accent-[color:var(--accent)]" />{label}</label>)}</div><button disabled={running || !form.repo.trim()} onClick={onRun} className="accent-button mt-6 h-11 px-5 rounded-full text-[12px] font-semibold disabled:opacity-50" type="button">{running ? "Scanning…" : "Run security scan"}</button></section><aside className="surface col-span-12 lg:col-span-4 p-6 overflow-hidden"><div className="relative"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Connection</div><div className={`mt-3 font-display text-[36px] font-semibold ${V3_TEXT.strong}`}>{health.github_ready ? "Verified" : health.github?.token_configured ? "Unverified" : "Needs token"}</div><p className={`mt-3 text-[13px] leading-relaxed ${V3_TEXT.body}`}>{health.github_ready ? "GitHub accepted the token. Security-feed access is verified for each repository during its scan." : health.github?.token_configured ? "GitHub could not verify the configured token. Check startup evidence before scanning." : "Configure a GitHub token with security-alert read access before scanning."}</p><GitHubPermissionGuidance>{SECURITY_SCOPE_HINT}</GitHubPermissionGuidance></div></aside></div>;
 }
 
 export default function App() {

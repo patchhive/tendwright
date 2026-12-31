@@ -118,11 +118,10 @@ check_specialist_theme_inventory() {
   local output
   output="$(node - "$ROOT_DIR/packages/ui/src/styles.css" "${PATCHHIVE_PRODUCTS[@]}" <<'NODE'
 const fs = require("fs");
-const [stylesPath, ...allProducts] = process.argv.slice(2);
-const products = allProducts.filter((product) => product !== "hive-core");
+const [stylesPath, ...products] = process.argv.slice(2);
 const source = fs.readFileSync(stylesPath, "utf8");
 const entries = new Map();
-const regex = /html\[data-product="([^"]+)"\]\s*\{[^}]*--accent:\s*([^;]+);/g;
+const regex = /^\[data-product="([^"]+)"\]\s*\{[^}]*--accent:\s*([^;]+);/gm;
 let match;
 while ((match = regex.exec(source))) {
   entries.set(match[1], match[2].trim().toLowerCase());
@@ -196,7 +195,7 @@ check_product() {
 
   if [[ "$product" != "hive-core" ]]; then
     require_contains "packages/ui/src/index.jsx" "\"${product}\":" "specialist brand ${product}"
-    require_contains "packages/ui/src/styles.css" "html[data-product=\"${product}\"]" "specialist accent ${product}"
+    require_contains "packages/ui/src/styles.css" "[data-product=\"${product}\"]" "specialist accent ${product}"
     require_contains "$frontend_dir/package.json" '"@patchhivehq/ui"' "canonical specialist UI dependency"
     if command -v rg >/dev/null 2>&1; then
       if ! rg -q "productKey[=:][[:space:]]*[\"']${product}[\"']" "$frontend_dir/src"; then

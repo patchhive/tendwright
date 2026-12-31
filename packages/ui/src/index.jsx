@@ -61,17 +61,11 @@ export function ProductShell({ children, productKey }) {
 
   return (
     <main
-      className="theme-transition min-h-screen relative overflow-hidden"
+      className="theme-transition min-h-screen overflow-x-clip"
       style={{ background: "var(--page-bg)", color: "var(--text-body)" }}
     >
-      <div aria-hidden className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-        <div className="absolute top-[10%] left-[8%] h-72 w-72 rounded-full opacity-60 blur-3xl dark:opacity-45" style={{ backgroundImage: "var(--orb-1)" }} />
-        <div className="absolute top-[40%] right-[6%] h-96 w-96 rounded-full opacity-50 blur-3xl dark:opacity-40" style={{ backgroundImage: "var(--orb-2)" }} />
-        <div className="absolute bottom-[6%] left-[30%] h-80 w-80 rounded-full opacity-40 blur-3xl dark:opacity-30" style={{ backgroundImage: "var(--orb-3)" }} />
-      </div>
-      <div aria-hidden className="pointer-events-none fixed inset-0 z-0 opacity-[0.04] v3-noise" />
-      <div className="relative z-10">{children}</div>
-      <footer className="relative z-10 px-6 pb-8">
+      <div>{children}</div>
+      <footer className="px-6 pb-8">
         <div className={`surface-dim mx-auto max-w-[1440px] px-5 py-4 grid gap-1 sm:grid-cols-3 sm:gap-4 text-[11px] ${V3_TEXT.mute}`}>
           <span className={`font-semibold ${V3_TEXT.strong}`}>{brand.name} by PatchHive</span>
           <span className="sm:text-center">{brand.subtitle}</span>
@@ -99,7 +93,7 @@ export function ProductHeader({
     <header className="px-3 sm:px-6 pt-3 sm:pt-6">
       <div className="surface mx-auto max-w-[1440px] px-3 sm:px-5 min-h-16 flex items-center justify-between gap-2 overflow-hidden">
         <div className="flex shrink-0 items-center gap-3">
-          <div className="h-10 w-10 rounded-xl grid place-items-center text-white" style={{ backgroundImage: "linear-gradient(135deg, var(--accent-2), var(--accent-3))", boxShadow: "var(--accent-glow)" }}>
+          <div className="accent-badge h-10 w-10 rounded-xl grid place-items-center">
             {Icon ? <Icon size={18} /> : null}
           </div>
           <div className="hidden leading-tight sm:block">
@@ -130,8 +124,7 @@ export function ProductHeader({
             type="button"
             onClick={onRun}
             disabled={runDisabled}
-            className="h-9 px-3 sm:px-4 rounded-full text-[12px] font-semibold text-white hover:brightness-110 disabled:opacity-50 flex items-center gap-2 whitespace-nowrap"
-            style={{ backgroundImage: "linear-gradient(90deg, var(--accent), var(--accent-2))", boxShadow: "var(--accent-glow)" }}
+            className="accent-button h-9 px-3 sm:px-4 rounded-full text-[12px] font-semibold disabled:opacity-50 flex items-center gap-2 whitespace-nowrap"
           >
             <Radio size={13} /> {runLabel}
           </button>
@@ -172,10 +165,9 @@ export function Surface({ as: Component = "div", className = "", children, ...pr
   return <Component className={`surface ${className}`} {...props}>{children}</Component>;
 }
 
-export function MetricCard({ label, value, footerLeft, footerRight, tone = "from-stone-500/70 to-stone-800/60", icon: Icon }) {
+export function MetricCard({ label, value, footerLeft, footerRight, icon: Icon }) {
   return (
     <div className="surface p-5 overflow-hidden">
-      <div className={`absolute -top-8 -right-8 h-28 w-28 rounded-full bg-gradient-to-br ${tone} blur-2xl`} />
       <div className="relative">
         <div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>{label}</div>
         <div className={`mt-3 font-display text-[46px] font-semibold tabular-nums ${V3_TEXT.strong} leading-none`}>

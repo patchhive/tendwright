@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
-@source "../src";
 @import "tw-animate-css";
+@import "@patchhivehq/ui/fonts.css";
+@source "../src";
 
 @custom-variant dark (&:is(.dark *));
 

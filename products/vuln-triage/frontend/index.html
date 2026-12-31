@@ -4,19 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="VulnTriage turns GitHub security alerts into a ranked engineering queue." />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap" />
-    <script>
-      (function () {
-        try {
-          var value = localStorage.getItem("patchhive.theme");
-          var dark = value === "dark" || (!value && matchMedia("(prefers-color-scheme: dark)").matches);
-          document.documentElement.classList.toggle("dark", dark);
-          document.documentElement.style.colorScheme = dark ? "dark" : "light";
-        } catch (_) {}
-      })();
-    </script>
+    <script>(function(){var d=true,r=document.documentElement;try{var s=localStorage,v=s.getItem("patchhive.theme"),k="patchhive.theme.default",f=s.getItem(k);if(f!=="dark"&&f!=="system"){f="dark";for(var i=0;i<s.length;i++)if(/\.v3\.tab$/.test(s.key(i)))f="system";s.setItem(k,f)}d=v==="dark"||(v!=="light"&&(f==="dark"||matchMedia("(prefers-color-scheme: dark)").matches))}catch(_){}r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"})();</script>
     <title>VulnTriage — PatchHive security queue</title>
   </head>
   <body>

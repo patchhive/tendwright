@@ -447,7 +447,7 @@ visual system around those exports. New shared product components belong in
 `packages/ui/src/` and product-specific components stay with their product.
 
 Rules:
-- Use the actual Lovable component structure, theme tokens, typography, spacing, radii, glass surfaces, shadows, backgrounds, and responsive behavior. Do not approximate it from screenshots or replace it with a static mockup.
+- Follow the Honeycomb design in `docs/specialist-ui-architecture.md` and the tokens in `packages/ui/src/styles.css`. Do not approximate it from screenshots or replace it with a static mockup.
 - Every specialist product remains an independent frontend, Docker image, API integration, and workflow. Share only the stable visual shell and primitives through `@patchhivehq/ui`.
 - Reuse `@patchhivehq/ui` progressive lists, saved dashboard views, filter/sort controls, and activity timelines across specialist products; products supply their own field and event mappings.
 - Reuse `ProductScheduleManager` from `@patchhivehq/ui` for products that
@@ -471,7 +471,8 @@ Rules:
 - Show aggregate dashboard KPIs once. Use the shared assessment card for up to three prioritized findings instead of repeating repository, finding, run, and warning totals in multiple surfaces. Read-only products should call this an assessment and explain the factors behind labels such as review priority.
 - Product differences belong in product name/icon, accent colors, copy, tabs, data, forms, actions, and workflow-specific panels.
 - Keep the specialist footer identity as `<Product> by PatchHive`, the product subtitle, and `Autonomous maintenance suite`.
-- Preserve the suite-wide light/dark preference under the `patchhive.theme` localStorage key and apply it before React mounts to prevent a theme flash.
+- Preserve the suite-wide light/dark preference under the `patchhive.theme` localStorage key and apply it before React mounts to prevent a theme flash. A new browser starts dark; one that used PatchHive before keeps following the system.
+- Pages load nothing from another site. Fonts ship with `packages/ui`.
 - Do not create `frontend-v2`, `frontend-v3`, or `frontend-legacy` trees for a
   specialist product. Change and verify the canonical `frontend/` directly.
 - HiveCore is intentionally outside the specialist UI architecture and keeps
@@ -611,9 +612,9 @@ their accent tokens live in `packages/ui/src/styles.css`:
 - `vuln-triage`
 - `refactor-scout`
 - `release-sentry`
+- `hive-core`
 
-Compatibility and control-plane themes, including HiveCore, remain in
-`packages/ui/src/theme.js`.
+The older components read the same accents from `packages/ui/src/legacy-theme.js`.
 
 ## Frontend Convention
 
