@@ -56,7 +56,8 @@ Every product except RepoMemory, alone or in Tendwright, reads the public list i
 - RepoReaper writes nothing to GitHub without a list from the last 24 hours. Before its first
   successful read it therefore writes nothing at all. Products that only read go on, with a
   warning in their startup checks.
-- `PATCHHIVE_OPT_OUT_LIST=off` turns this off, and the startup checks say so.
+- `PATCHHIVE_OPT_OUT_LIST=off` turns this off, and the startup checks say so. RepoReaper then
+  writes only to repositories that its GitHub account administers.
 
 The keyed `/v1/sync` feed holds the full record. It remains for installs older than the
 public list.

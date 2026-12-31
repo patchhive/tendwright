@@ -368,7 +368,7 @@ pub async fn fix_one(job: FixIssueJob) {
         .clone()
         .unwrap_or_else(|| cfg("BOT_GITHUB_USER"));
 
-    if let Some(reason) = crate::db::github_write_refusal(&scope.repo).await {
+    if let Some(reason) = crate::db::github_write_refusal(&http, &scope.repo).await {
         if !start().await {
             return;
         }

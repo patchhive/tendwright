@@ -453,7 +453,7 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         tracing::warn!(repo, reason = %scope_decision.message(repo), "RepoReaper webhook issue blocked by repository policy");
         return;
     }
-    if let Some(reason) = crate::db::github_write_refusal(repo).await {
+    if let Some(reason) = crate::db::github_write_refusal(&state.http, repo).await {
         tracing::warn!(repo, reason, "RepoReaper webhook issue held");
         return;
     }

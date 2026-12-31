@@ -18,8 +18,9 @@ so HiveCore should collect local state, sanitize it, and publish only the
 allowed registry snapshot. The Registry is not the brain. It is the public
 evidence and policy relay. A local Tendwright installation keeps working when the
 Registry is unavailable, with one exception: RepoReaper writes nothing to GitHub
-without a public opt-out list from the last 24 hours, unless
-`PATCHHIVE_OPT_OUT_LIST=off`.
+without a public opt-out list from the last 24 hours. With
+`PATCHHIVE_OPT_OUT_LIST=off` it needs no list, but writes only to repositories that
+its GitHub account administers.
 
 ## Why This Fits PatchHive
 

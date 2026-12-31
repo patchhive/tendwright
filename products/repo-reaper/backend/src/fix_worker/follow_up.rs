@@ -189,7 +189,7 @@ async fn execute(
     if !tracked.accepts_follow_up() {
         return Err(FollowUpRefusal::FollowUpCapReached);
     }
-    refuse_unwanted_write(&request.repo).await?;
+    refuse_unwanted_write(&state.http, &request.repo).await?;
 
     let policy = check_repository_policy(
         &state.http,
@@ -320,12 +320,15 @@ struct DeliveryInput<'a> {
     pr_client: &'a GitHubPrClient,
 }
 
-async fn refuse_unwanted_write(repo: &str) -> Result<(), FollowUpRefusal> {
+async fn refuse_unwanted_write(http: &reqwest::Client, repo: &str) -> Result<(), FollowUpRefusal> {
     if crate::db::opt_out_list_refusal().await.is_some() {
         return Err(FollowUpRefusal::OptOutListOutdated);
     }
     match crate::db::repository_is_excluded(repo).await {
-        Ok(false) => Ok(()),
+        Ok(false) => match crate::db::unlisted_write_refusal(http, repo).await {
+            None => Ok(()),
+            Some(reason) => Err(FollowUpRefusal::CannotPublish(reason)),
+        },
         Ok(true) | Err(_) => Err(FollowUpRefusal::RepositoryBlocked),
     }
 }
@@ -538,7 +541,7 @@ async fn deliver(
         ),
     );
 
-    refuse_unwanted_write(&request.repo).await?;
+    refuse_unwanted_write(&state.http, &request.repo).await?;
     let commit_message = format!(
         "fix: follow-up based on maintainer feedback (re #{})",
         request.pr_number

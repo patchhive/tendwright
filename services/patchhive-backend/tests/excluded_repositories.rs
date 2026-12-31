@@ -142,7 +142,7 @@ async fn outside(State(asked): State<Asked>, uri: Uri, body: String) -> Json<Val
         .lock()
         .unwrap()
         .push(format!("{uri} {body}").replace("%2F", "/"));
-    Json(json!({ "login": "bot" }))
+    Json(json!({ "login": "bot", "permissions": { "admin": true } }))
 }
 
 fn suite() -> Router {

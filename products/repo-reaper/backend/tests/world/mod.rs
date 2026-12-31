@@ -70,6 +70,8 @@ pub struct World {
     /// RepoMemory goes down once the AI is asked for a patch.
     pub memory_dies: bool,
     pub gate_down: bool,
+    /// The repository that the bot does not administer.
+    pub foreign: &'static str,
     pub clone_url: String,
     /// Database connections that RepoReaper can't get.
     pub held: Vec<PooledSqliteConnection<'static>>,
@@ -313,6 +315,7 @@ pub async fn answer(
         "" | "forks" => json!({
             "parent": { "full_name": (!world.parent.is_empty()).then_some(world.parent) },
             "full_name": repo.replace("acme/", "bot/"), "default_branch": "main", "clone_url": world.clone_url,
+            "permissions": { "admin": repo != world.foreign, "push": true },
         }),
         "pulls" if method == Method::POST && world.on_pull == "failed" => {
             return Err(StatusCode::BAD_GATEWAY)

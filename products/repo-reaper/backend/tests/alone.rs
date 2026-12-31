@@ -139,11 +139,43 @@ async fn alone() {
     // Our own pull request, which a maintainer comments on.
     db::track_pr(99, REPO, "earlier").unwrap();
 
+    without_the_list_only_an_administrators_repository_is_written_to(&night).await;
     nothing_is_spent_when_nothing_can_be_published(&night).await;
     a_reviewed_draft_is_opened(&night).await;
     a_bad_review_stops_the_pull_request(&night).await;
     an_owner_gets_a_limited_number_of_pull_requests(&night).await;
     std::fs::remove_dir_all(night.folder).unwrap();
+}
+
+/// The world has the public opt-out list switched off. An allowlist does not replace it.
+async fn without_the_list_only_an_administrators_repository_is_written_to(night: &Night) {
+    let allow = |list: &str| {
+        let conn = db::get_conn().unwrap();
+        patchhive_product_core::repo_policy::record_listing(&conn, REPO, list, "test").unwrap();
+    };
+    allow("allowlist");
+    night.world().foreign = REPO;
+    let [asked, comments, forks, pulls] = traces(night);
+    for entry in ENTRIES {
+        begin(night, entry).await;
+        let world = night.world();
+        let shown = [world.comments.len(), world.forks, world.pulls.len()];
+        assert_eq!(shown, [comments, forks, pulls], "{entry} wrote to GitHub");
+        assert_eq!(
+            world.patches_asked("fixable"),
+            0,
+            "{entry} paid for a patch"
+        );
+    }
+    // Scouts score issues before a repository is chosen. Nothing after that is paid for.
+    assert!(night.world().asked[asked..]
+        .iter()
+        .all(|(role, _)| *role == "scout"));
+    let refusal = db::github_write_refusal(&night.state.http, REPO).await;
+    assert!(refusal.unwrap().contains("does not administer acme/alone"));
+    night.world().foreign = "";
+    let conn = db::get_conn().unwrap();
+    patchhive_product_core::repo_policy::remove_listings(&conn, REPO).unwrap();
 }
 
 async fn nothing_is_spent_when_nothing_can_be_published(night: &Night) {
