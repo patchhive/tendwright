@@ -126,7 +126,18 @@ async function check() {
     assert.ok(left, "the pull requests were never read completely");
     await new Promise(done => setTimeout(done, 250));
   }
-  const { others, own, pull_requests: pulls } = await numbers();
+  // The merged one is looked at right after that.
+  for (let left = 40; !(await numbers()).pull_requests.at(-1).later; left -= 1) {
+    assert.ok(left, "nobody looked whether the merged fix is still there");
+    await new Promise(done => setTimeout(done, 250));
+  }
+  const { others: { later, ...others }, own, pull_requests: pulls } = await numbers();
+  assert.deepEqual(pulls.at(-1).later, {
+    checks: { 30: "still_there", 60: "changed", 90: "changed" },
+    change: { url: "https://github.com/VIAME/VIAME/commit/replaced", at: "2026-09-01T04:54:48Z", days_after_merge: 54, reverts: false },
+  });
+  const none = { still_there: 0, changed: 0, reverted: 0, cannot_tell: 0, waiting: 0 };
+  assert.deepEqual(later, [{ ...none, days: 30, still_there: 1 }, { ...none, days: 60, changed: 1 }, { ...none, days: 90, changed: 1 }]);
   assert.deepEqual(others, { opened: 3, open: 0, merged: 1, closed_without_merge: 2, repositories_helped: 1, merged_percent: null });
   assert.deepEqual([own.opened, own.open, own.merged], [2, 2, 0]);
   assert.deepEqual(pulls.map(pull => pull.number), [21, 5, 266, 265, 264], "someone else's work or a private repository counts");
@@ -141,7 +152,8 @@ async function check() {
   assert.equal(cells, "bee closed closed draft draft empty empty empty empty empty empty merged");
   for (const [file] of front.matchAll(/(?<=(?:src|href)=")\/[\w.-]+\.\w+(?=")/g)) await read(file);
   assert.match(await read("/milestones"), /changed the line again/);
-  assert.match(await read("/statistics"), /once 20 pull requests/);
+  assert.match(await read("/statistics"), /once 20 pull requests[^]*After 30 days<\/th><td>1<\/td><td>0<\/td>/);
+  assert.match(await read("/activity"), /merged 8 July 2026, changed again 1 September 2026/);
   assert.match(await read("/activity"), /an &lt;empty&gt; list/);
 
   const choice = new URLSearchParams({ to: "light", back: "/statistics" });
