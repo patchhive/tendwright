@@ -222,12 +222,12 @@ Run history keeps these modes visible:
 - **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
 - **TrustGate release review**: every generated diff requires an explicit `safe` TrustGate recommendation immediately before PR reservation and publication. Missing, unreachable, malformed, `warn`, or `block` evidence holds the attempt closed.
-- **Public opt-out list**: RepoReaper writes nothing to GitHub without a list from the last 24 hours, and nothing to a repository on it. It checks before a run, before each fix, and before each GitHub write.
 - **Existing PR guard**: before starting patch generation, RepoReaper checks the
   GitHub issue timeline for open pull requests already linked to the issue. If
   one exists, RepoReaper records a held attempt and does not open a competing PR.
   If the linked-PR check cannot be verified, RepoReaper holds instead of risking
   duplicate maintainer noise.
+- **Public opt-out list**: RepoReaper writes nothing to GitHub without a list from the last 24 hours, and nothing to a repository on it. It checks before a run, before each fix, and before each GitHub write.
 - **File system confinement**: `collect_files_selective` validates that all paths stay within the repo root; any path that canonicalizes outside is silently skipped
 - **No secrets in output**: API keys are masked in config responses
 - **Temporary work directories**: cleaned up after each attempt
