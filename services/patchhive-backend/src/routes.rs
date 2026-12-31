@@ -25,9 +25,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         Some(_) => suite_routes,
         None => suite_routes.route("/", get(root)),
     };
-    let suite_routes = suite_routes
+    let health_routes = Router::new()
         .route("/health", get(health))
         .route("/api/health", get(health))
+        .with_state(state.clone());
+    let suite_routes = suite_routes
         .route("/api/auth/status", get(auth_status))
         .route("/api/auth/login", post(login))
         .route("/api/auth/generate-key", post(generate_key))
@@ -49,7 +51,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         // refused by this layer before reaching the product that would have
         // authenticated them. Patching the public-path list product by product only
         // chased the symptom; the layer was simply in the wrong place.
-        .layer(axum::middleware::from_fn(crate::auth::auth_middleware));
+        .layer(axum::middleware::from_fn(crate::auth::auth_middleware))
+        // Products limit their own routes. Health stays outside, so a busy client
+        // cannot make a supervisor restart the process.
+        .layer(axum::middleware::from_fn(
+            patchhive_product_core::rate_limit::rate_limit_middleware,
+        ))
+        .merge(health_routes);
 
     let mut product_routes = Router::new();
     macro_rules! mount_all {
@@ -419,6 +427,33 @@ mod tests {
         assert_eq!(body["status"], "degraded");
         assert_eq!(body["db_ok"], false);
         std::fs::remove_file(db_path).expect("remove test database");
+    }
+
+    #[tokio::test]
+    async fn suite_sign_in_attempts_are_limited() {
+        let (app, db_path) = test_app();
+        // An address no other test uses, because the limiter is shared by the process.
+        let peer = axum::extract::ConnectInfo("192.0.2.52:4000".parse::<SocketAddr>().unwrap());
+        let status = |method: &str, uri: &str, body: &'static str| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("content-type", "application/json")
+                .extension(peer)
+                .body(Body::from(body))
+                .unwrap();
+            let app = app.clone();
+            async move { app.oneshot(request).await.unwrap().status() }
+        };
+        let mut statuses = Vec::new();
+        for _ in 0..31 {
+            statuses.push(status("POST", "/api/auth/login", r#"{"api_key":"wrong"}"#).await);
+        }
+        assert_eq!(statuses.pop(), Some(StatusCode::TOO_MANY_REQUESTS));
+        assert!(!statuses.contains(&StatusCode::TOO_MANY_REQUESTS));
+        assert_eq!(status("GET", "/api/health", "").await, StatusCode::OK);
+        drop(app);
+        let _ = std::fs::remove_file(db_path);
     }
 
     #[tokio::test]

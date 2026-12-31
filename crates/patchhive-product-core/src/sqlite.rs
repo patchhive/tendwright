@@ -157,7 +157,7 @@ impl SqlitePool {
     }
 
     fn open_connection(&self) -> Result<Connection> {
-        let conn = Connection::open(&self.path)?;
+        let conn = open_private(&self.path)?;
         conn.busy_timeout(self.busy_timeout)?;
         if !self.pragmas.trim().is_empty() {
             conn.execute_batch(&self.pragmas)?;
@@ -169,6 +169,61 @@ impl SqlitePool {
         );
         Ok(conn)
     }
+}
+
+/// Open a database that only the current user can read.
+///
+/// SQLite creates the file with the process umask, which usually lets every local
+/// user read it. Its `-wal` and `-shm` files copy the permissions of the database.
+pub fn open_private(path: impl AsRef<Path>) -> Result<Connection> {
+    let path = path.as_ref();
+    #[cfg(unix)]
+    if let Err(error) = make_private(path) {
+        // Another account may own the file. Opening it still reports any real problem.
+        tracing::warn!(
+            path = %path.display(),
+            %error,
+            "could not limit the SQLite database to its own user"
+        );
+    }
+    Connection::open(path)
+}
+
+#[cfg(unix)]
+fn make_private(path: &Path) -> std::io::Result<()> {
+    use std::{
+        fs, io,
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    };
+
+    let name = path.to_string_lossy();
+    if name.is_empty() || name == ":memory:" || name.starts_with("file:") {
+        return Ok(());
+    }
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        // SQLite explains a missing or read-only directory better than this can.
+        Err(_) => return Ok(()),
+    }
+    for suffix in ["", "-wal", "-shm"] {
+        let mut file = path.as_os_str().to_owned();
+        file.push(suffix);
+        let mode = match fs::metadata(&file) {
+            Ok(metadata) => metadata.permissions().mode(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if mode & 0o077 != 0 {
+            fs::set_permissions(&file, fs::Permissions::from_mode(mode & 0o700))?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether the database file can be read, for health checks. `SELECT 1` never touches
@@ -355,6 +410,35 @@ fn pool_at_capacity_error(label: &str, max_connections: usize) -> Error {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn new_and_existing_databases_are_private_to_their_user() {
+        use std::os::unix::fs::PermissionsExt;
+
+        for existing in [false, true] {
+            let path = std::env::temp_dir().join(format!("patchhive-{}.db", uuid::Uuid::new_v4()));
+            let files = ["", "-wal", "-shm"].map(|suffix| format!("{}{suffix}", path.display()));
+            // Held open, so that its -wal and -shm files stay in place.
+            let _older = existing.then(|| {
+                let conn = rusqlite::Connection::open(&path).unwrap();
+                conn.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE old (id INTEGER)")
+                    .unwrap();
+                for file in &files {
+                    std::fs::set_permissions(file, PermissionsExt::from_mode(0o644)).unwrap();
+                }
+                conn
+            });
+            let pool = super::SqlitePool::new(&path, "Test");
+            let conn = pool.get().unwrap();
+            conn.execute_batch("CREATE TABLE t (id INTEGER)").unwrap();
+            for file in &files {
+                let mode = std::fs::metadata(file).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600, "{file}");
+                std::fs::remove_file(file).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn a_database_overwritten_with_other_bytes_is_not_readable() {
         let path = std::env::temp_dir().join(format!("patchhive-{}.db", uuid::Uuid::new_v4()));

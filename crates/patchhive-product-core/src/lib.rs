@@ -12,6 +12,7 @@ pub mod hivecore_policy;
 pub mod maintainer_engagement;
 pub mod opt_out_list;
 pub mod peer_service;
+pub mod proxy_bypass;
 pub mod rate_limit;
 pub mod repo_memory;
 pub mod repo_policy;

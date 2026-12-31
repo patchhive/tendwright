@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             .with_context(|| format!("failed to create target directory {}", parent.display()))?;
     }
 
-    let mut target = Connection::open(&options.target)
+    let mut target = patchhive_product_core::sqlite::open_private(&options.target)
         .with_context(|| format!("failed to open target {}", options.target.display()))?;
     target.execute_batch(
         r#"

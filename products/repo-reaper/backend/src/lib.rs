@@ -47,6 +47,7 @@ pub mod git_ops;
 pub mod github;
 pub mod pipeline;
 pub mod pr_limit;
+pub mod provider_keys;
 pub mod readiness;
 pub mod recovery;
 pub mod review;

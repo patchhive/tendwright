@@ -172,7 +172,16 @@ pub struct EnvironmentLoadReport {
 /// when present. In a monorepo checkout, the root `.env` is loaded next. A
 /// product-local `.env` is then accepted only as a compatibility source for
 /// values that were not supplied by the process or canonical file.
+///
+/// Calls to this machine are then exempted from any outbound proxy, so load the
+/// environment before building an HTTP client.
 pub fn load_patchhive_env() -> Result<EnvironmentLoadReport> {
+    let report = load_env_files()?;
+    crate::proxy_bypass::exempt_loopback();
+    Ok(report)
+}
+
+fn load_env_files() -> Result<EnvironmentLoadReport> {
     PROCESS_VARIABLES.get_or_init(|| RwLock::new(env::vars_os().map(|(name, _)| name).collect()));
     if let Some(path) = nonempty_env(EXPLICIT_ENV_FILE).map(PathBuf::from) {
         load_required_env_file(&path)?;

@@ -16,6 +16,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
+use crate::provider_keys::{configured_base_url, saved_key, saved_key_for};
+
 pub const DEFAULT_MAX_TOKENS: u32 = 2000;
 pub const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 const PATCH_MAX_TOKENS: u32 = 8000;
@@ -268,33 +270,11 @@ pub struct DryRunAnalysisResponse {
     pub candidates: Vec<DryRunCandidate>,
 }
 
-fn clean_env(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn provider_api_key(provider: &str) -> Option<String> {
-    let provider_specific = match provider {
-        "openai" => clean_env("OPENAI_API_KEY"),
-        "anthropic" => clean_env("ANTHROPIC_API_KEY"),
-        "gemini" => clean_env("GEMINI_API_KEY").or_else(|| clean_env("GOOGLE_API_KEY")),
-        "groq" => clean_env("GROQ_API_KEY"),
-        "openrouter" => clean_env("OPENROUTER_API_KEY"),
-        "custom" => clean_env("CUSTOM_AI_API_KEY").or_else(|| clean_env("OPENAI_API_KEY")),
-        _ => None,
-    };
-
-    provider_specific.or_else(|| clean_env("PROVIDER_API_KEY"))
-}
-
-fn agent_or_env_api_key(p: &AgentCallParams<'_>) -> Option<String> {
+fn agent_api_key(p: &AgentCallParams<'_>) -> Option<String> {
     p.api_key
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
-        .or_else(|| provider_api_key(p.provider))
 }
 
 // ── Provider cooldowns ─────────────────────────────────────────────────────────
@@ -375,27 +355,16 @@ async fn call_provider(http: &Client, p: &AgentCallParams<'_>) -> Result<(String
         }
         "gemini" => gemini_call(http, p).await,
         "groq" => {
-            let base = std::env::var("GROQ_BASE_URL")
-                .unwrap_or_else(|_| "https://api.groq.com/openai/v1".into());
+            let base = configured_base_url("groq").unwrap_or_default();
             openai_call(http, p, &base).await
         }
-        "openrouter" => {
+        "openrouter" | "custom" => {
             let base = p
                 .base_url
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string)
-                .or_else(|| clean_env("OPENROUTER_BASE_URL"))
-                .unwrap_or_else(|| OPENROUTER_BASE_URL.into());
-            openai_call(http, p, &base).await
-        }
-        "custom" => {
-            let base = p
-                .base_url
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-                .or_else(|| std::env::var("CUSTOM_AI_BASE_URL").ok())
+                .or_else(|| configured_base_url(p.provider))
                 .ok_or_else(|| anyhow!("No custom OpenAI-compatible base URL configured"))?;
             openai_call(http, p, &base).await
         }
@@ -428,7 +397,9 @@ async fn call_provider(http: &Client, p: &AgentCallParams<'_>) -> Result<(String
 }
 
 async fn anthropic_call(http: &Client, p: &AgentCallParams<'_>) -> Result<(String, f64)> {
-    let key_owned = agent_or_env_api_key(p).ok_or_else(|| anyhow!("No API key for anthropic"))?;
+    let key_owned = agent_api_key(p)
+        .or_else(|| saved_key("anthropic"))
+        .ok_or_else(|| anyhow!("No API key for anthropic"))?;
     let key = key_owned.as_str();
     let body = json!({
         "model": p.model,
@@ -458,7 +429,10 @@ async fn anthropic_call(http: &Client, p: &AgentCallParams<'_>) -> Result<(Strin
 }
 
 async fn openai_call(http: &Client, p: &AgentCallParams<'_>, base: &str) -> Result<(String, f64)> {
-    let key = agent_or_env_api_key(p);
+    let key = match agent_api_key(p) {
+        Some(key) => Some(key),
+        None => saved_key_for(p.provider, base)?,
+    };
     let mut last_empty_detail = String::new();
     for attempt in 0..2 {
         let max_tokens = if attempt == 0 {
@@ -592,7 +566,9 @@ fn openai_empty_detail(data: &Value) -> String {
 }
 
 async fn gemini_call(http: &Client, p: &AgentCallParams<'_>) -> Result<(String, f64)> {
-    let key_owned = agent_or_env_api_key(p).ok_or_else(|| anyhow!("No Gemini key"))?;
+    let key_owned = agent_api_key(p)
+        .or_else(|| saved_key("gemini"))
+        .ok_or_else(|| anyhow!("No Gemini key"))?;
     let key = key_owned.as_str();
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",

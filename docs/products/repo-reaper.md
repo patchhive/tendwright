@@ -500,7 +500,7 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `OPENROUTER_API_KEY` | ❌ | — | OpenRouter API key |
 | `OPENROUTER_BASE_URL` | ❌ | `https://openrouter.ai/api/v1` | Optional OpenRouter-compatible endpoint override |
 | `CUSTOM_AI_API_KEY` | ❌ | — | Provider-specific API key |
-| `CUSTOM_AI_BASE_URL` | ❌ | — | Provider-specific base URL |
+| `CUSTOM_AI_BASE_URL` | ❌ | — | Provider-specific base URL. A saved key is sent only to its provider's configured or default address, so set this to use `CUSTOM_AI_API_KEY`; otherwise enter a key on the agent |
 | `COST_BUDGET_USD` | ❌ | `0` (uncapped) | Per-run AI cost cap |
 | `MIN_REVIEW_CONFIDENCE` | ❌ | `40` | Min Smith confidence to proceed |
 | `RETRY_COUNT` | ❌ | `2` | Patch/test retries per issue |

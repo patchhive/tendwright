@@ -4701,35 +4701,34 @@ fn add_missing_column(
 }
 
 fn migrate_service_token_storage(conn: &Connection) -> Result<()> {
-    let protector = TokenProtector::from_env("HIVECORE_ENCRYPTION_KEY");
+    encrypt_stored_credentials(conn, &TokenProtector::from_env("HIVECORE_ENCRYPTION_KEY"))
+}
+
+fn encrypt_stored_credentials(conn: &Connection, protector: &TokenProtector) -> Result<()> {
     if !protector.configured() {
         return Ok(());
     }
 
-    let mut stmt = conn.prepare(
-        r#"
-        SELECT slug, service_token
-        FROM product_overrides
-        WHERE TRIM(service_token) != ''
-        "#,
-    )?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
+    for column in ["service_token", "api_key"] {
+        let rows = conn
+            .prepare(&format!(
+                "SELECT slug, {column} FROM product_overrides WHERE TRIM({column}) != ''"
+            ))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
 
-    for row in rows {
-        let (slug, raw_service_token) = row?;
-        if TokenProtector::is_encrypted_value(&raw_service_token) {
-            continue;
+        for (slug, raw) in rows {
+            if TokenProtector::is_encrypted_value(&raw) {
+                continue;
+            }
+            let encrypted = protector
+                .protect_for_storage(&raw)
+                .with_context(|| format!("failed to encrypt HiveCore {column} for {slug}"))?;
+            conn.execute(
+                &format!("UPDATE product_overrides SET {column} = ?1 WHERE slug = ?2"),
+                params![encrypted, slug],
+            )?;
         }
-
-        let encrypted = protector
-            .protect_for_storage(&raw_service_token)
-            .with_context(|| format!("failed to encrypt HiveCore service token for {slug}"))?;
-        conn.execute(
-            "UPDATE product_overrides SET service_token = ?1 WHERE slug = ?2",
-            params![encrypted, slug],
-        )?;
     }
 
     Ok(())
@@ -4940,7 +4939,9 @@ pub fn unreadable_secret_count() -> usize {
 fn load_service_token_storage_stats(
     conn: &Connection,
 ) -> rusqlite::Result<ServiceTokenStorageStats> {
-    let mut stmt = conn.prepare("SELECT service_token FROM product_overrides")?;
+    let mut stmt = conn.prepare(
+        "SELECT service_token FROM product_overrides UNION ALL SELECT api_key FROM product_overrides",
+    )?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
     let mut stats = ServiceTokenStorageStats::default();
     for raw in rows.flatten() {
@@ -5486,11 +5487,11 @@ mod tests {
     use super::{
         begin_pr_reservation_publication_with_connection, claim_approval_with_connection,
         claim_next_work_with_connection, collapse_policies, commit_pr_reservation_with_connection,
-        consume_approval_with_connection, create_mandate_with_connection, expire_approvals,
-        grant_approval_with_connection, ingest_findings_with_connection, init_schema,
-        insert_approval, insert_fleet_launch_job_with_connection,
-        insert_suite_bootstrap_authority_with_connection, json_string, load_action_event,
-        load_action_events, load_approval, load_fleet_launch_job,
+        consume_approval_with_connection, create_mandate_with_connection,
+        encrypt_stored_credentials, expire_approvals, grant_approval_with_connection,
+        ingest_findings_with_connection, init_schema, insert_approval,
+        insert_fleet_launch_job_with_connection, insert_suite_bootstrap_authority_with_connection,
+        json_string, load_action_event, load_action_events, load_approval, load_fleet_launch_job,
         load_latest_first_stack_smoke_run, load_latest_suite_snapshot_cycle, load_mandate,
         load_pr_reservation, load_product_overrides, load_service_token_storage_stats,
         load_suite_bootstrap_authority, load_suite_settings, load_work_item_by_id,
@@ -6970,6 +6971,30 @@ mod tests {
     }
 
     #[test]
+    fn credentials_saved_before_encryption_are_encrypted_later() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO product_overrides (slug, service_token, api_key, frontend_url, api_url, enabled, notes, updated_at)
+             VALUES ('review-bee', 'svc_bee', '', '', '', 1, '', ''),
+                    ('trust-gate', '', 'old_gate', '', '', 1, '', '')",
+            [],
+        )
+        .unwrap();
+        let stats = load_service_token_storage_stats(&conn).unwrap();
+        assert_eq!((stats.total, stats.plaintext), (2, 2));
+
+        let protector = TokenProtector::from_secret(Some("test-secret"));
+        encrypt_stored_credentials(&conn, &protector).unwrap();
+
+        let stats = load_service_token_storage_stats(&conn).unwrap();
+        assert_eq!((stats.total, stats.encrypted), (2, 2));
+        let loaded = load_product_overrides(&conn, &protector).unwrap();
+        assert_eq!(loaded["review-bee"].service_token, "svc_bee");
+        assert_eq!(loaded["trust-gate"].legacy_api_key, "old_gate");
+    }
+
+    #[test]
     fn replacing_overrides_encrypts_all_stored_credentials_when_key_is_configured() {
         let mut conn = Connection::open_in_memory().expect("in-memory db should open");
         init_schema(&conn).expect("schema should initialize");
@@ -7012,8 +7037,8 @@ mod tests {
         assert_eq!(
             stats,
             ServiceTokenStorageStats {
-                total: 1,
-                encrypted: 1,
+                total: 2,
+                encrypted: 2,
                 plaintext: 0,
             }
         );

@@ -20,7 +20,7 @@ FailGuard remains cross-cutting: TrustGate can suggest candidates, but RepoMemor
 
 1. Accept a pasted unified diff (`POST /review`) or fetch a pull request diff directly from GitHub (`POST /review/github/pr`, `POST /webhooks/github`).
 2. Normalize the diff and parse it into per-file patches with added/deleted line counts.
-3. Resolve rules for the target repo — inline override, saved rule set, or defaults.
+3. Resolve rules for the target repo — the saved rule set, or the defaults. Inline rules can only make them stricter.
 4. Run each file through the rule engine:
    - **Blocked paths** — files that should not move forward without explicit intervention.
    - **Warn paths** — sensitive areas (auth, billing, infra) that deserve extra scrutiny.
@@ -219,7 +219,7 @@ backend/src/
                             ▼
     ┌──────────────────────────────────────────────────────────────┐
     │  Rule Resolution (rules.rs)                                  │
-    │  Inline rules? → use them. Saved rules? → load from DB.     │
+    │  Saved rules, or defaults. Inline rules only add to them.    │
     │  Neither → defaults.                                         │
     └───────────────────────┬──────────────────────────────────────┘
                             │
@@ -453,7 +453,7 @@ HiveCore can surface TrustGate health, capabilities, run history, and contract s
 | GitHub status or comment not appearing with a PAT | Missing write access or token not set | Give the PatchHive bot collaborator access and use a classic `public_repo` token for public repositories or `repo` for private repositories |
 | Native GitHub check run not appearing | Publishing uses a PAT | PATs publish commit statuses; install and authenticate a GitHub App only if native check runs are required |
 | `POST /auth/generate-key` returns error | Auth already bootstrapped or request not from localhost | Key generation is one-shot; use `TRUST_API_KEY_HASH` for pre-seeding |
-| Reviews return "no findings" unexpectedly | Rules too permissive or diff is docs-only | Check saved rules for the repo via `GET /rules`; try with inline rules |
+| Reviews return "no findings" unexpectedly | Rules too permissive or diff is docs-only | Check saved rules for the repo via `GET /rules`; save stricter rules or add inline rules |
 | RepoMemory context not appearing in reviews | `PATCHHIVE_REPO_MEMORY_URL` not set or unreachable | Check the URL and API key; if RepoMemory is configured but does not answer, the review goes on with a `repo_memory_unavailable` warning, so it is `warn` at best |
 | `POST /review` returns `400` for valid diff | Missing or malformed `repo` field | TrustGate requires `owner/repo` format |
 | DB errors at startup | SQLite path not writable or disk full | Check `TRUST_DB_PATH` directory permissions |

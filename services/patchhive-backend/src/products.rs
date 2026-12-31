@@ -9,6 +9,7 @@ use crate::config::Config;
 
 pub async fn init_enabled_products(config: &Config) -> Result<()> {
     let suite_base_url = suite_base_url(config);
+    patchhive_product_core::proxy_bypass::exempt_runtime_address(&suite_base_url);
     // Only HiveCore calls every other product, so a build without it has no use for these.
     #[cfg_attr(not(feature = "hive-core"), allow(unused_variables))]
     let in_process_product_auth = configure_in_process_peers(config, &suite_base_url)?;
