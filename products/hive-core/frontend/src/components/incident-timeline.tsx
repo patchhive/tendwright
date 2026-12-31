@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertOctagon, AlertTriangle, BookOpen, CheckCircle2, Timer } from "lucide-react";
 import { PRODUCTS, RUNS } from "@/lib/hive-data";
-import { deriveIncidents, mttrMinutes } from "@/lib/hive-extra";
+import { deriveIncidents, mttrMinutes, runEvidenceGap } from "@/lib/hive-extra";
 import { useHiveCommand } from "./hive-command";
 import { IncidentSummary } from "./incident-summary";
 
@@ -36,6 +36,7 @@ export function IncidentTimeline({ syncVersion = 0 }: { syncVersion?: number }) 
   const sorted = useMemo(() => deriveIncidents(RUNS, PRODUCTS), [syncVersion]);
 
   const ongoing = sorted.filter((i) => !i.to).length;
+  const gap = runEvidenceGap(PRODUCTS);
   const totalMttrParts = PRODUCTS.map((p) => mttrMinutes(p.id, sorted)).filter(
     (v): v is number => v !== null,
   );
@@ -60,9 +61,11 @@ export function IncidentTimeline({ syncVersion = 0 }: { syncVersion?: number }) 
         </div>
       </div>
 
+      {gap && <p className="mb-4 text-xs text-[var(--warn)]">{gap}</p>}
+
       {sorted.length === 0 && (
         <p className="rounded-lg border border-dashed border-border p-6 text-center font-display text-[11px] uppercase tracking-wider text-muted-foreground">
-          No failed runs in the current feed.
+          {gap ? "No failed runs among those that could be read." : "No failed runs in the current feed."}
         </p>
       )}
 

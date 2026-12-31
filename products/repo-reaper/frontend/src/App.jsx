@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Skull } from "lucide-react";
 import { createApiFetcher, useApiKeyAuth } from "@patchhivehq/product-shell/auth";
-import { ProductHeader, ProductLoginScreen, ProductShell, V3_TEXT } from "@patchhivehq/ui";
+import { NO_HISTORY_READ, ProductHeader, ProductLoginScreen, ProductShell, V3_TEXT, historyNotice, historyReadFailed, historyUnknown, historyWasRead } from "@patchhivehq/ui";
 import { API } from "./config.js";
 import ChecksPanel from "./ChecksPanel.jsx";
 import ControlsPanel from "./ControlsPanel.jsx";
@@ -57,6 +57,7 @@ function MainProduct({ auth }) {
   const [selectedRun, setSelectedRun] = useState(null);
   const [agents, setAgents] = useState([]);
   const [config, setConfig] = useState({});
+  const [historyRead, setHistoryRead] = useState(NO_HISTORY_READ);
   const [rejected, setRejected] = useState([]);
   const [prs, setPrs] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -72,13 +73,24 @@ function MainProduct({ auth }) {
   const refresh = useCallback(async ({ loadLatest = false } = {}) => {
     setLoading(true); setError("");
     const paths = ["health", "startup/checks", "history", "agents", "config", "rejected", "pr-tracking", "leaderboard", "watch-mode", "presets", "cooldowns"];
-    const results = await Promise.allSettled(paths.map(async (path) => readResponse(await fetcher(`${API}/${path}`), `Could not load ${path}`)));
+    let historyResponse;
+    const results = await Promise.allSettled(paths.map(async (path) => {
+      const response = await fetcher(`${API}/${path}`);
+      if (path === "history") historyResponse = response;
+      return readResponse(response, `Could not load ${path}`);
+    }));
     const value = (index) => results[index].status === "fulfilled" ? results[index].value : {};
     const nextHistory = value(2).history || [];
-    setHealth(value(0)); setChecks(value(1).checks || []); setHistory(nextHistory);
+    const loaded = (index) => results[index].status === "fulfilled";
+    setHealth(value(0)); setChecks(value(1).checks || []);
+    // What could not be read stays as it was. An empty list would say that there is nothing.
+    if (loaded(2)) { setHistory(nextHistory); setHistoryRead(historyWasRead(historyResponse)); } else setHistoryRead(historyReadFailed);
     setAgents(value(3).agents || []); setCooldowns(value(10).cooldowns || value(3).cooldowns || {});
-    setConfig(value(4)); setRejected(value(5).rejected || []); setPrs(value(6).prs || []);
-    setLeaderboard(value(7).leaderboard || []); setWatchMode(Boolean(value(8).watch_mode)); setPresets(value(9).presets || []);
+    setConfig(value(4));
+    if (loaded(5)) setRejected(value(5).rejected || []);
+    if (loaded(6)) setPrs(value(6).prs || []);
+    if (loaded(7)) setLeaderboard(value(7).leaderboard || []);
+    setWatchMode(Boolean(value(8).watch_mode)); if (loaded(9)) setPresets(value(9).presets || []);
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.reason?.status === 401) {
       logoutRef.current();
@@ -201,9 +213,10 @@ function MainProduct({ auth }) {
   return <ProductShell productKey="repo-reaper">
     <ProductHeader activeTab={activeTab} githubLabel={health.github_ready ? "GitHub verified" : health.github?.token_configured ? "GitHub unverified" : "Write token missing"} icon={Skull} onRun={() => setActiveTab("mission")} onSignOut={auth.logout} onTabChange={setActiveTab} productName="RepoReaper" runDisabled={engineBusy} runLabel="Scope mission" subtitle="autonomous patch execution" tabs={TABS}/>
     {error ? <div className="mx-auto mt-5 max-w-[1400px] px-3 sm:px-6"><div className="surface px-5 py-4 text-[12px] text-red-800 dark:text-red-300">{error}</div></div> : null}
+    {historyNotice(historyRead) ? <div className="mx-auto mt-5 max-w-[1400px] px-3 sm:px-6"><div className="surface px-5 py-4 text-[12px] text-amber-800 dark:text-amber-300">{historyNotice(historyRead)}</div></div> : null}
     {activeTab === "mission" ? <RunPanel agents={agents} engineBusy={engineBusy} health={health} onParamsChange={setParams} onStart={(payload) => startStream("mission", "run", payload, setMissionStream)} onTargetSelectionModeChange={setTargetMode} params={params} stream={missionStream} targetSelectionMode={targetMode}/> : null}
     {activeTab === "dry" ? <RunPanel agents={agents} dry engineBusy={engineBusy} health={health} onParamsChange={setDryParams} onStart={(payload) => startStream("dry", "dry-run", payload, setDryStream)} onTargetSelectionModeChange={setDryTargetMode} params={dryParams} stream={dryStream} targetSelectionMode={dryTargetMode}/> : null}
-    {activeTab === "history" ? <HistoryPanel history={history} leaderboard={leaderboard} loading={loading} onLoadRun={loadRun} onRefresh={refresh} rejected={rejected} selectedRun={selectedRun}/> : null}
+    {activeTab === "history" ? <HistoryPanel history={history} historyUnknown={historyUnknown(historyRead)} leaderboard={leaderboard} loading={loading} onLoadRun={loadRun} onRefresh={refresh} rejected={rejected} selectedRun={selectedRun}/> : null}
     {activeTab === "prs" ? <PrPanel busy={prBusy} onRefresh={refresh} onRefreshPr={refreshPr} prs={prs}/> : null}
     {activeTab === "squad" ? <SquadPanel agents={agents} apiBase={API} authToken={auth.apiKey} config={config} cooldowns={cooldowns} fetcher={fetcher} onError={setError} onRefresh={refresh} presets={presets}/> : null}
     {activeTab === "controls" ? <ControlsPanel apiBase={API} config={config} dryParams={dryParams} dryTargetMode={dryTargetMode} fetcher={fetcher} onError={setError} onRefresh={refresh} params={params} setDryParams={setDryParams} setDryTargetMode={setDryTargetMode} setParams={setParams} setTargetMode={setTargetMode} targetMode={targetMode} watchMode={watchMode}/> : null}

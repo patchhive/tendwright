@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "./http";
 import {
   describeOptOutList,
+  describeRuns,
   fetchDiagnostics,
   saveRepositoryPolicies,
   saveSettings,
@@ -176,6 +177,26 @@ describe("launcher and diagnostics wiring", () => {
     expect(diagnostics.suite.status).toBe("ok");
     expect(diagnostics.hiveCore.status).toBe("degraded");
     expect(diagnostics.startup).toEqual([{ level: "warn", msg: "token missing" }]);
+  });
+});
+
+describe("describeRuns", () => {
+  const health = (runs: unknown, runs_observed_at: string | null) =>
+    describeRuns({ runs, runs_observed_at } as Parameters<typeof describeRuns>[0]);
+
+  it("never shows a number for a history that could not be read", () => {
+    const failed = { state: "failed", reason: "no such table" };
+    const text = health(failed, "2026-12-30T10:00:00Z");
+    expect(text).toContain("unavailable");
+    expect(text).toContain("2026");
+    expect(text).toContain("no such table");
+    expect(health(failed, null)).toContain("never read");
+  });
+
+  it("says how many runs are missing", () => {
+    expect(health({ state: "observed", value: { run_count: 0 } }, null)).toBe("0");
+    const partly = { state: "observed", value: { run_count: 3, unreadable_runs: 2 } };
+    expect(health(partly, null)).toBe("3 recent · 2 could not be read");
   });
 });
 

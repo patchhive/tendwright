@@ -32,6 +32,11 @@ import {
   StartupCheckList,
   ThemeToggle,
   V3_TEXT,
+  NO_HISTORY_READ,
+  historyNotice,
+  historyReadFailed,
+  historyUnknown,
+  historyWasRead,
   useSavedDashboardViews,
 } from "@patchhivehq/ui";
 import { API } from "./config.js";
@@ -494,6 +499,7 @@ function MainProduct({ auth }) {
   const [health, setHealth] = useState({});
   const [checks, setChecks] = useState([]);
   const [history, setHistory] = useState([]);
+  const [historyRead, setHistoryRead] = useState(NO_HISTORY_READ);
   const [scan, setScan] = useState(null);
   const [selectedFinding, setSelectedFinding] = useState(null);
   const [query, setQuery] = useState("");
@@ -508,13 +514,21 @@ function MainProduct({ auth }) {
     setError("");
     setLoading(true);
     try {
-      const [nextHealth, nextChecks, nextHistory] = await Promise.all([
+      const [nextHealth, nextChecks] = await Promise.all([
         readJson(await fetcher(`${API}/health`)),
         readJson(await fetcher(`${API}/startup/checks`)),
-        readJson(await fetcher(`${API}/history`)),
       ]);
       setHealth(nextHealth);
       setChecks(nextChecks.checks || []);
+      let nextHistory;
+      try {
+        const response = await fetcher(`${API}/history`);
+        nextHistory = await readJson(response);
+        setHistoryRead(historyWasRead(response));
+      } catch (err) {
+        setHistoryRead(historyReadFailed);
+        throw err;
+      }
       setHistory(Array.isArray(nextHistory) ? nextHistory : []);
       const latest = Array.isArray(nextHistory) ? nextHistory[0] : null;
       if ((loadLatest || !scan) && latest?.id) {
@@ -644,6 +658,7 @@ function MainProduct({ auth }) {
       />
       <div className="mx-auto max-w-[1440px] px-3 sm:px-6 pt-6 sm:pt-10 pb-24">
         {error ? <div className="surface mb-6 px-5 py-4 text-[12px] text-red-800 dark:text-red-300">{error}</div> : null}
+        {historyNotice(historyRead) ? <div className="surface mb-6 px-5 py-4 text-[12px] text-amber-800 dark:text-amber-300">{historyNotice(historyRead)}</div> : null}
         {activeTab === "triage" ? (
           <>
             <section className="grid grid-cols-12 gap-6 items-stretch">
@@ -734,13 +749,13 @@ function MainProduct({ auth }) {
                 <div className="surface p-5">
                   <div className="flex items-center justify-between mb-3"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Recent scans</div><Cpu size={13} className={V3_TEXT.mute} /></div>
                   {history.slice(0, 4).map((item, index) => <button key={item.id} onClick={() => loadScan(item.id)} className={`w-full flex items-center justify-between py-2 text-left ${index ? "border-t" : ""}`} style={index ? { borderColor: "var(--surface-border-2)" } : undefined} type="button"><div><div className={`text-[13px] ${V3_TEXT.strong}`}>{item.repo}</div><div className={`text-[11px] ${V3_TEXT.mute}`}>{timeAgo(item.created_at)} ago · {countLabel(item.tracked_findings, "finding")}</div></div><span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full border ${item.fix_now ? RECOMMENDATION_CLASSES["fix now"] : item.plan_next ? RECOMMENDATION_CLASSES["plan next"] : RECOMMENDATION_CLASSES.watch}`}>{item.fix_now ? "hold" : item.plan_next ? "plan" : "watch"}</span></button>)}
-                  {!history.length ? <div className={`py-6 text-center text-[12px] ${V3_TEXT.mute}`}>No saved scans yet.</div> : null}
+                  {!history.length && !historyUnknown(historyRead) ? <div className={`py-6 text-center text-[12px] ${V3_TEXT.mute}`}>No saved scans yet.</div> : null}
                 </div>
               </aside>
             </section>
           </>
         ) : null}
-        {activeTab === "history" ? <HistoryTab dashboard={historyDashboard} filters={historyFilters} history={history} items={filteredHistory} loadScan={loadScan} loading={loading} onQueryChange={setHistoryQuery} onRefresh={() => refresh({ loadLatest: false })} query={historyQuery} /> : null}
+        {activeTab === "history" ? <HistoryTab dashboard={historyDashboard} filters={historyFilters} totalCount={historyUnknown(historyRead) ? "unknown" : history.length} items={filteredHistory} loadScan={loadScan} loading={loading} onQueryChange={setHistoryQuery} onRefresh={() => refresh({ loadLatest: false })} query={historyQuery} /> : null}
         {activeTab === "checks" ? <ChecksTab checks={checks} health={health} onRefresh={() => refresh({ loadLatest: false })} /> : null}
         {activeTab === "sources" ? <SourcesTab form={form} health={health} onChange={setForm} onRun={runScan} repoInput={repoInput} running={running} /> : null}
       </div>
@@ -748,12 +763,12 @@ function MainProduct({ auth }) {
   );
 }
 
-function HistoryTab({ dashboard, filters, history, items, loadScan, loading, onQueryChange, onRefresh, query }) {
-  return <HistoryDashboard dashboard={dashboard} emptyLabel="No saved scans match this view." filters={filters} itemLabel="scans" items={items} loading={loading} onQueryChange={onQueryChange} onRefresh={onRefresh} query={query} renderItem={(item) => <button className="surface-inset rounded-xl p-4 w-full text-left flex items-center justify-between gap-4" key={item.id} onClick={() => loadScan(item.id)} type="button"><div className="min-w-0 flex-1"><div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>{item.repo}</div><div className="flex shrink-0 flex-wrap gap-2"><span className={`inline-flex min-h-7 items-center justify-center rounded-full border px-2.5 text-[10px] ${RECOMMENDATION_CLASSES["fix now"]}`}>{item.fix_now || 0} fix now</span><span className={`inline-flex min-h-7 items-center justify-center rounded-full border px-2.5 text-[10px] ${RECOMMENDATION_CLASSES["plan next"]}`}>{item.plan_next || 0} plan next</span><span className={`inline-flex min-h-7 items-center justify-center rounded-full border px-2.5 text-[10px] ${RECOMMENDATION_CLASSES.watch}`}>{item.watch || 0} watch</span></div></div>{item.summary ? <div className={`mt-1 line-clamp-2 text-[12px] ${V3_TEXT.body}`}>{item.summary}</div> : null}<div className={`mt-2 flex flex-wrap gap-x-2 gap-y-1 text-[11px] ${V3_TEXT.mute}`}><span>{new Date(item.created_at).toLocaleString()}</span><span>· run {String(item.id || "unknown").slice(0, 8)}</span><span>· {countLabel(item.tracked_findings, "finding")}</span><span>· {asCount(item.code_scanning_alerts)} code / {asCount(item.dependency_alerts)} dependency</span></div></div><ArrowUpRight size={14} className={`${V3_TEXT.dim} shrink-0`} /></button>} searchPlaceholder="Search repository, summary, run ID…" sortOptions={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "fix-now-desc", label: "Most fix now" }, { value: "tracked-desc", label: "Most findings" }, { value: "repo", label: "Repository" }]} title="Scan history." totalCount={history.length} />;
+function HistoryTab({ dashboard, filters, items, loadScan, loading, onQueryChange, onRefresh, query, totalCount }) {
+  return <HistoryDashboard dashboard={dashboard} emptyLabel="No saved scans match this view." filters={filters} itemLabel="scans" items={items} loading={loading} onQueryChange={onQueryChange} onRefresh={onRefresh} query={query} renderItem={(item) => <button className="surface-inset rounded-xl p-4 w-full text-left flex items-center justify-between gap-4" key={item.id} onClick={() => loadScan(item.id)} type="button"><div className="min-w-0 flex-1"><div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><div className={`font-display text-[16px] ${V3_TEXT.strong}`}>{item.repo}</div><div className="flex shrink-0 flex-wrap gap-2"><span className={`inline-flex min-h-7 items-center justify-center rounded-full border px-2.5 text-[10px] ${RECOMMENDATION_CLASSES["fix now"]}`}>{item.fix_now || 0} fix now</span><span className={`inline-flex min-h-7 items-center justify-center rounded-full border px-2.5 text-[10px] ${RECOMMENDATION_CLASSES["plan next"]}`}>{item.plan_next || 0} plan next</span><span className={`inline-flex min-h-7 items-center justify-center rounded-full border px-2.5 text-[10px] ${RECOMMENDATION_CLASSES.watch}`}>{item.watch || 0} watch</span></div></div>{item.summary ? <div className={`mt-1 line-clamp-2 text-[12px] ${V3_TEXT.body}`}>{item.summary}</div> : null}<div className={`mt-2 flex flex-wrap gap-x-2 gap-y-1 text-[11px] ${V3_TEXT.mute}`}><span>{new Date(item.created_at).toLocaleString()}</span><span>· run {String(item.id || "unknown").slice(0, 8)}</span><span>· {countLabel(item.tracked_findings, "finding")}</span><span>· {asCount(item.code_scanning_alerts)} code / {asCount(item.dependency_alerts)} dependency</span></div></div><ArrowUpRight size={14} className={`${V3_TEXT.dim} shrink-0`} /></button>} searchPlaceholder="Search repository, summary, run ID…" sortOptions={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "fix-now-desc", label: "Most fix now" }, { value: "tracked-desc", label: "Most findings" }, { value: "repo", label: "Repository" }]} title="Scan history." totalCount={totalCount} />;
 }
 
 function ChecksTab({ checks, health, onRefresh }) {
-  return <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]"><section className="surface p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Startup evidence</div><h1 className={`font-display mt-2 text-[42px] tracking-tight font-semibold ${V3_TEXT.strong}`}>System checks.</h1><div className="mt-7"><StartupCheckList checks={checks} /></div></section><aside className="space-y-6"><section className="surface p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Unified backend</div><div className={`mt-3 font-display text-[46px] font-semibold ${V3_TEXT.strong}`}>{health.status || "unknown"}</div><dl className="mt-6 space-y-3"><SideValue label="Database" value={health.db_ok ? "ready" : "unavailable"} /><SideValue label="GitHub" value={health.github_ready ? "verified" : health.github?.token_configured ? "verification failed" : "token missing"} /><SideValue label="Saved scans" value={String(health.scan_count || 0)} /></dl><button onClick={onRefresh} className={`surface-inset mt-6 h-10 w-full rounded-full text-[12px] ${V3_TEXT.body}`} type="button">Refresh checks</button></section><section className="surface p-6"><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><GitBranch size={12}/> GitHub security-read path</div><dl className="mt-5 space-y-3"><SideValue label="Token" value={health.github_ready ? "verified" : health.github?.token_configured ? "unverified" : "missing"}/><SideValue label="Code scanning" value="per target"/><SideValue label="Dependabot" value="per target"/><SideValue label="Mode" value="read only"/></dl><GitHubPermissionGuidance>{SECURITY_SCOPE_HINT}</GitHubPermissionGuidance></section><section className="surface p-6"><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><Database size={12}/> Product state</div><div className="surface-inset mt-5 rounded-xl p-3"><div className={`text-[10px] uppercase tracking-wider ${V3_TEXT.mute}`}>Database path</div><div className={`mt-1 break-all text-[12px] ${V3_TEXT.strong}`}>{health.db_path || "unknown"}</div></div><dl className="mt-4 space-y-3"><SideValue label="Authentication" value={health.auth_enabled ? "enabled" : "disabled"}/><SideValue label="Repositories" value={String(health.repo_count || 0)}/></dl></section></aside></div>;
+  return <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]"><section className="surface p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Startup evidence</div><h1 className={`font-display mt-2 text-[42px] tracking-tight font-semibold ${V3_TEXT.strong}`}>System checks.</h1><div className="mt-7"><StartupCheckList checks={checks} /></div></section><aside className="space-y-6"><section className="surface p-6"><div className={`text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}>Unified backend</div><div className={`mt-3 font-display text-[46px] font-semibold ${V3_TEXT.strong}`}>{health.status || "unknown"}</div><dl className="mt-6 space-y-3"><SideValue label="Database" value={health.db_ok ? "ready" : "unavailable"} /><SideValue label="GitHub" value={health.github_ready ? "verified" : health.github?.token_configured ? "verification failed" : "token missing"} /><SideValue label="Saved scans" value={String(health.scan_count ?? "unavailable")} /></dl><button onClick={onRefresh} className={`surface-inset mt-6 h-10 w-full rounded-full text-[12px] ${V3_TEXT.body}`} type="button">Refresh checks</button></section><section className="surface p-6"><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><GitBranch size={12}/> GitHub security-read path</div><dl className="mt-5 space-y-3"><SideValue label="Token" value={health.github_ready ? "verified" : health.github?.token_configured ? "unverified" : "missing"}/><SideValue label="Code scanning" value="per target"/><SideValue label="Dependabot" value="per target"/><SideValue label="Mode" value="read only"/></dl><GitHubPermissionGuidance>{SECURITY_SCOPE_HINT}</GitHubPermissionGuidance></section><section className="surface p-6"><div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><Database size={12}/> Product state</div><div className="surface-inset mt-5 rounded-xl p-3"><div className={`text-[10px] uppercase tracking-wider ${V3_TEXT.mute}`}>Database path</div><div className={`mt-1 break-all text-[12px] ${V3_TEXT.strong}`}>{health.db_path || "unknown"}</div></div><dl className="mt-4 space-y-3"><SideValue label="Authentication" value={health.auth_enabled ? "enabled" : "disabled"}/><SideValue label="Repositories" value={String(health.repo_count ?? "unavailable")}/></dl></section></aside></div>;
 }
 
 function SourcesTab({ form, health, onChange, onRun, repoInput, running }) {

@@ -36,6 +36,7 @@ import {
 } from "@/components/hive-command";
 import { RunDetailDrawer } from "@/components/run-detail-drawer";
 import { deriveFailure } from "@/lib/run-failure";
+import { runEvidenceGap } from "@/lib/hive-extra";
 import { IncidentTimeline } from "@/components/incident-timeline";
 import { ContractDrift } from "@/components/contract-drift";
 import { CapabilitySearch } from "@/components/capability-search";
@@ -1152,6 +1153,9 @@ function RunsFeed({ syncVersion }: { syncVersion: number }) {
         <span className="font-display text-[10px] uppercase tracking-wider text-muted-foreground">
           {visible.length} of {RUNS.length} runs
         </span>
+        {runEvidenceGap(PRODUCTS) && (
+          <p className="mt-1 text-xs text-[var(--warn)]">{runEvidenceGap(PRODUCTS)}</p>
+        )}
       </div>
       <RunDetailDrawer run={activeRun} onClose={() => setActiveRun(null)} />
     </div>

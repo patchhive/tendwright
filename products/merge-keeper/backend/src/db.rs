@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use once_cell::sync::Lazy;
 use patchhive_product_core::branding::append_product_signature;
+use patchhive_product_core::history::{read_one, read_rows, read_saved, HistoryResult, Rows};
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 use crate::models::{HistoryItem, MergeAssessment, OverviewCounts, OverviewPayload};
 
@@ -94,12 +95,10 @@ pub fn save_assessment(assessment: &MergeAssessment) -> Result<()> {
     Ok(())
 }
 
-pub fn history(limit: usize) -> Vec<HistoryItem> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-
-    let mut stmt = match conn.prepare(
+pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, repo, pr_number, pr_title, readiness, summary,
                blockers_count, warnings_count, approvals_count,
@@ -108,47 +107,37 @@ pub fn history(limit: usize) -> Vec<HistoryItem> {
         ORDER BY created_at DESC
         LIMIT ?1
         "#,
-    ) {
-        Ok(stmt) => stmt,
-        Err(_) => return Vec::new(),
-    };
-
-    stmt.query_map([limit as i64], |row| {
-        Ok(HistoryItem {
-            id: row.get(0)?,
-            repo: row.get(1)?,
-            pr_number: row.get(2)?,
-            pr_title: row.get(3)?,
-            readiness: row.get(4)?,
-            summary: row.get(5)?,
-            blockers_count: row.get::<_, i64>(6)? as u32,
-            warnings_count: row.get::<_, i64>(7)? as u32,
-            approvals_count: row.get::<_, i64>(8)? as u32,
-            failing_checks_count: row.get::<_, i64>(9)? as u32,
-            pending_checks_count: row.get::<_, i64>(10)? as u32,
-            created_at: row.get(11)?,
-        })
-    })
-    .map(|rows| rows.flatten().collect())
-    .unwrap_or_default()
+        [limit as i64],
+        |row| {
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                repo: row.get(1)?,
+                pr_number: row.get(2)?,
+                pr_title: row.get(3)?,
+                readiness: row.get(4)?,
+                summary: row.get(5)?,
+                blockers_count: row.get::<_, i64>(6)? as u32,
+                warnings_count: row.get::<_, i64>(7)? as u32,
+                approvals_count: row.get::<_, i64>(8)? as u32,
+                failing_checks_count: row.get::<_, i64>(9)? as u32,
+                pending_checks_count: row.get::<_, i64>(10)? as u32,
+                created_at: row.get(11)?,
+            })
+        },
+    )
 }
 
-pub fn get_assessment(id: &str) -> Option<MergeAssessment> {
-    let conn = connect().ok()?;
-    let payload = conn
-        .query_row(
-            "SELECT payload FROM merge_runs WHERE id = ?1 LIMIT 1",
-            [id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
-    let mut assessment: MergeAssessment = serde_json::from_str(&payload).ok()?;
-    if let Some(report) = assessment.github_report.as_mut() {
+pub fn get_assessment(id: &str) -> HistoryResult<Option<MergeAssessment>> {
+    let conn = connect()?;
+    let sql = "SELECT payload FROM merge_runs WHERE id = ?1 LIMIT 1";
+    let mut assessment = read_saved::<MergeAssessment>(&conn, sql, [id])?;
+    if let Some(report) = assessment
+        .as_mut()
+        .and_then(|saved| saved.github_report.as_mut())
+    {
         report.report_markdown = append_product_signature(&report.report_markdown, "MergeKeeper");
     }
-    Some(assessment)
+    Ok(assessment)
 }
 
 /// The last assessment of a pull request that MergeKeeper tried to publish.
@@ -195,12 +184,10 @@ pub fn report_publish_verified() -> bool {
     false
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    let Ok(conn) = connect() else {
-        return OverviewCounts::default();
-    };
-
-    conn.query_row(
+pub fn overview_counts() -> HistoryResult<OverviewCounts> {
+    let conn = connect()?;
+    let counts = read_one(
+        &conn,
         r#"
         SELECT
           COUNT(*) AS runs,
@@ -220,15 +207,18 @@ pub fn overview_counts() -> OverviewCounts {
                 hold_runs: row.get::<_, i64>(4)? as u32,
             })
         },
-    )
-    .unwrap_or_default()
+    )?;
+    Ok(counts.unwrap_or_default())
 }
 
-pub fn overview() -> OverviewPayload {
-    OverviewPayload {
+/// The overview, and how many of its latest entries could not be read.
+pub fn overview() -> HistoryResult<(u32, OverviewPayload)> {
+    let recent = history(6)?;
+    let overview = OverviewPayload {
         product: "MergeKeeper by PatchHive".into(),
         tagline: "Read GitHub merge pressure and turn it into a clean readiness call before a PR turns into merge roulette.".into(),
-        counts: overview_counts(),
-        recent_runs: history(6),
-    }
+        counts: overview_counts()?,
+        recent_runs: recent.items,
+    };
+    Ok((recent.unreadable, overview))
 }

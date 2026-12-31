@@ -4,11 +4,15 @@ use crate::state::AppState;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use patchhive_product_core::contract;
-use rusqlite::OptionalExtension;
+use patchhive_product_core::{
+    contract,
+    history::{flagged, json_column, read_one, read_rows, HistoryResult, Rows},
+};
+use rusqlite::{types::ValueRef, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -71,408 +75,276 @@ fn run_target_repo(config_json: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-fn load_run_events(run_id: &str) -> Vec<contract::ProductRunEvent> {
-    let Ok(conn) = get_conn() else {
-        return Vec::new();
-    };
-    conn.prepare(
+fn load_run_events(
+    conn: &Connection,
+    run_id: &str,
+) -> HistoryResult<Rows<contract::ProductRunEvent>> {
+    read_rows(
+        conn,
         "SELECT sequence,attempt_id,phase,kind,status,message,metadata_json,created_at
          FROM repo_reaper_run_artifacts WHERE run_id=?1 ORDER BY sequence",
+        [run_id],
+        |row| {
+            let metadata: Value = match row.get_ref(6)? {
+                ValueRef::Null => json!({}),
+                _ => json_column(row, 6)?,
+            };
+            let sequence = row.get::<_, i64>(0)?.max(0) as u64;
+            let attempt_id = row.get::<_, Option<String>>(1)?;
+            let phase = row.get::<_, String>(2)?;
+            let kind = row.get::<_, String>(3)?;
+            let status = row.get::<_, String>(4)?;
+            let message = row.get::<_, String>(5)?;
+            let created_at = row.get::<_, String>(7)?;
+            let level = match status.as_str() {
+                "failed" | "error" => contract::RunEventLevel::Error,
+                "rejected" | "skipped" | "not-verified" | "partial" => {
+                    contract::RunEventLevel::Warn
+                }
+                "succeeded" | "success" | "passed" | "fixed" | "done" => {
+                    contract::RunEventLevel::Success
+                }
+                _ => contract::RunEventLevel::Info,
+            };
+            let artifact = contract::ProductRunArtifact::new(&kind, &message).metadata(metadata);
+            Ok(contract::ProductRunEvent::new(
+                format!("evt_{run_id}_{sequence}"),
+                run_id,
+                phase,
+                level,
+                message,
+                created_at,
+            )
+            .product_slug("repo-reaper")
+            .sequence(sequence)
+            .source(kind)
+            .actor("RepoReaper")
+            .artifact(artifact)
+            .raw(json!({"attempt_id": attempt_id, "status": status})))
+        },
     )
-    .ok()
-    .and_then(|mut statement| {
-        let rows = statement
-            .query_map([run_id], |row| {
-                let metadata_raw: Option<String> = row.get(6)?;
-                let metadata = metadata_raw
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                    .unwrap_or_else(|| json!({}));
-                let sequence = row.get::<_, i64>(0)?.max(0) as u64;
-                let attempt_id = row.get::<_, Option<String>>(1)?;
-                let phase = row.get::<_, String>(2)?;
-                let kind = row.get::<_, String>(3)?;
-                let status = row.get::<_, String>(4)?;
-                let message = row.get::<_, String>(5)?;
-                let created_at = row.get::<_, String>(7)?;
-                let level = match status.as_str() {
-                    "failed" | "error" => contract::RunEventLevel::Error,
-                    "rejected" | "skipped" | "not-verified" | "partial" => {
-                        contract::RunEventLevel::Warn
-                    }
-                    "succeeded" | "success" | "passed" | "fixed" | "done" => {
-                        contract::RunEventLevel::Success
-                    }
-                    _ => contract::RunEventLevel::Info,
-                };
-                let artifact =
-                    contract::ProductRunArtifact::new(&kind, &message).metadata(metadata);
-                Ok(contract::ProductRunEvent::new(
-                    format!("evt_{run_id}_{sequence}"),
-                    run_id,
-                    phase,
-                    level,
-                    message,
-                    created_at,
-                )
-                .product_slug("repo-reaper")
-                .sequence(sequence)
-                .source(kind)
-                .actor("RepoReaper")
-                .artifact(artifact)
-                .raw(json!({"attempt_id": attempt_id, "status": status})))
-            })
-            .ok()?;
-        Some(rows.flatten().collect())
-    })
-    .unwrap_or_default()
 }
 
-async fn get_run_events(Path(run_id): Path<String>) -> Json<contract::ProductRunEventsResponse> {
-    Json(contract::run_events_response(
-        "repo-reaper",
-        &run_id,
-        load_run_events(&run_id),
+async fn get_run_events(Path(run_id): Path<String>) -> HistoryResult<Response> {
+    let conn = crate::db::wait_for_conn().await?;
+    let events = load_run_events(&conn, &run_id)?;
+    Ok(flagged(
+        events.unreadable,
+        contract::run_events_response("repo-reaper", &run_id, events.items),
     ))
 }
 
-async fn get_run_artifacts(Path(run_id): Path<String>) -> Json<contract::ProductRunEventsResponse> {
-    get_run_events(Path(run_id)).await
+async fn get_run_artifacts(run_id: Path<String>) -> HistoryResult<Response> {
+    get_run_events(run_id).await
 }
 
-/// Contract-shaped run summaries.
-///
-/// Extracted from the route handler so the unified backend can aggregate runs
-/// in-process rather than issuing an HTTP call to a router mounted in its own
-/// binary. The route below is now a thin wrapper over this.
-pub fn run_summaries() -> contract::ProductRunsResponse {
-    let Ok(conn) = get_conn() else {
-        return contract::runs_from_values("repo-reaper", Vec::new());
+const RUN_COLUMNS: &str = "id, started_at, finished_at, total_fixed, total_attempted, \
+     total_cost_usd, status, config_json, dry_run";
+
+fn run_row(r: &Row<'_>) -> anyhow::Result<Value> {
+    let config_json = r.get::<_, Option<String>>(7)?.unwrap_or_default();
+    let target_repo = run_target_repo(&config_json);
+    let run_style = if target_repo.is_some() {
+        "targeted"
+    } else {
+        "autonomous"
     };
-    let runs: Vec<Value> = conn.prepare(
-        "SELECT id, started_at, finished_at, total_fixed, total_attempted, total_cost_usd, status, config_json, dry_run FROM repo_reaper_runs ORDER BY started_at DESC"
-    ).ok().and_then(|mut s| {
-        let mapped = s.query_map([], |r| {
-            let config_json = r.get::<_, Option<String>>(7)?.unwrap_or_default();
-            let target_repo = run_target_repo(&config_json);
-            let run_style = if target_repo.is_some() {
-                "targeted"
-            } else {
-                "autonomous"
-            };
-            Ok(json!({
-                "id": r.get::<_,String>(0)?,
-                "started_at": r.get::<_,String>(1)?,
-                "finished_at": r.get::<_,Option<String>>(2)?,
-                "total_fixed": r.get::<_,i64>(3)?,
-                "total_attempted": r.get::<_,i64>(4)?,
-                "total_cost_usd": r.get::<_,f64>(5)?,
-                "status": r.get::<_,String>(6)?,
-                "target_repo": target_repo,
-                "run_style": run_style,
-                "dry_run": r.get::<_, i64>(8)? != 0,
-            }))
-        }).ok()?;
-        Some(mapped.flatten().collect())
-    }).unwrap_or_default();
-
-    contract::runs_from_values("repo-reaper", runs)
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "started_at": r.get::<_, String>(1)?,
+        "finished_at": r.get::<_, Option<String>>(2)?,
+        "total_fixed": r.get::<_, i64>(3)?,
+        "total_attempted": r.get::<_, i64>(4)?,
+        "total_cost_usd": r.get::<_, f64>(5)?,
+        "status": r.get::<_, String>(6)?,
+        "target_repo": target_repo,
+        "run_style": run_style,
+        "dry_run": r.get::<_, i64>(8)? != 0,
+    }))
 }
 
-async fn get_runs_contract(State(_): State<AppState>) -> Json<contract::ProductRunsResponse> {
-    Json(run_summaries())
+fn load_runs(conn: &Connection) -> HistoryResult<Rows<Value>> {
+    let sql = format!("SELECT {RUN_COLUMNS} FROM repo_reaper_runs ORDER BY started_at DESC");
+    read_rows(conn, &sql, [], run_row)
 }
 
-async fn get_history(State(_): State<AppState>) -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"history":[]}));
-    };
-    let runs: Vec<Value> = conn.prepare(
-        "SELECT id, started_at, finished_at, total_fixed, total_attempted, total_cost_usd, status, config_json, dry_run FROM repo_reaper_runs ORDER BY started_at DESC"
-    ).ok().and_then(|mut s| {
-        let mapped = s.query_map([], |r| {
-            let config_json = r.get::<_, Option<String>>(7)?.unwrap_or_default();
-            let target_repo = run_target_repo(&config_json);
-            let run_style = if target_repo.is_some() {
-                "targeted"
-            } else {
-                "autonomous"
-            };
-            Ok(json!({
-                "id": r.get::<_,String>(0)?, "started_at": r.get::<_,String>(1)?,
-                "finished_at": r.get::<_,Option<String>>(2)?, "total_fixed": r.get::<_,i64>(3)?,
-                "total_attempted": r.get::<_,i64>(4)?, "total_cost_usd": r.get::<_,f64>(5)?,
-                "status": r.get::<_,String>(6)?,
-                "target_repo": target_repo,
-                "run_style": run_style,
-                "dry_run": r.get::<_, i64>(8)? != 0,
-            }))
-        }).ok()?;
-        Some(mapped.flatten().collect())
-    }).unwrap_or_default();
+const ATTEMPT_COLUMNS: &str = "run_id, id, repo, issue_number, issue_title, issue_url, status, \
+     skip_reason, pr_url, pr_number, reaper_agent, smith_agent, gatekeeper_agent, started_at, \
+     finished_at, duration_seconds, cost_usd, patch_diff, error_msg, confidence";
+
+/// An attempt, with the run it belongs to.
+fn attempt_row(r: &Row<'_>) -> anyhow::Result<(String, Value)> {
+    let attempt = json!({
+        "id": r.get::<_, String>(1)?,
+        "repo": r.get::<_, String>(2)?,
+        "issue_number": r.get::<_, i64>(3)?,
+        "issue_title": r.get::<_, String>(4)?,
+        "issue_url": r.get::<_, Option<String>>(5)?,
+        "status": r.get::<_, String>(6)?,
+        "skip_reason": r.get::<_, Option<String>>(7)?,
+        "pr_url": r.get::<_, Option<String>>(8)?,
+        "pr_number": r.get::<_, Option<i64>>(9)?,
+        "reaper_agent": r.get::<_, String>(10)?,
+        "smith_agent": r.get::<_, Option<String>>(11)?,
+        "gatekeeper_agent": r.get::<_, String>(12)?,
+        "started_at": r.get::<_, String>(13)?,
+        "finished_at": r.get::<_, Option<String>>(14)?,
+        "duration_seconds": r.get::<_, Option<f64>>(15)?,
+        "cost_usd": r.get::<_, f64>(16)?,
+        "patch_diff": r.get::<_, Option<String>>(17)?,
+        "error_msg": r.get::<_, Option<String>>(18)?,
+        "confidence": r.get::<_, i32>(19)?,
+    });
+    Ok((r.get(0)?, attempt))
+}
+
+async fn get_runs_contract() -> HistoryResult<Json<contract::ProductRunsResponse>> {
+    let runs = load_runs(&*crate::db::wait_for_conn().await?)?;
+    Ok(Json(contract::runs_from_history("repo-reaper", runs)))
+}
+
+async fn get_history() -> HistoryResult<Response> {
+    let conn = crate::db::wait_for_conn().await?;
+    let mut runs = load_runs(&conn)?;
+    let sql = format!(
+        "SELECT {ATTEMPT_COLUMNS} FROM repo_reaper_issue_attempts ORDER BY run_id, started_at"
+    );
+    let attempts = read_rows(&conn, &sql, [], attempt_row)?;
 
     let mut attempts_by_run: HashMap<String, Vec<Value>> = HashMap::new();
-    let attempts: Vec<(String, Value)> = conn
-        .prepare(
-            "SELECT
-                ia.run_id,
-                ia.id,
-                ia.repo,
-                ia.issue_number,
-                ia.issue_title,
-                ia.issue_url,
-                ia.status,
-                ia.skip_reason,
-                ia.pr_url,
-                ia.pr_number,
-                ia.reaper_agent,
-                ia.smith_agent,
-                ia.gatekeeper_agent,
-                ia.started_at,
-                ia.finished_at,
-                ia.cost_usd,
-                ia.patch_diff,
-                ia.confidence,
-                ia.error_msg,
-                ia.duration_seconds
-             FROM repo_reaper_issue_attempts ia
-             ORDER BY ia.run_id, ia.started_at"
-        )
-        .ok()
-        .and_then(|mut s| {
-            let mapped = s.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    json!({
-                        "id":r.get::<_,String>(1)?,"repo":r.get::<_,String>(2)?,"issue_number":r.get::<_,i64>(3)?,"issue_title":r.get::<_,String>(4)?,
-                        "issue_url":r.get::<_,Option<String>>(5)?,"status":r.get::<_,String>(6)?,
-                        "skip_reason":r.get::<_,Option<String>>(7)?,"pr_url":r.get::<_,Option<String>>(8)?,
-                        "pr_number":r.get::<_,Option<i64>>(9)?,"reaper_agent":r.get::<_,String>(10)?,
-                        "smith_agent":r.get::<_,Option<String>>(11)?,"gatekeeper_agent":r.get::<_,String>(12)?,
-                        "started_at":r.get::<_,String>(13)?,"finished_at":r.get::<_,Option<String>>(14)?,
-                        "cost_usd":r.get::<_,f64>(15)?,"patch_diff":r.get::<_,Option<String>>(16)?,"confidence":r.get::<_,i32>(17)?,
-                        "error_msg":r.get::<_,Option<String>>(18)?,"duration_seconds":r.get::<_,Option<f64>>(19)?,
-                    }),
-                ))
-            }).ok()?;
-            Some(mapped.flatten().collect())
-        })
-        .unwrap_or_default();
-
-    for (run_id, attempt) in attempts {
+    for (run_id, attempt) in attempts.items {
         attempts_by_run.entry(run_id).or_default().push(attempt);
     }
-
-    let mut result = Vec::new();
-    for run in runs {
-        let run_id = run["id"].as_str().unwrap_or("").to_string();
-        let mut run_obj = run.as_object().cloned().unwrap_or_default();
-        run_obj.insert(
-            "attempts".into(),
-            json!(attempts_by_run.remove(&run_id).unwrap_or_default()),
-        );
-        result.push(Value::Object(run_obj));
+    for run in &mut runs.items {
+        let run_id = run["id"].as_str().unwrap_or_default();
+        run["attempts"] = json!(attempts_by_run.remove(run_id).unwrap_or_default());
     }
-    Json(json!({"history": result}))
+    Ok(flagged(
+        runs.unreadable + attempts.unreadable,
+        json!({ "history": runs.items }),
+    ))
 }
 
-async fn get_run(
-    Path(run_id): Path<String>,
-    State(_): State<AppState>,
-) -> (StatusCode, Json<Value>) {
-    // An empty answer would look like a run without attempts (#72).
-    let Ok(conn) = get_conn() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "RepoReaper's database is busy. Try again."})),
-        );
+async fn get_run(Path(run_id): Path<String>) -> HistoryResult<Response> {
+    let conn = crate::db::wait_for_conn().await?;
+    let sql = format!("SELECT {RUN_COLUMNS} FROM repo_reaper_runs WHERE id=?1");
+    let Some(mut run) = read_one(&conn, &sql, [&run_id], run_row)? else {
+        let body = Json(json!({ "error": "not found" }));
+        return Ok((StatusCode::NOT_FOUND, body).into_response());
     };
-    let run: Option<Value> = conn.query_row(
-        "SELECT id,started_at,finished_at,total_fixed,total_attempted,total_cost_usd,status,config_json,dry_run FROM repo_reaper_runs WHERE id=?",
+    let sql = format!(
+        "SELECT {ATTEMPT_COLUMNS} FROM repo_reaper_issue_attempts WHERE run_id=?1 \
+         ORDER BY started_at"
+    );
+    let attempts = read_rows(&conn, &sql, [&run_id], |row| Ok(attempt_row(row)?.1))?;
+    let events = load_run_events(&conn, &run_id)?;
+    let dry_stalk = read_one(
+        &conn,
+        "SELECT repos_json, issues_json, report_json, scoring_available, analysis_available
+         FROM repo_reaper_dry_stalk_runs WHERE run_id=?1",
         [&run_id],
-        |r| {
-            let config_json = r.get::<_, Option<String>>(7)?.unwrap_or_default();
-            let target_repo = run_target_repo(&config_json);
-            let run_style = if target_repo.is_some() {
-                "targeted"
-            } else {
-                "autonomous"
+        |row| {
+            let report: Value = match row.get_ref(2)? {
+                ValueRef::Null => Value::Null,
+                _ => json_column(row, 2)?,
             };
             Ok(json!({
-                "id":r.get::<_,String>(0)?,
-                "started_at":r.get::<_,String>(1)?,
-                "finished_at":r.get::<_,Option<String>>(2)?,
-                "total_fixed":r.get::<_,i64>(3)?,
-                "total_attempted":r.get::<_,i64>(4)?,
-                "total_cost_usd":r.get::<_,f64>(5)?,
-                "status":r.get::<_,String>(6)?,
-                "target_repo": target_repo,
-                "run_style": run_style,
-                "dry_run": r.get::<_, i64>(8)? != 0,
-            }))
-        }
-    ).ok();
-    if run.is_none() {
-        return (StatusCode::NOT_FOUND, Json(json!({"error":"not found"})));
-    }
-    let attempts: Vec<Value> = conn
-        .prepare(
-            "SELECT
-            id,
-            repo,
-            issue_number,
-            issue_title,
-            issue_url,
-            status,
-            skip_reason,
-            pr_url,
-            pr_number,
-            reaper_agent,
-            smith_agent,
-            gatekeeper_agent,
-            started_at,
-            finished_at,
-            duration_seconds,
-            cost_usd,
-            patch_diff,
-            error_msg,
-            confidence
-         FROM repo_reaper_issue_attempts
-         WHERE run_id=?
-         ORDER BY started_at",
-        )
-        .ok()
-        .and_then(|mut s| {
-            let mapped = s
-                .query_map([&run_id], |r| {
-                    Ok(json!({
-                        "id": r.get::<_, String>(0)?,
-                        "repo": r.get::<_, String>(1)?,
-                        "issue_number": r.get::<_, i64>(2)?,
-                        "issue_title": r.get::<_, String>(3)?,
-                        "issue_url": r.get::<_, Option<String>>(4)?,
-                        "status": r.get::<_, String>(5)?,
-                        "skip_reason": r.get::<_, Option<String>>(6)?,
-                        "pr_url": r.get::<_, Option<String>>(7)?,
-                        "pr_number": r.get::<_, Option<i64>>(8)?,
-                        "reaper_agent": r.get::<_, String>(9)?,
-                        "smith_agent": r.get::<_, Option<String>>(10)?,
-                        "gatekeeper_agent": r.get::<_, String>(11)?,
-                        "started_at": r.get::<_, String>(12)?,
-                        "finished_at": r.get::<_, Option<String>>(13)?,
-                        "duration_seconds": r.get::<_, Option<f64>>(14)?,
-                        "cost_usd": r.get::<_, f64>(15)?,
-                        "patch_diff": r.get::<_, Option<String>>(16)?,
-                        "error_msg": r.get::<_, Option<String>>(17)?,
-                        "confidence": r.get::<_, i32>(18)?,
-                    }))
-                })
-                .ok()?;
-            Some(mapped.flatten().collect())
-        })
-        .unwrap_or_default();
-    let dry_stalk: Option<Value> = conn.query_row(
-        "SELECT repos_json, issues_json, report_json, scoring_available, analysis_available FROM repo_reaper_dry_stalk_runs WHERE run_id=?",
-        [&run_id],
-        |r| {
-            let repos_raw: String = r.get(0)?;
-            let issues_raw: String = r.get(1)?;
-            let report_raw: Option<String> = r.get(2)?;
-            let repos = serde_json::from_str::<Value>(&repos_raw).unwrap_or_else(|_| json!([]));
-            let issues = serde_json::from_str::<Value>(&issues_raw).unwrap_or_else(|_| json!([]));
-            let report = report_raw
-                .as_deref()
-                .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
-            Ok(json!({
-                "repos": repos,
-                "issues": issues,
+                "repos": json_column::<Value>(row, 0)?,
+                "issues": json_column::<Value>(row, 1)?,
                 "report": report,
-                "scoring_available": r.get::<_, i64>(3)? != 0,
-                "analysis_available": r.get::<_, i64>(4)? != 0,
+                "scoring_available": row.get::<_, i64>(3)? != 0,
+                "analysis_available": row.get::<_, i64>(4)? != 0,
             }))
         },
-    ).ok();
-    let mut run_obj = run.and_then(|v| v.as_object().cloned()).unwrap_or_default();
-    run_obj.insert("attempts".into(), json!(attempts));
-    run_obj.insert("events".into(), json!(load_run_events(&run_id)));
+    )?;
+    run["attempts"] = json!(attempts.items);
+    run["events"] = json!(events.items);
     if let Some(dry_stalk) = dry_stalk {
-        run_obj.insert("dry_stalk".into(), dry_stalk);
+        run["dry_stalk"] = dry_stalk;
     }
-    (StatusCode::OK, Json(Value::Object(run_obj)))
+    Ok(flagged(attempts.unreadable + events.unreadable, run))
 }
 
-async fn get_diff(
-    Path((run_id, issue_number)): Path<(String, i64)>,
-    State(_): State<AppState>,
-) -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"diff":null}));
-    };
-    let diff: Option<String> = conn
-        .query_row(
-            "SELECT patch_diff FROM repo_reaper_issue_attempts WHERE run_id=? AND issue_number=?",
-            rusqlite::params![run_id, issue_number],
-            |r| r.get(0),
-        )
-        .ok()
-        .flatten();
-    Json(json!({"diff": diff}))
+async fn get_diff(Path((run_id, issue_number)): Path<(String, i64)>) -> HistoryResult<Json<Value>> {
+    let conn = crate::db::wait_for_conn().await?;
+    let diff = read_one(
+        &conn,
+        "SELECT patch_diff FROM repo_reaper_issue_attempts WHERE run_id=?1 AND issue_number=?2",
+        rusqlite::params![run_id, issue_number],
+        |row| Ok(row.get::<_, Option<String>>(0)?),
+    )?;
+    Ok(Json(json!({ "diff": diff.flatten() })))
 }
 
-async fn get_leaderboard(State(_): State<AppState>) -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"leaderboard":[]}));
-    };
-    let rows: Vec<Value> = conn.prepare(
-        "SELECT agent_name, provider, model, role, total_fixed, total_skipped, total_errors, total_cost_usd,
+/// The rows of a query under one name.
+async fn answer(
+    name: &str,
+    sql: &str,
+    decode: impl FnMut(&Row<'_>) -> anyhow::Result<Value>,
+) -> HistoryResult<Response> {
+    let conn = crate::db::wait_for_conn().await?;
+    let rows = read_rows(&conn, sql, [], decode)?;
+    Ok(flagged(rows.unreadable, json!({ name: rows.items })))
+}
+
+async fn get_leaderboard() -> HistoryResult<Response> {
+    let sql = "SELECT agent_name, provider, model, role, total_fixed, total_skipped, total_errors,
+         total_cost_usd,
          CASE WHEN (total_fixed+total_skipped+total_errors)>0
               THEN ROUND(100.0*total_fixed/(total_fixed+total_skipped+total_errors),1)
-              ELSE 0 END AS fix_rate
-         FROM repo_reaper_agent_performance ORDER BY fix_rate DESC, total_fixed DESC"
-    ).ok().and_then(|mut s| {
-        let mapped = s.query_map([], |r| Ok(json!({
-            "agent_name":r.get::<_,String>(0)?,"provider":r.get::<_,String>(1)?,"model":r.get::<_,String>(2)?,
-            "role":r.get::<_,String>(3)?,"total_fixed":r.get::<_,i64>(4)?,"total_skipped":r.get::<_,i64>(5)?,
-            "total_errors":r.get::<_,i64>(6)?,"total_cost_usd":r.get::<_,f64>(7)?,"fix_rate":r.get::<_,f64>(8)?,
-        }))).ok()?;
-        Some(mapped.flatten().collect())
-    }).unwrap_or_default();
-    Json(json!({"leaderboard": rows}))
+              ELSE 0.0 END AS fix_rate
+         FROM repo_reaper_agent_performance ORDER BY fix_rate DESC, total_fixed DESC";
+    answer("leaderboard", sql, |r| {
+        Ok(json!({
+            "agent_name": r.get::<_, String>(0)?,
+            "provider": r.get::<_, String>(1)?,
+            "model": r.get::<_, String>(2)?,
+            "role": r.get::<_, String>(3)?,
+            "total_fixed": r.get::<_, i64>(4)?,
+            "total_skipped": r.get::<_, i64>(5)?,
+            "total_errors": r.get::<_, i64>(6)?,
+            "total_cost_usd": r.get::<_, f64>(7)?,
+            "fix_rate": r.get::<_, f64>(8)?,
+        }))
+    })
+    .await
 }
 
-async fn get_rejected(State(_): State<AppState>) -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"rejected":[]}));
-    };
-    let rows: Vec<Value> = conn.prepare(
-        "SELECT id,run_id,repo,issue_number,issue_title,reason,smith_feedback,confidence,created_at FROM repo_reaper_rejected_patches ORDER BY created_at DESC"
-    ).ok().and_then(|mut s| {
-        let mapped = s.query_map([], |r| Ok(json!({
-            "id":r.get::<_,String>(0)?,"run_id":r.get::<_,String>(1)?,"repo":r.get::<_,String>(2)?,
-            "issue_number":r.get::<_,i64>(3)?,"issue_title":r.get::<_,String>(4)?,
-            "reason":r.get::<_,String>(5)?,"smith_feedback":r.get::<_,String>(6)?,
-            "confidence":r.get::<_,i32>(7)?,"created_at":r.get::<_,String>(8)?,
-        }))).ok()?;
-        Some(mapped.flatten().collect())
-    }).unwrap_or_default();
-    Json(json!({"rejected": rows}))
+async fn get_rejected() -> HistoryResult<Response> {
+    let sql = "SELECT id, run_id, repo, issue_number, issue_title, reason, smith_feedback,
+         confidence, created_at FROM repo_reaper_rejected_patches ORDER BY created_at DESC";
+    answer("rejected", sql, |r| {
+        Ok(json!({
+            "id": r.get::<_, String>(0)?,
+            "run_id": r.get::<_, String>(1)?,
+            "repo": r.get::<_, String>(2)?,
+            "issue_number": r.get::<_, i64>(3)?,
+            "issue_title": r.get::<_, String>(4)?,
+            "reason": r.get::<_, String>(5)?,
+            "smith_feedback": r.get::<_, String>(6)?,
+            "confidence": r.get::<_, i32>(7)?,
+            "created_at": r.get::<_, String>(8)?,
+        }))
+    })
+    .await
 }
 
-async fn get_tracked_prs(State(_): State<AppState>) -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"prs":[]}));
-    };
-    let rows: Vec<Value> = conn.prepare(
-        "SELECT pr_number,repo,run_id,opened_at,last_checked,state,merged,review_state FROM repo_reaper_pr_tracking ORDER BY opened_at DESC"
-    ).ok().and_then(|mut s| {
-        let mapped = s.query_map([], |r| Ok(json!({
-            "pr_number":r.get::<_,i64>(0)?,"repo":r.get::<_,String>(1)?,"run_id":r.get::<_,String>(2)?,
-            "opened_at":r.get::<_,String>(3)?,"last_checked":r.get::<_,Option<String>>(4)?,
-            "state":r.get::<_,String>(5)?,"merged":r.get::<_,i32>(6)?,"review_state":r.get::<_,Option<String>>(7)?,
-        }))).ok()?;
-        Some(mapped.flatten().collect())
-    }).unwrap_or_default();
-    Json(json!({"prs": rows}))
+async fn get_tracked_prs() -> HistoryResult<Response> {
+    let sql = "SELECT pr_number, repo, run_id, opened_at, last_checked, state, merged,
+         review_state FROM repo_reaper_pr_tracking ORDER BY opened_at DESC";
+    answer("prs", sql, |r| {
+        Ok(json!({
+            "pr_number": r.get::<_, i64>(0)?,
+            "repo": r.get::<_, String>(1)?,
+            "run_id": r.get::<_, String>(2)?,
+            "opened_at": r.get::<_, String>(3)?,
+            "last_checked": r.get::<_, Option<String>>(4)?,
+            "state": r.get::<_, String>(5)?,
+            "merged": r.get::<_, i32>(6)?,
+            "review_state": r.get::<_, Option<String>>(7)?,
+        }))
+    })
+    .await
 }
 
 async fn refresh_pr(

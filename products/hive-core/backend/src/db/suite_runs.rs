@@ -1,3 +1,4 @@
+use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
 use rusqlite::{params, OptionalExtension};
 
 use super::connect;
@@ -30,23 +31,19 @@ pub fn record_suite_run(run: &SuiteRun) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub fn suite_runs(limit: u32) -> Vec<SuiteRun> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-    let Ok(mut stmt) = conn.prepare(
+pub fn suite_runs(limit: u32) -> HistoryResult<Rows<SuiteRun>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, name, status, started_at, finished_at, summary, steps_json
         FROM hive_core_suite_runs
         ORDER BY started_at DESC
         LIMIT ?1
         "#,
-    ) else {
-        return Vec::new();
-    };
-    let rows = stmt.query_map([limit.clamp(1, 200)], decode_suite_run);
-    rows.map(|items| items.flatten().collect())
-        .unwrap_or_default()
+        [limit.clamp(1, 200)],
+        |row| Ok(decode_suite_run(row)?),
+    )
 }
 
 pub fn suite_run(id: &str) -> Option<SuiteRun> {
@@ -68,7 +65,6 @@ pub fn suite_run_result(id: &str) -> rusqlite::Result<Option<SuiteRun>> {
 }
 
 fn decode_suite_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<SuiteRun> {
-    let steps_json: String = row.get(6)?;
     Ok(SuiteRun {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -76,12 +72,6 @@ fn decode_suite_run(row: &rusqlite::Row<'_>) -> rusqlite::Result<SuiteRun> {
         started_at: row.get(3)?,
         finished_at: row.get(4)?,
         summary: row.get(5)?,
-        steps: serde_json::from_str(&steps_json).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(
-                6,
-                rusqlite::types::Type::Text,
-                Box::new(error),
-            )
-        })?,
+        steps: json_column(row, 6)?,
     })
 }

@@ -20,6 +20,15 @@ pub fn api_error(
     (status, Json(error(code, message, false)))
 }
 
+/// HiveCore could not read what it saved. An empty list would say that there is nothing.
+pub fn history_unavailable(error: impl std::fmt::Display) -> HiveApiError {
+    api_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        patchhive_product_core::history::HISTORY_UNAVAILABLE,
+        error.to_string(),
+    )
+}
+
 #[derive(Deserialize)]
 pub struct LoginBody {
     pub api_key: String,
@@ -459,13 +468,9 @@ pub async fn fetch_product_runs(
     client: &reqwest::Client,
     api_url: &str,
     auth: &ProductStoredAuth,
-) -> (bool, Vec<contract::ProductRunSummary>, String) {
+) -> Result<contract::ProductRunsResponse, String> {
     if !auth.machine_auth_configured() {
-        return (
-            false,
-            Vec::new(),
-            "Product service token missing; recent runs unavailable.".into(),
-        );
+        return Err("Product service token missing; recent runs unavailable.".into());
     }
 
     let normalized = api_url.trim_end_matches('/');
@@ -476,19 +481,21 @@ pub async fn fetch_product_runs(
         .await;
 
     let Ok(response) = response else {
-        return (false, Vec::new(), "Could not reach /runs.".into());
+        return Err("Could not reach /runs.".into());
     };
 
     if !response.status().is_success() {
-        return (
-            false,
-            Vec::new(),
-            format!("/runs returned HTTP {}", response.status()),
-        );
+        let status = response.status();
+        let body: Value = response.json().await.unwrap_or_default();
+        let reason = body["error"].as_str().unwrap_or("no reason given");
+        let reason: String = reason.chars().take(300).collect();
+        return Err(format!("/runs returned HTTP {status}: {reason}"));
     }
 
-    match response.json::<contract::ProductRunsResponse>().await {
-        Ok(body) => (true, body.runs.into_iter().take(6).collect(), String::new()),
-        Err(err) => (false, Vec::new(), format!("Could not parse /runs: {err}")),
-    }
+    let mut body = response
+        .json::<contract::ProductRunsResponse>()
+        .await
+        .map_err(|err| format!("Could not parse /runs: {err}"))?;
+    body.runs.truncate(6);
+    Ok(body)
 }

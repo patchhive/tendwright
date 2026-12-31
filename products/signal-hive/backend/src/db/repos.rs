@@ -1,5 +1,6 @@
 use anyhow::Result;
 use chrono::Utc;
+use patchhive_product_core::history::json_column;
 use patchhive_product_core::repo_policy;
 use patchhive_product_core::scope_policy::{
     normalize_repo_name as normalize_scope_repo_name, RepoListType,
@@ -11,14 +12,9 @@ use crate::models::{RepoListItem, ScanParams, ScanPreset};
 
 use super::schema::connect;
 
-pub fn scan_count() -> u32 {
-    connect()
-        .ok()
-        .and_then(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM scans", [], |row| row.get(0))
-                .ok()
-        })
-        .unwrap_or(0)
+pub fn scan_count() -> Result<u32> {
+    let count = connect()?.query_row("SELECT COUNT(*) FROM scans", [], |row| row.get(0))?;
+    Ok(count)
 }
 
 pub fn normalize_repo_list_type(value: &str) -> Option<&'static str> {
@@ -81,8 +77,7 @@ pub fn list_scan_presets() -> Result<Vec<ScanPreset>> {
         "SELECT name, params_json, created_at, updated_at FROM scan_presets ORDER BY updated_at DESC, name ASC",
     )?;
     let rows = stmt.query_map([], |row| {
-        let params: ScanParams =
-            serde_json::from_str(&row.get::<_, String>(1)?).unwrap_or_default();
+        let params: ScanParams = json_column(row, 1)?;
         Ok(ScanPreset {
             name: row.get(0)?,
             target_selection_mode: params.target_selection_mode(),

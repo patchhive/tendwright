@@ -1,4 +1,5 @@
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
 use patchhive_product_core::repo_policy;
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
@@ -295,11 +296,11 @@ pub fn save_run(run: &IngestRecord) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-pub fn run_count() -> u32 {
+pub fn run_count() -> rusqlite::Result<u32> {
     scalar_count("SELECT COUNT(*) FROM memory_runs")
 }
 
-pub fn memory_count() -> u32 {
+pub fn memory_count() -> rusqlite::Result<u32> {
     scalar_count(
         r#"
         WITH latest_runs AS (
@@ -323,31 +324,20 @@ pub fn memory_count() -> u32 {
     )
 }
 
-pub fn repo_count() -> u32 {
-    connect()
-        .ok()
-        .and_then(|conn| {
-            conn.query_row("SELECT COUNT(DISTINCT repo) FROM memory_runs", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .ok()
-        })
-        .unwrap_or(0) as u32
+pub fn repo_count() -> rusqlite::Result<u32> {
+    scalar_count("SELECT COUNT(DISTINCT repo) FROM memory_runs")
 }
 
-fn scalar_count(sql: &str) -> u32 {
-    connect()
-        .ok()
-        .and_then(|conn| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).ok())
-        .unwrap_or(0) as u32
+fn scalar_count(sql: &str) -> rusqlite::Result<u32> {
+    connect()?.query_row(sql, [], |row| row.get(0))
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    OverviewCounts {
-        repos: repo_count(),
-        runs: run_count(),
-        memories: memory_count(),
-    }
+pub fn overview_counts() -> rusqlite::Result<OverviewCounts> {
+    Ok(OverviewCounts {
+        repos: repo_count()?,
+        runs: run_count()?,
+        memories: memory_count()?,
+    })
 }
 
 pub fn list_known_repos() -> rusqlite::Result<Vec<KnownRepo>> {
@@ -447,7 +437,7 @@ pub fn featured_memories(limit: usize) -> rusqlite::Result<Vec<MemoryEntry>> {
     rows.collect()
 }
 
-pub fn list_history(repo: Option<&str>) -> rusqlite::Result<Vec<HistoryItem>> {
+pub fn list_history(repo: Option<&str>) -> HistoryResult<Rows<HistoryItem>> {
     let conn = connect()?;
     let mut sql = String::from("SELECT id, repo, created_at, summary_json FROM memory_runs");
     let mut params = Vec::new();
@@ -459,11 +449,8 @@ pub fn list_history(repo: Option<&str>) -> rusqlite::Result<Vec<HistoryItem>> {
 
     sql.push_str(" ORDER BY created_at DESC");
 
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(params.iter()), |row| {
-        let summary_json: String = row.get(3)?;
-        let summary = serde_json::from_str::<crate::models::IngestSummary>(&summary_json)
-            .unwrap_or_else(|_| crate::models::IngestSummary::empty());
+    read_rows(&conn, &sql, params_from_iter(params.iter()), |row| {
+        let summary: crate::models::IngestSummary = json_column(row, 3)?;
         Ok(HistoryItem {
             id: row.get(0)?,
             repo: row.get(1)?,
@@ -475,9 +462,7 @@ pub fn list_history(repo: Option<&str>) -> rusqlite::Result<Vec<HistoryItem>> {
             partial_read_warnings: summary.partial_read_warnings,
             top_memory: summary.top_memory,
         })
-    })?;
-
-    rows.collect()
+    })
 }
 
 pub fn get_history(id: &str) -> rusqlite::Result<Option<IngestRecord>> {
@@ -492,15 +477,12 @@ pub fn get_history(id: &str) -> rusqlite::Result<Option<IngestRecord>> {
 
     let run = stmt
         .query_row(params![id], |row| {
-            let params_json: String = row.get(2)?;
-            let summary_json: String = row.get(3)?;
             Ok(IngestRecord {
                 id: id.to_string(),
                 repo: row.get(0)?,
                 created_at: row.get(1)?,
-                params: serde_json::from_str(&params_json).unwrap_or_default(),
-                summary: serde_json::from_str(&summary_json)
-                    .unwrap_or_else(|_| crate::models::IngestSummary::empty()),
+                params: json_column(row, 2)?,
+                summary: json_column(row, 3)?,
                 prompt_pack: row.get(4)?,
                 entries: Vec::new(),
             })

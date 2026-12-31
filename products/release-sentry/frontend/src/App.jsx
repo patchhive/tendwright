@@ -141,9 +141,9 @@ function ChecksDetails({ health }) {
           <Chip>{countLabel(health.repo_count, "repo")}</Chip>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Chip tone="ok">{value(health.ready_count, "0")} ready</Chip>
-          <Chip tone={health.watch_count ? "warn" : "neutral"}>{value(health.watch_count, "0")} watch</Chip>
-          <Chip tone={health.hold_count ? "hot" : "neutral"}>{value(health.hold_count, "0")} hold</Chip>
+          <Chip tone="ok">{value(health.ready_count)} ready</Chip>
+          <Chip tone={health.watch_count ? "warn" : "neutral"}>{value(health.watch_count)} watch</Chip>
+          <Chip tone={health.hold_count ? "hot" : "neutral"}>{value(health.hold_count)} hold</Chip>
         </div>
       </article>
     </section>

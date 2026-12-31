@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{read_one, read_rows, read_saved, HistoryResult, Rows};
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 use crate::models::{HistoryItem, OverviewCounts, OverviewPayload, VulnScanResult};
 
@@ -81,12 +82,10 @@ pub fn save_scan(scan: &VulnScanResult) -> Result<()> {
     Ok(())
 }
 
-pub fn history(limit: usize) -> Vec<HistoryItem> {
-    let Ok(conn) = connect() else {
-        return Vec::new();
-    };
-
-    let mut stmt = match conn.prepare(
+pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
+    let conn = connect()?;
+    read_rows(
+        &conn,
         r#"
         SELECT id, repo, summary, tracked_findings, fix_now,
                plan_next, watch_count, created_at, payload
@@ -94,64 +93,46 @@ pub fn history(limit: usize) -> Vec<HistoryItem> {
         ORDER BY created_at DESC
         LIMIT ?1
         "#,
-    ) {
-        Ok(stmt) => stmt,
-        Err(_) => return Vec::new(),
-    };
-
-    stmt.query_map([limit as i64], |row| {
-        let payload = row.get::<_, String>(8).unwrap_or_default();
-        let metrics = serde_json::from_str::<VulnScanResult>(&payload)
-            .map(|scan| scan.metrics)
-            .unwrap_or_default();
-        Ok(HistoryItem {
-            id: row.get(0)?,
-            repo: row.get(1)?,
-            summary: row.get(2)?,
-            tracked_findings: row.get::<_, i64>(3)? as u32,
-            fix_now: row.get::<_, i64>(4)? as u32,
-            plan_next: row.get::<_, i64>(5)? as u32,
-            watch: row.get::<_, i64>(6)? as u32,
-            code_scanning_alerts: metrics.code_scanning_alerts,
-            dependency_alerts: metrics.dependency_alerts,
-            runtime_scoped: metrics.runtime_scoped,
-            owner_scoped: metrics.owner_scoped,
-            created_at: row.get(7)?,
-        })
-    })
-    .map(|rows| rows.flatten().collect())
-    .unwrap_or_default()
+        [limit as i64],
+        |row| {
+            let payload: String = row.get(8)?;
+            let metrics = serde_json::from_str::<VulnScanResult>(&payload)?.metrics;
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                repo: row.get(1)?,
+                summary: row.get(2)?,
+                tracked_findings: row.get::<_, i64>(3)? as u32,
+                fix_now: row.get::<_, i64>(4)? as u32,
+                plan_next: row.get::<_, i64>(5)? as u32,
+                watch: row.get::<_, i64>(6)? as u32,
+                code_scanning_alerts: metrics.code_scanning_alerts,
+                dependency_alerts: metrics.dependency_alerts,
+                runtime_scoped: metrics.runtime_scoped,
+                owner_scoped: metrics.owner_scoped,
+                created_at: row.get(7)?,
+            })
+        },
+    )
 }
 
-pub fn get_scan(id: &str) -> Option<VulnScanResult> {
-    let conn = connect().ok()?;
-    let payload = conn
-        .query_row(
-            "SELECT payload FROM vuln_triage_scans WHERE id = ?1 LIMIT 1",
-            [id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .ok()
-        .flatten()?;
-
-    serde_json::from_str(&payload).ok()
+pub fn get_scan(id: &str) -> HistoryResult<Option<VulnScanResult>> {
+    let conn = connect()?;
+    let sql = "SELECT payload FROM vuln_triage_scans WHERE id = ?1 LIMIT 1";
+    read_saved(&conn, sql, [id])
 }
 
-pub fn overview_counts() -> OverviewCounts {
-    let Ok(conn) = connect() else {
-        return OverviewCounts::default();
-    };
-
-    conn.query_row(
+pub fn overview_counts() -> HistoryResult<OverviewCounts> {
+    let conn = connect()?;
+    let counts = read_one(
+        &conn,
         r#"
         SELECT
           COUNT(*) AS scans,
           COUNT(DISTINCT repo) AS repos,
-          COALESCE(SUM(tracked_findings), 0) AS tracked_findings,
-          COALESCE(SUM(fix_now), 0) AS fix_now,
-          COALESCE(SUM(plan_next), 0) AS plan_next,
-          COALESCE(SUM(watch_count), 0) AS watch_count
+          COALESCE(SUM(CAST(tracked_findings AS INTEGER)), 0) AS tracked_findings,
+          COALESCE(SUM(CAST(fix_now AS INTEGER)), 0) AS fix_now,
+          COALESCE(SUM(CAST(plan_next AS INTEGER)), 0) AS plan_next,
+          COALESCE(SUM(CAST(watch_count AS INTEGER)), 0) AS watch_count
         FROM vuln_triage_scans
         "#,
         [],
@@ -165,15 +146,18 @@ pub fn overview_counts() -> OverviewCounts {
                 watch: row.get::<_, i64>(5)? as u32,
             })
         },
-    )
-    .unwrap_or_default()
+    )?;
+    Ok(counts.unwrap_or_default())
 }
 
-pub fn overview() -> OverviewPayload {
-    OverviewPayload {
+/// The overview, and how many of its latest entries could not be read.
+pub fn overview() -> HistoryResult<(u32, OverviewPayload)> {
+    let recent = history(6)?;
+    let overview = OverviewPayload {
         product: "VulnTriage by PatchHive".into(),
         tagline: "Turn vulnerability alerts into ranked engineering work.".into(),
-        counts: overview_counts(),
-        recent_scans: history(6),
-    }
+        counts: overview_counts()?,
+        recent_scans: recent.items,
+    };
+    Ok((recent.unreadable, overview))
 }

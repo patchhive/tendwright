@@ -1,9 +1,11 @@
 use axum::{
     extract::{Path, State},
+    response::Response,
     routing::{delete, get, post},
     Json, Router,
 };
 use chrono::Utc;
+use patchhive_product_core::history::{flagged, read_rows, HistoryResult};
 use patchhive_product_core::scope_policy::{normalize_repo_name, stored_repo_name, RepoListType};
 use serde::Deserialize;
 use serde::Serialize;
@@ -931,30 +933,25 @@ async fn remove_agent(State(state): State<AppState>, Path(id): Path<String>) -> 
     Json(json!({"ok": true}))
 }
 
-async fn list_presets() -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"presets":[]}));
-    };
-    let rows: Vec<Value> = conn
-        .prepare("SELECT name, agents_json, created_at FROM repo_reaper_team_presets ORDER BY created_at DESC")
-        .ok()
-        .and_then(|mut s| {
-            let mapped = s
-                .query_map([], |r| {
-                    let raw_agents = r.get::<_, String>(1)?;
-                    let agents = agents_from_storage_json(&raw_agents).unwrap_or_default();
-                    let browser_agents = agents.iter().map(agent_browser_view).collect::<Vec<_>>();
-                    Ok(json!({
-                        "name": r.get::<_,String>(0)?,
-                        "agents": browser_agents,
-                        "created_at": r.get::<_,String>(2)?
-                    }))
-                })
-                .ok()?;
-            Some(mapped.flatten().collect())
-        })
-        .unwrap_or_default();
-    Json(json!({"presets": rows}))
+async fn list_presets() -> HistoryResult<Response> {
+    let conn = crate::db::wait_for_conn().await?;
+    let presets = read_rows(
+        &conn,
+        "SELECT name, agents_json, created_at FROM repo_reaper_team_presets ORDER BY created_at DESC",
+        [],
+        |r| {
+            let agents = agents_from_storage_json(&r.get::<_, String>(1)?)?;
+            Ok(json!({
+                "name": r.get::<_, String>(0)?,
+                "agents": agents.iter().map(agent_browser_view).collect::<Vec<_>>(),
+                "created_at": r.get::<_, String>(2)?,
+            }))
+        },
+    )?;
+    Ok(flagged(
+        presets.unreadable,
+        json!({ "presets": presets.items }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -1041,14 +1038,11 @@ async fn load_preset(State(state): State<AppState>, Path(name): Path<String>) ->
     }))
 }
 
-async fn get_repo_lists() -> Json<Value> {
-    let Ok(conn) = get_conn() else {
-        return Json(json!({"repos":[]}));
-    };
+async fn get_repo_lists() -> HistoryResult<Json<Value>> {
+    let conn = crate::db::wait_for_conn().await?;
     // One suite-wide list. Trust is excluded: it gates elevated operations and is
     // granted in HiveCore, not from RepoReaper's repository controls.
-    let mut rows: Vec<Value> = patchhive_product_core::repo_policy::list(&conn)
-        .unwrap_or_default()
+    let mut rows: Vec<Value> = patchhive_product_core::repo_policy::list(&conn)?
         .into_iter()
         .filter(|entry| entry.kind != patchhive_product_core::repo_policy::PolicyKind::Trusted)
         .map(|entry| {
@@ -1065,7 +1059,7 @@ async fn get_repo_lists() -> Json<Value> {
             .cmp(&right["list_type"].as_str())
             .then_with(|| left["repo"].as_str().cmp(&right["repo"].as_str()))
     });
-    Json(json!({"repos": rows}))
+    Ok(Json(json!({ "repos": rows })))
 }
 
 #[derive(Deserialize)]
@@ -1137,8 +1131,8 @@ async fn set_watch_mode(
     Json(json!({"watch_mode": body.enabled}))
 }
 
-async fn lifetime_cost() -> Json<Value> {
-    Json(json!({"lifetime_cost_usd": get_lifetime_cost()}))
+async fn lifetime_cost() -> HistoryResult<Json<Value>> {
+    Ok(Json(json!({ "lifetime_cost_usd": get_lifetime_cost()? })))
 }
 
 #[cfg(test)]

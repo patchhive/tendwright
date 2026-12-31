@@ -1339,7 +1339,11 @@ mod tests {
                     "2026-08-03T00:00:00Z"
                 )
                 .unwrap());
-                assert_eq!(list(&conn).unwrap(), [opt_out.clone()], "{own_first}");
+                assert_eq!(
+                    list(&conn).unwrap(),
+                    std::slice::from_ref(&opt_out),
+                    "{own_first}"
+                );
             }
         }
     }

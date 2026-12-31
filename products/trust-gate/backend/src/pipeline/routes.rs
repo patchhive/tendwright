@@ -4,10 +4,12 @@ use axum::{
     body::Bytes,
     extract::{Path, State},
     http::HeaderMap,
+    response::Response,
     Json,
 };
 use patchhive_product_core::{
     contract,
+    history::{flagged, HistoryError, HistoryResult},
     repo_memory::{report_change_result, ChangeResult, ChangeResultRequest},
 };
 use patchhive_trust_gate_engine::{
@@ -80,11 +82,11 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     ))
 }
 
-pub async fn runs() -> Json<contract::ProductRunsResponse> {
-    Json(contract::runs_from_history(
+pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
+    Ok(Json(contract::runs_from_history(
         "trust-gate",
-        crate::db::list_reviews().unwrap_or_default(),
-    ))
+        crate::db::list_reviews()?,
+    )))
 }
 
 pub async fn rule_packs() -> Json<Value> {
@@ -306,23 +308,16 @@ async fn report_result(
         })
 }
 
-pub async fn history() -> Result<Json<Value>, ApiError> {
-    let reviews = crate::db::list_reviews().map_err(|err| {
-        api_error(
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            err.to_string(),
-        )
-    })?;
-    Ok(Json(json!({ "reviews": reviews })))
+pub async fn history() -> HistoryResult<Response> {
+    let reviews = crate::db::list_reviews()?;
+    Ok(flagged(
+        reviews.unreadable,
+        json!({ "reviews": reviews.items }),
+    ))
 }
 
 pub async fn history_detail(Path(id): Path<String>) -> Result<Json<ReviewResult>, ApiError> {
-    match crate::db::get_review(&id).map_err(|err| {
-        api_error(
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            err.to_string(),
-        )
-    })? {
+    match crate::db::get_review(&id).map_err(HistoryError::from)? {
         Some(review) => Ok(Json(review)),
         None => Err(api_error(
             axum::http::StatusCode::NOT_FOUND,

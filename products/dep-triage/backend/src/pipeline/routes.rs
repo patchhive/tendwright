@@ -1,8 +1,10 @@
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
+    response::Response,
     Json,
 };
+use patchhive_product_core::history::{flagged, HistoryResult, Rows};
 use patchhive_product_core::startup::count_errors;
 use serde_json::json;
 
@@ -14,7 +16,7 @@ use crate::{
         verify_token,
     },
     db,
-    models::{HistoryItem, OverviewPayload, ScanRequest, TriageScanResult},
+    models::{HistoryItem, ScanRequest, TriageScanResult},
     state::AppState,
     STARTUP_CHECKS,
 };
@@ -53,11 +55,11 @@ pub async fn capabilities() -> Json<patchhive_product_core::contract::ProductCap
     ))
 }
 
-pub async fn runs() -> Json<patchhive_product_core::contract::ProductRunsResponse> {
-    Json(patchhive_product_core::contract::runs_from_history(
+pub async fn runs() -> HistoryResult<Json<patchhive_product_core::contract::ProductRunsResponse>> {
+    Ok(Json(patchhive_product_core::contract::runs_from_history(
         "dep-triage",
-        db::history(30),
-    ))
+        db::history(30)?,
+    )))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {
@@ -137,8 +139,9 @@ pub async fn health() -> Json<serde_json::Value> {
         .get()
         .map(|checks| count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
-    let counts = db::overview_counts();
+    // Without an answer the counts are null, not zero.
+    let counts = db::overview_counts().ok();
+    let db_ok = counts.is_some() && db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
@@ -157,12 +160,12 @@ pub async fn health() -> Json<serde_json::Value> {
             "token_configured": crate::github::github_token_configured(),
             "token_verified": github_verified,
         },
-        "scan_count": counts.scans,
-        "repo_count": counts.repos,
-        "tracked_item_count": counts.tracked_items,
-        "update_now_count": counts.update_now,
-        "watch_count": counts.watch,
-        "ignore_count": counts.ignore_for_now,
+        "scan_count": counts.as_ref().map(|counts| counts.scans),
+        "repo_count": counts.as_ref().map(|counts| counts.repos),
+        "tracked_item_count": counts.as_ref().map(|counts| counts.tracked_items),
+        "update_now_count": counts.as_ref().map(|counts| counts.update_now),
+        "watch_count": counts.as_ref().map(|counts| counts.watch),
+        "ignore_count": counts.as_ref().map(|counts| counts.ignore_for_now),
         "mode": "dependency-triage",
     }))
 }
@@ -176,16 +179,17 @@ pub async fn startup_checks_route() -> Json<serde_json::Value> {
     )
 }
 
-pub async fn overview() -> Json<OverviewPayload> {
-    Json(db::overview())
+pub async fn overview() -> HistoryResult<Response> {
+    let (unreadable, overview) = db::overview()?;
+    Ok(flagged(unreadable, overview))
 }
 
-pub async fn history() -> Json<Vec<HistoryItem>> {
-    Json(db::history(30))
+pub async fn history() -> HistoryResult<Rows<HistoryItem>> {
+    db::history(30)
 }
 
 pub async fn history_detail(Path(id): Path<String>) -> JsonResult<TriageScanResult> {
-    db::get_scan(&id)
+    db::get_scan(&id)?
         .map(Json)
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "DepTriage scan not found"))
 }

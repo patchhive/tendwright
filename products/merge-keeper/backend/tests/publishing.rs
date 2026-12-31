@@ -79,11 +79,11 @@ async fn reports_reach_the_right_place_once() {
 
     // Its own check run starts nothing. Another one does.
     std::env::set_var("MERGE_KEEPER_GITHUB_WEBHOOK_SECRET", "test-secret");
-    let runs = db::overview_counts().runs;
+    let runs = db::overview_counts().unwrap().runs;
     let own = "c96ddb675010090b36ef7387eaf88d2036b25d7c049a7a21f3e6069d24fca08f";
     let answer = check_run_event(&hub, "MergeKeeper", own).await;
     assert_eq!(answer["triggered"], false, "{answer}");
-    assert_eq!(db::overview_counts().runs, runs);
+    assert_eq!(db::overview_counts().unwrap().runs, runs);
     let other = "f98f4763dcaeaa2e1a3e7cd81b539a648833e685fcdd94777587802e3ebf32d1";
     let answer = check_run_event(&hub, "build", other).await;
     assert_eq!(answer["triggered"], true, "{answer}");

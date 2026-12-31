@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use chrono::Utc;
 use once_cell::sync::Lazy;
+use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
 use patchhive_product_core::repo_policy;
 pub use patchhive_product_core::scope_policy::normalize_repo_name;
 use patchhive_product_core::sqlite::{product_db_path, PooledSqliteConnection, SqlitePool};
@@ -182,108 +183,52 @@ pub fn reviewed_changes(repo: &str) -> Result<patchhive_product_core::trust_gate
     changes::reviewed_changes(&*connect()?, repo, changes::REVIEW_LIMIT)
 }
 
-pub fn list_reviews() -> Result<Vec<ReviewHistoryItem>> {
+pub fn list_reviews() -> HistoryResult<Rows<ReviewHistoryItem>> {
     let conn = connect()?;
-    let mut stmt = conn.prepare(
+    read_rows(
+        &conn,
         r#"
         SELECT id, created_at, repo, ai_source, recommendation, risk_score, files_changed, summary, review_json
         FROM reviews
         ORDER BY created_at DESC
         "#,
-    )?;
-
-    let rows = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, i64>(5)? as u32,
-            row.get::<_, i64>(6)? as u32,
-            row.get::<_, String>(7)?,
-            row.get::<_, String>(8)?,
-        ))
-    })?;
-
-    rows.into_iter()
-        .map(|row| {
-            let (
-                id,
-                created_at,
-                repo,
-                ai_source,
-                recommendation,
-                risk_score,
-                files_changed,
-                summary,
-                review_json,
-            ) = row?;
-
-            let parsed = serde_json::from_str::<ReviewResult>(&review_json).ok();
-            let source_kind = parsed
-                .as_ref()
-                .map(|review| review.source_kind.clone())
-                .unwrap_or_else(|| "manual".into());
-            let pr_number = parsed
-                .as_ref()
-                .and_then(|review| review.github.as_ref().map(|github| github.pr_number));
-
-            Ok::<ReviewHistoryItem, rusqlite::Error>(ReviewHistoryItem {
-                id,
-                created_at,
-                repo,
-                ai_source,
-                recommendation,
-                risk_score,
-                files_changed,
-                summary,
-                source_kind,
-                pr_number,
+        [],
+        |row| {
+            let review: ReviewResult = json_column(row, 8)?;
+            Ok(ReviewHistoryItem {
+                id: row.get(0)?,
+                created_at: row.get(1)?,
+                repo: row.get(2)?,
+                ai_source: row.get(3)?,
+                recommendation: row.get(4)?,
+                risk_score: row.get::<_, i64>(5)? as u32,
+                files_changed: row.get::<_, i64>(6)? as u32,
+                summary: row.get(7)?,
+                source_kind: review.source_kind,
+                pr_number: review.github.map(|github| github.pr_number),
             })
-        })
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .context("failed to list TrustGate reviews")
+        },
+    )
 }
 
 pub fn get_review(id: &str) -> Result<Option<ReviewResult>> {
     store::get_review(&*connect()?, id)
 }
 
-pub fn review_count() -> usize {
-    connect()
-        .ok()
-        .and_then(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM reviews", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .ok()
-        })
-        .unwrap_or(0) as usize
+pub fn review_count() -> Result<i64> {
+    count("SELECT COUNT(*) FROM reviews")
 }
 
-pub fn rule_count() -> usize {
-    connect()
-        .ok()
-        .and_then(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM rule_sets", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .ok()
-        })
-        .unwrap_or(0) as usize
+pub fn rule_count() -> Result<i64> {
+    count("SELECT COUNT(*) FROM rule_sets")
 }
 
-pub fn template_count() -> usize {
-    connect()
-        .ok()
-        .and_then(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM report_templates", [], |row| {
-                row.get::<_, i64>(0)
-            })
-            .ok()
-        })
-        .unwrap_or(0) as usize
+pub fn template_count() -> Result<i64> {
+    count("SELECT COUNT(*) FROM report_templates")
+}
+
+fn count(sql: &str) -> Result<i64> {
+    Ok(connect()?.query_row(sql, [], |row| row.get(0))?)
 }
 
 #[cfg(test)]
@@ -341,7 +286,10 @@ mod tests {
                 assert_eq!(templates.repo, repo);
                 assert_eq!(templates.comment_template, format!("limit {max_files}"));
             }
-            assert_eq!((list_rules().unwrap().len(), template_count()), (2, 2));
+            assert_eq!(
+                (list_rules().unwrap().len(), template_count().unwrap()),
+                (2, 2)
+            );
         }
     }
 }

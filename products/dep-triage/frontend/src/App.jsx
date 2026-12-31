@@ -189,7 +189,7 @@ function ChecksDetails({ health }) {
         <div className={`flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] ${V3_TEXT.mute}`}><Database size={12} /> Product state</div>
         <div className="surface-inset mt-5 rounded-xl p-3"><div className={`text-[10px] uppercase tracking-wider ${V3_TEXT.mute}`}>Database path</div><div className={`mt-1 break-all text-[12px] ${V3_TEXT.strong}`}>{health.db_path || "unknown"}</div></div>
         <div className="mt-4 flex flex-wrap gap-2"><Chip tone={health.db_ok ? "ok" : "hot"}>database {health.db_ok ? "ready" : "unavailable"}</Chip><Chip tone={health.auth_enabled ? "ok" : "warn"}>auth {health.auth_enabled ? "enabled" : "disabled"}</Chip><Chip tone="ok">{countLabel(health.scan_count, "scan")}</Chip><Chip>{countLabel(health.repo_count, "repo")}</Chip></div>
-        <div className="mt-3 flex flex-wrap gap-2"><Chip tone="hot">{value(health.update_now_count, "0")} now</Chip><Chip tone="warn">{value(health.watch_count, "0")} watch</Chip><Chip tone="ok">{value(health.ignore_count, "0")} ignore</Chip><Chip>{value(health.tracked_item_count, "0")} tracked</Chip></div>
+        <div className="mt-3 flex flex-wrap gap-2"><Chip tone="hot">{value(health.update_now_count)} now</Chip><Chip tone="warn">{value(health.watch_count)} watch</Chip><Chip tone="ok">{value(health.ignore_count)} ignore</Chip><Chip>{value(health.tracked_item_count)} tracked</Chip></div>
       </article>
     </section>
   );

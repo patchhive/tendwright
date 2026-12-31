@@ -1,3 +1,4 @@
+use axum::response::Response;
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -106,7 +107,9 @@ pub async fn rotate_service_token(
 pub async fn health() -> Json<Value> {
     let checks = startup::startup_checks();
     let errors = count_errors(&checks);
-    let db_ok = db::health_check();
+    // Without an answer the count is null, not zero.
+    let policies = db::repository_policies().ok();
+    let db_ok = policies.is_some() && db::health_check();
 
     Json(json!({
         "status": if errors > 0 || !db_ok { "degraded" } else { "ok" },
@@ -117,7 +120,7 @@ pub async fn health() -> Json<Value> {
         "db_ok": db_ok,
         "db_path": db::db_path(),
         "product_override_count": db::product_override_count(),
-        "repository_policy_count": db::repository_policies().len(),
+        "repository_policy_count": policies.map(|policies| policies.len()),
         "suite_pr_limit": db::suite_pr_limit().ok(),
         "mode": "control-plane",
     }))
@@ -278,14 +281,8 @@ pub async fn runs() -> Result<
     (StatusCode, Json<crate::models::ApiEnvelope<Value>>),
 > {
     super::hive_core_action_run_values(30)
-        .map(|runs| Json(contract::runs_from_values("hive-core", runs)))
-        .map_err(|error| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "action_history_read_failed",
-                format!("HiveCore could not read durable run history: {error}"),
-            )
-        })
+        .map(|runs| Json(contract::runs_from_history("hive-core", runs)))
+        .map_err(super::types::history_unavailable)
 }
 
 pub async fn run_detail(
@@ -350,7 +347,7 @@ pub async fn start_suite_run(
     super::suite_runs::start_suite_run(State(state), Json(body)).await
 }
 
-pub async fn list_suite_runs() -> Json<crate::models::ApiEnvelope<Vec<crate::models::SuiteRun>>> {
+pub async fn list_suite_runs() -> Result<Response, super::types::HiveApiError> {
     super::suite_runs::list_suite_runs().await
 }
 
@@ -406,15 +403,11 @@ pub async fn run_product_runbook(
     super::runbook::run_product_runbook(State(state), slug).await
 }
 
-pub async fn list_runbook_runs() -> Json<crate::models::ApiEnvelope<Vec<crate::models::RunbookRun>>>
-{
+pub async fn list_runbook_runs() -> Result<Response, super::types::HiveApiError> {
     super::runbook::list_runbook_runs().await
 }
 
-pub async fn recent_actions() -> Result<
-    Json<crate::models::ApiEnvelope<Vec<ProductActionEvent>>>,
-    (StatusCode, Json<crate::models::ApiEnvelope<Value>>),
-> {
+pub async fn recent_actions() -> Result<Response, super::types::HiveApiError> {
     super::dispatch::recent_actions().await
 }
 
@@ -484,7 +477,9 @@ pub async fn save_settings(
     super::settings::save_settings(Json(body)).await
 }
 
-pub async fn repository_policies() -> Json<crate::models::ApiEnvelope<RepositoryPoliciesResponse>> {
+pub async fn repository_policies(
+) -> Result<Json<crate::models::ApiEnvelope<RepositoryPoliciesResponse>>, super::types::HiveApiError>
+{
     super::policy::repository_policies().await
 }
 

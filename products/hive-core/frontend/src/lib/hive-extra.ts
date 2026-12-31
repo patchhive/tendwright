@@ -203,3 +203,10 @@ export const DEPENDENCIES: SafetyEdge[] = [
 // CAPABILITY_SCHEMAS lived here: hand-written input/output schemas per capability,
 // rendered in the run drawer as though the contract carried them. It does not. The
 // drawer now shows the product's own run record or says there is none.
+
+/** Says for how many products the run feed is missing or incomplete, or "" when it is whole. */
+export function runEvidenceGap(products: Pick<Product, "runs24h">[]): string {
+  const missing = products.filter((product) => product.runs24h === null).length;
+  if (!missing) return "";
+  return `Runs of ${missing} of ${products.length} products are missing or incomplete here, so a failure there would not show.`;
+}

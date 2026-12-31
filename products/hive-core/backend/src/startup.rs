@@ -84,11 +84,16 @@ pub async fn validate_config() -> Vec<StartupCheck> {
         )));
     }
 
-    let repository_policy_count = crate::db::repository_policies().len();
-    checks.push(StartupCheck::ok(format!(
-        "HiveCore repository safety is active with {repository_policy_count} structured polic{}; local exclusions and trusted-repository elevations are available to suite products.",
-        if repository_policy_count == 1 { "y" } else { "ies" }
-    )));
+    match crate::db::repository_policies() {
+        Ok(policies) => checks.push(StartupCheck::ok(format!(
+            "HiveCore repository safety is active with {} structured polic{}; local exclusions and trusted-repository elevations are available to suite products.",
+            policies.len(),
+            if policies.len() == 1 { "y" } else { "ies" }
+        ))),
+        Err(error) => checks.push(StartupCheck::error(format!(
+            "HiveCore could not read the repository policies: {error:#}"
+        ))),
+    }
     match crate::db::suite_pr_limit() {
         Ok(limit) => checks.push(StartupCheck::ok(format!(
             "Atomic pull-request budgets are active with a suite-wide ceiling of {limit}. RepoReaper reserves capacity before PR creation and releases it when monitored PRs close or merge."

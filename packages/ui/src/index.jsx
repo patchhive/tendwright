@@ -190,6 +190,7 @@ export function MetricCard({ label, value, footerLeft, footerRight, tone = "from
   );
 }
 
+export { NO_HISTORY_READ, historyNotice, historyReadFailed, historyUnknown, historyWasRead } from "./history-read.js";
 export { countLabel, IntegratedProductApp, PriorityHighlights, ProductLoginScreen, readJson } from "./integrated-product.jsx";
 export { ActivityTimeline, CopyMarkdownButton, DashboardControls, describeScheduleExecution, GitHubPermissionGuidance, GuidanceNotice, HistoryDashboard, ProductScheduleManager, ProgressiveList, ScanWarnings, StartupCheckList, useSavedDashboardViews } from "./workspace.jsx";
 export {

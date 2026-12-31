@@ -3,9 +3,11 @@
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
+    response::Response,
     Json,
 };
 use patchhive_product_core::contract;
+use patchhive_product_core::history::{flagged, HistoryResult, Rows};
 use serde_json::json;
 
 use crate::{
@@ -16,7 +18,7 @@ use crate::{
         verify_token,
     },
     db, github,
-    models::{HistoryItem, OverviewPayload, ScanRequest, VulnScanResult},
+    models::{HistoryItem, ScanRequest, VulnScanResult},
     state::AppState,
     STARTUP_CHECKS,
 };
@@ -51,8 +53,11 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
     ))
 }
 
-pub async fn runs() -> Json<contract::ProductRunsResponse> {
-    Json(contract::runs_from_history("vuln-triage", db::history(30)))
+pub async fn runs() -> HistoryResult<Json<contract::ProductRunsResponse>> {
+    Ok(Json(contract::runs_from_history(
+        "vuln-triage",
+        db::history(30)?,
+    )))
 }
 
 pub async fn auth_status() -> Json<serde_json::Value> {
@@ -132,8 +137,9 @@ pub async fn health() -> Json<serde_json::Value> {
         .get()
         .map(|checks| patchhive_product_core::startup::count_errors(checks))
         .unwrap_or(0);
-    let db_ok = db::health_check();
-    let counts = db::overview_counts();
+    // Without an answer the counts are null, not zero.
+    let counts = db::overview_counts().ok();
+    let db_ok = counts.is_some() && db::health_check();
     let github_verified = STARTUP_CHECKS
         .get()
         .map(|checks| patchhive_product_core::github_permissions::github_token_verified(checks))
@@ -152,12 +158,12 @@ pub async fn health() -> Json<serde_json::Value> {
             "token_configured": github::github_token_configured(),
             "token_verified": github_verified,
         },
-        "scan_count": counts.scans,
-        "repo_count": counts.repos,
-        "tracked_finding_count": counts.tracked_findings,
-        "fix_now_count": counts.fix_now,
-        "plan_next_count": counts.plan_next,
-        "watch_count": counts.watch,
+        "scan_count": counts.as_ref().map(|counts| counts.scans),
+        "repo_count": counts.as_ref().map(|counts| counts.repos),
+        "tracked_finding_count": counts.as_ref().map(|counts| counts.tracked_findings),
+        "fix_now_count": counts.as_ref().map(|counts| counts.fix_now),
+        "plan_next_count": counts.as_ref().map(|counts| counts.plan_next),
+        "watch_count": counts.as_ref().map(|counts| counts.watch),
         "mode": "security-triage",
     }))
 }
@@ -171,16 +177,17 @@ pub async fn startup_checks_route() -> Json<serde_json::Value> {
     )
 }
 
-pub async fn overview() -> Json<OverviewPayload> {
-    Json(db::overview())
+pub async fn overview() -> HistoryResult<Response> {
+    let (unreadable, overview) = db::overview()?;
+    Ok(flagged(unreadable, overview))
 }
 
-pub async fn history() -> Json<Vec<HistoryItem>> {
-    Json(db::history(30))
+pub async fn history() -> HistoryResult<Rows<HistoryItem>> {
+    db::history(30)
 }
 
 pub async fn history_detail(Path(id): Path<String>) -> JsonResult<VulnScanResult> {
-    db::get_scan(&id)
+    db::get_scan(&id)?
         .map(Json)
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "VulnTriage scan not found"))
 }

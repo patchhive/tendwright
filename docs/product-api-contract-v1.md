@@ -450,6 +450,21 @@ product-owned outcome or recommendation and may use product vocabulary such as
 The `raw` object preserves product-specific detail so standalone UIs and deeper
 integrations do not lose context.
 
+### When history cannot be read
+
+An empty list or a zero means that there is nothing saved, and nothing else.
+`patchhive_product_core::history` holds these rules for every product:
+
+- `/runs`, `/history`, `/history/{id}` and `/overview` answer 503 with
+  `{"error": "...", "code": "history_unavailable"}` when the query cannot run.
+- A row that cannot be read is left out and counted. `/runs` counts such rows in
+  `unreadable_runs`, and the other answers in the header
+  `X-PatchHive-Unreadable-Rows`.
+- `/health` still answers 200. Its `db_ok` is false and its counts are `null`.
+
+HiveCore shows such a product's runs as failed. `runs_observed_at` keeps the time
+at which it last read them.
+
 ### Finding retention and pagination
 
 Every product owns the complete evidence generated inside a run's configured

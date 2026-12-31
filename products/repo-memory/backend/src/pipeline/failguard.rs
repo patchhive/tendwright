@@ -286,10 +286,7 @@ fn lesson_memory_ref(
 }
 
 fn latest_repo_entries(repo: &str) -> std::result::Result<Vec<MemoryEntry>, JsonError> {
-    let latest = db::list_history(Some(repo))
-        .map_err(internal_error)?
-        .into_iter()
-        .next();
+    let latest = db::list_history(Some(repo))?.items.into_iter().next();
     let Some(latest) = latest else {
         return Ok(Vec::new());
     };

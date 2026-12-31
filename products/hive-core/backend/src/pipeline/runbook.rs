@@ -20,7 +20,10 @@
 //! is a dispatch or a suite run, both of which carry approval, scope and credential
 //! guards — and a diagnostic panel must not become a side door around them.
 
+use super::types::{history_unavailable, HiveApiError};
+use axum::response::Response;
 use axum::{extract::State, http::StatusCode, Json};
+use patchhive_product_core::history::flagged;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -290,6 +293,7 @@ fn finish(
     run
 }
 
-pub(super) async fn list_runbook_runs() -> Json<crate::models::ApiEnvelope<Vec<RunbookRun>>> {
-    Json(ok(db::runbook_runs(50)))
+pub(super) async fn list_runbook_runs() -> Result<Response, HiveApiError> {
+    let rows = db::runbook_runs(50).map_err(history_unavailable)?;
+    Ok(flagged(rows.unreadable, ok(rows.items)))
 }

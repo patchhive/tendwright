@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use super::types::{history_unavailable, HiveApiError};
+use axum::response::Response;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -8,6 +10,7 @@ use axum::{
 use chrono::{Duration, Utc};
 use patchhive_product_core::approvals::{ApprovalOrigin, ApprovalState, ApprovalSubject};
 use patchhive_product_core::contract::{self, ActionEffect};
+use patchhive_product_core::history::flagged;
 use reqwest::Method;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -27,19 +30,9 @@ use super::{
 
 type BoxedApiError = Box<(StatusCode, Json<crate::models::ApiEnvelope<Value>>)>;
 
-pub(super) async fn recent_actions() -> Result<
-    Json<crate::models::ApiEnvelope<Vec<ProductActionEvent>>>,
-    (StatusCode, Json<crate::models::ApiEnvelope<Value>>),
-> {
-    db::recent_action_events(30)
-        .map(|events| Json(ok(events)))
-        .map_err(|error| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "action_history_read_failed",
-                format!("HiveCore could not read durable action history: {error}"),
-            )
-        })
+pub(super) async fn recent_actions() -> Result<Response, HiveApiError> {
+    let rows = db::recent_action_events(30).map_err(history_unavailable)?;
+    Ok(flagged(rows.unreadable, ok(rows.items)))
 }
 
 pub(super) async fn dispatch_product_action(

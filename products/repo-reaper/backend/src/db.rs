@@ -557,14 +557,13 @@ pub fn pending_pr_reservation_commits(limit: u32) -> Result<Vec<PendingPrReserva
     Ok(pending)
 }
 
-pub fn get_lifetime_cost() -> f64 {
-    let Ok(conn) = get_conn() else { return 0.0 };
-    conn.query_row(
+pub fn get_lifetime_cost() -> Result<f64> {
+    let cost = get_conn()?.query_row(
         "SELECT COALESCE(SUM(total_cost_usd), 0.0) FROM repo_reaper_runs WHERE status IN ('done', 'partial', 'failed')",
         [],
-        |r| r.get::<_, f64>(0),
-    )
-    .unwrap_or(0.0)
+        |r| r.get(0),
+    )?;
+    Ok(cost)
 }
 
 pub fn agent_token_protector() -> TokenProtector {

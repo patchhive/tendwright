@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import {
   describeOptOutList,
+  describeRuns,
   fetchDiagnostics,
   fetchFleetRuntime,
   fetchGovernance,
@@ -312,7 +313,7 @@ export function ControlCenter({ syncVersion = 0 }: { syncVersion?: number }) {
                 <Evidence label="database" evidence={product.health.database_ok} format={(value) => value ? "ok" : "failed"} />
                 <Evidence label="startup" evidence={product.health.startup_checks} format={(value) => `${value.errors} errors · ${value.warnings} warnings · ${value.infos} info`} />
                 <Evidence label="actions" evidence={product.health.capabilities} format={(value) => String(value.action_count)} />
-                <Evidence label="runs" evidence={product.health.runs} format={(value) => String(value.run_count)} />
+                <EvidenceText label="runs" state={product.health.runs.state} text={describeRuns(product.health)} />
               </div>
               <div className="mt-2 space-y-1">
                 {product.contract_checks.map((check) => (
@@ -461,7 +462,11 @@ function observationText<T>(evidence: RuntimeObservation<T>, format: (value: T) 
 }
 
 function Evidence<T>({ label, evidence, format = String }: { label: string; evidence: RuntimeObservation<T>; format?: (value: T) => string }) {
-  return <div className="rounded border border-border/60 px-2 py-1"><div className="font-display text-[8px] uppercase tracking-wider text-muted-foreground">{label} · {evidence.state.replaceAll("_", " ")}</div><div className="mt-0.5 truncate font-mono text-[9px] text-foreground" title={observationText(evidence, format)}>{observationText(evidence, format)}</div></div>;
+  return <EvidenceText label={label} state={evidence.state} text={observationText(evidence, format)} />;
+}
+
+function EvidenceText({ label, state, text }: { label: string; state: string; text: string }) {
+  return <div className="rounded border border-border/60 px-2 py-1"><div className="font-display text-[8px] uppercase tracking-wider text-muted-foreground">{label} · {state.replaceAll("_", " ")}</div><div className="mt-0.5 truncate font-mono text-[9px] text-foreground" title={text}>{text}</div></div>;
 }
 
 function repositoryListText(

@@ -18,6 +18,7 @@ use axum::{
 };
 use patchhive_github_pr::{env_value, verify_github_webhook_signature};
 use patchhive_product_core::contract::TargetSelectionMode;
+use patchhive_product_core::history::HistoryResult;
 use patchhive_product_core::maintainer_engagement::{
     classify_maintainer_message, trusted_author_association, EngagementDisposition,
     MaintainerIntent,
@@ -61,9 +62,8 @@ fn legacy_cadence_hours(expr: &str) -> u32 {
     }
 }
 
-async fn list_schedules(State(_): State<AppState>) -> Json<Value> {
-    let rows = list_product_schedules(RUN_SCHEDULE_ACTION)
-        .unwrap_or_default()
+async fn list_schedules() -> HistoryResult<Json<Value>> {
+    let rows = list_product_schedules(RUN_SCHEDULE_ACTION)?
         .into_iter()
         .map(|schedule| {
             json!({
@@ -76,7 +76,7 @@ async fn list_schedules(State(_): State<AppState>) -> Json<Value> {
             })
         })
         .collect::<Vec<_>>();
-    Json(json!({"schedules": rows}))
+    Ok(Json(json!({ "schedules": rows })))
 }
 
 fn legacy_cadence_label(hours: u32) -> &'static str {
