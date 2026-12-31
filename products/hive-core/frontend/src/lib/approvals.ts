@@ -58,6 +58,32 @@ export interface ApprovalRecord {
   history: ApprovalEvent[];
 }
 
+/** HiveCore answers 200 as soon as it knows something, so the answer itself says what became of it. */
+export interface DispatchAnswer {
+  outcome: "dispatched" | "approval_required" | "persistence_uncertain";
+  event?: { status: string; error: string };
+}
+
+export type Tone = "ok" | "warn" | "crit";
+
+export function describeDispatch({ outcome, event }: DispatchAnswer): { tone: Tone; title: string; detail?: string } {
+  const detail = event?.error || undefined;
+  if (outcome === "dispatched" && event?.status === "dispatched") return { tone: "ok", title: "Approved action done" };
+  if (event?.status === "refused") return { tone: "warn", title: "The product refused the action", detail };
+  if (event?.status === "failed") return { tone: "crit", title: "The action failed", detail };
+  return { tone: "warn", title: "The result is not known. Do not send it again", detail };
+}
+
+/** A used approval says nothing about success, so show what it was used for. */
+export function approvalBadge(lifecycle: ApprovalLifecycle): { label: string; tone?: Tone } {
+  if (lifecycle.state !== "consumed") return { label: lifecycle.state };
+  switch (lifecycle.outcome.outcome) {
+    case "accepted": return { label: "done", tone: "ok" };
+    case "rejected": return { label: "not done", tone: "crit" };
+    default: return { label: "uncertain", tone: "warn" };
+  }
+}
+
 interface Envelope<T> {
   data?: T;
   error?: { message?: string };
@@ -97,6 +123,6 @@ export function revokeApproval(id: string, reason: string): Promise<ApprovalReco
   });
 }
 
-export function dispatchApproved(id: string): Promise<unknown> {
-  return approvalRequest<unknown>(`/${id}/dispatch`, { method: "POST" });
+export function dispatchApproved(id: string): Promise<DispatchAnswer> {
+  return approvalRequest<DispatchAnswer>(`/${id}/dispatch`, { method: "POST" });
 }

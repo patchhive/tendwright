@@ -26,6 +26,7 @@ pub fn start_background_loop() {
     tokio::spawn(async move {
         loop {
             reconcile(&client).await;
+            send_lessons(&client).await;
             tokio::time::sleep(Duration::from_secs(reconciliation_interval_seconds())).await;
         }
     });
@@ -45,6 +46,12 @@ async fn reconcile(client: &reqwest::Client) {
     }) {
         tracing::error!(%error, "could not claim PR lifecycle reconciliation");
         return;
+    }
+
+    match db::backfill_outcomes(&now_rfc3339()) {
+        Ok(0) => {}
+        Ok(added) => tracing::info!(added, "recorded outcomes that an interruption had lost"),
+        Err(error) => tracing::error!(%error, "could not look for lost pull request outcomes"),
     }
 
     let reservations = match db::committed_pr_reservations() {
@@ -138,81 +145,12 @@ async fn reconcile_reservation(
             Ok(ReconciliationOutcome::Open)
         }
         "closed" => {
-            let merged = pull.merged_at.is_some();
-            let reason = if merged {
-                "GitHub reconciliation observed the pull request was merged."
+            let outcome = if pull.merged_at.is_some() {
+                WorkOutcomeKind::Merged
             } else {
-                "GitHub reconciliation observed the pull request was closed."
+                WorkOutcomeKind::ClosedUnmerged
             };
-            let released = db::release_reconciled_pr_reservation(
-                reservation_id,
-                pr_url,
-                reason,
-                &now_rfc3339(),
-            )?;
-            if released {
-                let reservation = db::pr_budget_reservation(reservation_id)?
-                    .ok_or_else(|| anyhow::anyhow!("released reservation disappeared"))?;
-                let work = db::record_reconciled_pr_outcome(
-                    &reservation,
-                    pr_url,
-                    if merged {
-                        WorkOutcomeKind::Merged
-                    } else {
-                        WorkOutcomeKind::ClosedUnmerged
-                    },
-                    reason,
-                    &now_rfc3339(),
-                )?;
-                if !merged {
-                    if let Some(work) = work {
-                        let candidate = patchhive_product_core::repo_memory::FailGuardCandidateRequest {
-                            repo: reservation.repository.clone(),
-                            source_type: "HiveCore PR outcome".into(),
-                            source_ref: work.id.clone(),
-                            incident_ref: String::new(),
-                            title: "PatchHive pull request closed without merge".into(),
-                            outcome: reason.into(),
-                            lesson: "Review the public maintainer outcome before similar autonomous work is attempted again.".into(),
-                            prevention: "Use the promoted lesson, owner cooldown, and reputation governor to narrow future work.".into(),
-                            affected_paths: Vec::new(),
-                            evidence: vec![pr_url.into(), format!("work_item:{}", work.id)],
-                            confidence: Some(1.0),
-                        };
-                        match patchhive_product_core::repo_memory::submit_failguard_candidate(
-                            client, &candidate,
-                        )
-                        .await
-                        {
-                            Ok(Some(response)) => {
-                                db::record_suite_event(
-                                    "work_item",
-                                    &work.id,
-                                    "failguard_feedback_submitted",
-                                    &serde_json::to_value(response)
-                                        .unwrap_or(serde_json::Value::Null),
-                                )?;
-                            }
-                            Ok(None) => {
-                                db::record_suite_event(
-                                    "work_item",
-                                    &work.id,
-                                    "failguard_feedback_not_configured",
-                                    &serde_json::json!({"repository": reservation.repository}),
-                                )?;
-                            }
-                            Err(error) => {
-                                db::record_suite_event(
-                                    "work_item",
-                                    &work.id,
-                                    "failguard_feedback_failed",
-                                    &serde_json::json!({"reason": error.to_string()}),
-                                )?;
-                            }
-                        }
-                    }
-                }
-            }
+            let released = db::close_pull_request(reservation_id, pr_url, outcome, &now_rfc3339())?;
             Ok(if released {
                 ReconciliationOutcome::Released
             } else {
@@ -220,6 +158,48 @@ async fn reconcile_reservation(
             })
         }
         state => anyhow::bail!("GitHub returned unrecognized pull-request state '{state}'"),
+    }
+}
+
+/// Tell FailGuard about pull requests that were closed without a merge.
+async fn send_lessons(client: &reqwest::Client) {
+    let tasks = db::pending_feedback().unwrap_or_else(|error| {
+        tracing::error!(%error, "could not read the lessons for FailGuard");
+        Vec::new()
+    });
+    for (work_item_id, task) in tasks {
+        let text = |key: &str| task[key].as_str().unwrap_or_default().to_string();
+        let candidate = patchhive_product_core::repo_memory::FailGuardCandidateRequest {
+            repo: text("repository"),
+            source_type: "HiveCore PR outcome".into(),
+            source_ref: work_item_id.clone(),
+            incident_ref: String::new(),
+            title: "PatchHive pull request closed without merge".into(),
+            outcome: db::PR_CLOSED.into(),
+            lesson: "Review the public maintainer outcome before similar autonomous work is attempted again.".into(),
+            prevention: "Use the promoted lesson, owner cooldown, and reputation governor to narrow future work.".into(),
+            affected_paths: Vec::new(),
+            evidence: vec![text("pr_url"), format!("work_item:{work_item_id}")],
+            confidence: Some(1.0),
+        };
+        let sent = patchhive_product_core::repo_memory::submit_failguard_candidate;
+        let (kind, evidence) = match sent(client, &candidate).await {
+            Ok(Some(response)) => (
+                "failguard_feedback_submitted",
+                serde_json::to_value(response).unwrap_or_default(),
+            ),
+            Ok(None) => (
+                "failguard_feedback_not_configured",
+                serde_json::json!({ "repository": candidate.repo }),
+            ),
+            Err(error) => (
+                "failguard_feedback_failed",
+                serde_json::json!({ "reason": error.to_string() }),
+            ),
+        };
+        if let Err(error) = db::record_suite_event("work_item", &work_item_id, kind, &evidence) {
+            tracing::error!(work_item_id, %error, "could not save what FailGuard answered");
+        }
     }
 }
 

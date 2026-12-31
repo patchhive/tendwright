@@ -8,6 +8,7 @@ use axum::{
     Json, Router,
 };
 use patchhive_product_core::contract;
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ pub fn router() -> Router<AppState> {
         .route("/history/{run_id}", get(get_run))
         .route("/runs", get(get_runs_contract))
         .route("/runs/{run_id}", get(get_run))
+        .route("/runs/by-operation/{operation_id}", get(get_operation))
         .route("/runs/{run_id}/events", get(get_run_events))
         .route("/runs/{run_id}/artifacts", get(get_run_artifacts))
         .route("/diff/{run_id}/{issue_number}", get(get_diff))
@@ -27,6 +29,36 @@ pub fn router() -> Router<AppState> {
         .route("/pr-tracking/refresh", post(refresh_pr_body))
         .route("/pr-tracking/{repo}/{pr_number}/refresh", post(refresh_pr))
         .route("/github/rate-limit", get(rate_limit_check))
+}
+
+/// What became of a run, for the caller that started it and lost the stream.
+/// `ending` is the stream's final event, or null while the run goes on or is being looked into.
+async fn get_operation(Path(operation_id): Path<String>) -> (StatusCode, Json<Value>) {
+    let found = crate::db::wait_for_conn().await.and_then(|conn| {
+        let found = conn.query_row(
+            "SELECT id, ending_json FROM repo_reaper_runs WHERE operation_id=?1",
+            [&operation_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+        );
+        Ok(found.optional()?)
+    });
+    match found {
+        Ok(Some((run_id, ending))) => {
+            let ending = ending.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+            (
+                StatusCode::OK,
+                Json(json!({ "run_id": run_id, "ending": ending })),
+            )
+        }
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": contract::UNKNOWN_OPERATION })),
+        ),
+        Err(error) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": format!("RepoReaper could not read its runs: {error:#}") })),
+        ),
+    }
 }
 
 fn run_target_repo(config_json: &str) -> Option<String> {

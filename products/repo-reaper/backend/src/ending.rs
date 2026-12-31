@@ -46,6 +46,20 @@ pub async fn refuse(tx: &Tx, status: &str, reason: &str) {
     let _ = tx.send(sse("done", end)).await;
 }
 
+/// Close the stream of a run that did start. The ending is saved first, so that a reader that
+/// lost the stream can still ask for it.
+pub async fn end(tx: &Tx, run_id: &str, end: Value) {
+    let _ = db::save(&format!("the end of run {run_id}"), || {
+        db::get_conn()?.execute(
+            "UPDATE repo_reaper_runs SET ending_json=?1 WHERE id=?2",
+            [end.to_string().as_str(), run_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let _ = tx.send(sse("done", end)).await;
+}
+
 /// Keep an issue out of the run, and say why. `retry` is whether later may be better.
 pub fn hold(issue: &mut Value, reason: &str, retry: bool) {
     issue["status"] = json!("held");
@@ -82,7 +96,10 @@ pub struct Unfixed {
 }
 
 pub async fn unfixed(run_id: &str) -> anyhow::Result<Unfixed> {
-    let conn = db::wait_for_conn().await?;
+    read_unfixed(&*db::wait_for_conn().await?, run_id)
+}
+
+pub fn read_unfixed(conn: &rusqlite::Connection, run_id: &str) -> anyhow::Result<Unfixed> {
     let mut attempts = conn.prepare(
         "SELECT repo, issue_number, COALESCE(skip_reason, status), COALESCE(error_msg, '')
          FROM repo_reaper_issue_attempts WHERE run_id=?1 AND status<>'fixed' ORDER BY rowid",

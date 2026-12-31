@@ -190,13 +190,6 @@ pub struct PrReservationReleaseRequest {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PrRunReleaseRequest {
-    pub product: String,
-    pub run_id: String,
-    pub reason: String,
-}
-
 #[derive(Debug, Deserialize)]
 struct ApiEnvelope<T> {
     status: String,
@@ -360,24 +353,6 @@ pub async fn release_pr_slot(
     .send()
     .await
     .context("HiveCore PR reservation release failed")?;
-    decode_envelope(response).await.map(Some)
-}
-
-pub async fn release_pr_slots_for_run(
-    client: &Client,
-    request: &PrRunReleaseRequest,
-) -> Result<Option<Vec<PrBudgetReservation>>> {
-    let Some(base_url) = hivecore_url() else {
-        return Ok(None);
-    };
-    let response = apply_auth(
-        client
-            .post(format!("{base_url}/pr-budgets/releases"))
-            .json(request),
-    )
-    .send()
-    .await
-    .context("HiveCore PR run release failed")?;
     decode_envelope(response).await.map(Some)
 }
 

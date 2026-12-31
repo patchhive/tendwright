@@ -51,6 +51,11 @@ pub fn answer(response: &Value) -> Value {
         .map_or_else(|| response.clone(), |(_, data)| data)
 }
 
+/// Whether a product can say later how an action ended.
+pub fn can_be_asked(product_slug: &str) -> bool {
+    product_slug == "repo-reaper"
+}
+
 /// Read a stream that a product closed. Only a final event that names a known status counts.
 pub fn of_stream(raw: &str) -> Verdict {
     let Some((_, end)) = final_event(raw) else {
@@ -61,6 +66,11 @@ pub fn of_stream(raw: &str) -> Verdict {
     if started.is_some_and(|(_, started)| started["run_id"] != end["run_id"]) {
         return Verdict::new(UNCERTAIN, "The product reported the end of another run.");
     }
+    of_ending(&end)
+}
+
+/// Read how a run ended, whether it comes from the stream or was asked for later.
+pub fn of_ending(end: &Value) -> Verdict {
     let status = end["status"].as_str().unwrap_or_default();
     let reason = match end["reason"].as_str().unwrap_or_default() {
         "" => format!("The product reported `{status}` without a reason."),
@@ -69,7 +79,8 @@ pub fn of_stream(raw: &str) -> Verdict {
     match status {
         "done" | "partial" | "no_candidates" => Verdict::new(DISPATCHED, ""),
         "busy" | "refused" | "held" | "stale" | "skipped" => Verdict::new(REFUSED, reason),
-        "failed" => Verdict::new(FAILED, reason),
+        "failed" | "interrupted" => Verdict::new(FAILED, reason),
+        "uncertain" => Verdict::new(UNCERTAIN, reason),
         _ => Verdict::new(
             UNCERTAIN,
             format!("The product ended the run with an unknown status, `{status}`."),
@@ -86,6 +97,8 @@ pub fn charged_cents(event: &ProductActionEvent) -> Option<u64> {
         .filter(|cost| cost.is_finite() && *cost >= 0.0)
         .map(|cost| (cost * 100.0).ceil() as u64);
     match event.status.as_str() {
+        // It was working when it was interrupted, so it did spend something.
+        _ if answer["status"] == "interrupted" => named.or(Some(ESTIMATED_AI_CENTS)),
         DISPATCHED | UNCERTAIN => named.or(Some(ESTIMATED_AI_CENTS)),
         _ => named.filter(|cents| *cents > 0),
     }
@@ -111,12 +124,27 @@ pub fn lifecycle(action_id: &str, event: &ProductActionEvent) -> WorkLifecycle {
             retryable,
             next_attempt_at,
         },
+        UNCERTAIN if can_be_asked(&event.product_slug) => WorkLifecycle::Dispatched {
+            action_event_id: event.id.clone(),
+            receiving_run_id: None,
+            dispatched_at: at,
+        },
         _ => WorkLifecycle::Failed {
             reason,
             failed_at: at,
             retryable,
             next_attempt_at,
         },
+    }
+}
+
+/// Where the work stands if the product could not say it in all that time.
+pub fn never_known(event: &ProductActionEvent) -> WorkLifecycle {
+    WorkLifecycle::Failed {
+        reason: format!("Nobody could find out how this ended. {}", event.error),
+        failed_at: chrono::Utc::now().to_rfc3339(),
+        retryable: false,
+        next_attempt_at: None,
     }
 }
 
@@ -224,6 +252,13 @@ mod tests {
                 Some(3),
             ),
             ("run", end("failed", 0, false), FAILED, "failed", Some(3)),
+            (
+                "run",
+                end("interrupted", 0, true),
+                FAILED,
+                "failed",
+                Some(3),
+            ),
             ("run", end("skipped", 0, false), REFUSED, "blocked", Some(3)),
             ("run", end("held", 0, false), REFUSED, "blocked", Some(3)),
             ("run", end("stale", 0, false), REFUSED, "abandoned", Some(3)),
@@ -231,11 +266,11 @@ mod tests {
                 "run",
                 end("splendid", 0, false),
                 UNCERTAIN,
-                "failed",
+                "dispatched",
                 Some(3),
             ),
-            ("run", LOG.to_string(), UNCERTAIN, "failed", Some(100)),
-            ("run", String::new(), UNCERTAIN, "failed", Some(100)),
+            ("run", LOG.to_string(), UNCERTAIN, "dispatched", Some(100)),
+            ("run", String::new(), UNCERTAIN, "dispatched", Some(100)),
         ] {
             let (seen, lifecycle, charged) = settle(action, &raw);
             assert_eq!(
@@ -255,6 +290,26 @@ mod tests {
             lifecycle,
             WorkLifecycle::Blocked { retryable: true, next_attempt_at: Some(_), reason, .. } if reason == "active"
         ));
+    }
+
+    #[test]
+    fn unknown_work_waits_only_for_a_product_that_can_be_asked() {
+        let mut event: ProductActionEvent = serde_json::from_value(json!({
+            "id": "evt", "product_slug": "repo-reaper", "action_id": "run", "action_label": "",
+            "method": "POST", "path": "/run", "target_url": "", "status": UNCERTAIN,
+            "remote_status": null, "request_json": null, "response_json": null,
+            "error": "cut off", "created_at": "",
+        }))
+        .unwrap();
+        assert!(matches!(
+            lifecycle("run", &event),
+            WorkLifecycle::Dispatched { receiving_run_id: None, action_event_id, .. } if action_event_id == "evt"
+        ));
+        event.product_slug = "signal-hive".into();
+        assert_eq!(lifecycle("run", &event).kind(), "failed");
+        event.status = FAILED.into();
+        event.response_json = json!({ "status": "interrupted", "retry": true });
+        assert_eq!(charged_cents(&event), Some(ESTIMATED_AI_CENTS));
     }
 
     #[test]

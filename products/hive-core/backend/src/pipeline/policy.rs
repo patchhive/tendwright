@@ -11,9 +11,9 @@ use crate::{
     models::{
         now_rfc3339, ok, Observation, PrBudgetLimitingLayer, PrBudgetReservation,
         PrBudgetStatusResponse, PrBudgetUsage, PrReservationDecision, PrReservationDenial,
-        PrReservationRequest, PrReservationState, PrRunReleaseRequest, ProductPrBudget,
-        RepositoryPoliciesResponse, RepositoryPolicy, RepositoryPolicyDecision,
-        RepositoryPolicyDecisionRequest, SavePrBudgetRequest, SaveRepositoryPoliciesRequest,
+        PrReservationRequest, PrReservationState, ProductPrBudget, RepositoryPoliciesResponse,
+        RepositoryPolicy, RepositoryPolicyDecision, RepositoryPolicyDecisionRequest,
+        SavePrBudgetRequest, SaveRepositoryPoliciesRequest,
     },
     state::product_catalog,
 };
@@ -500,42 +500,6 @@ pub(super) async fn release_pr_budget_reservation(
         ));
     }
     Ok(Json(ok(reservation)))
-}
-
-pub(super) async fn release_pr_budget_reservations_for_run(
-    Json(request): Json<PrRunReleaseRequest>,
-) -> ApiResult<Vec<PrBudgetReservation>> {
-    let product = request.product.trim().to_ascii_lowercase();
-    let run_id = request.run_id.trim();
-    let reason = request.reason.trim();
-    if !product_catalog()
-        .iter()
-        .any(|definition| definition.slug == product)
-    {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_product",
-            format!("Unknown product slug '{product}'."),
-        ));
-    }
-    if run_id.is_empty() || reason.is_empty() {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_run_release",
-            "Run releases require run_id and reason.",
-        ));
-    }
-    let reservations =
-        db::release_pr_reservations_for_run(&product, run_id, reason, &now_rfc3339()).map_err(
-            |err| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "pr_run_release_failed",
-                    format!("HiveCore could not release PR capacity for the run: {err}"),
-                )
-            },
-        )?;
-    Ok(Json(ok(reservations)))
 }
 
 fn build_pr_budget_status() -> InternalApiResult<PrBudgetStatusResponse> {

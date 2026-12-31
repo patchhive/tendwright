@@ -33,6 +33,8 @@ use crate::models::{
 };
 
 mod fleet_launch;
+mod operations;
+mod pr_outcomes;
 mod suite_runs;
 use fleet_launch::recover_interrupted_fleet_launches;
 pub use fleet_launch::{
@@ -42,6 +44,13 @@ pub use fleet_launch::{
 use fleet_launch::{
     insert_fleet_launch_job_with_connection, load_fleet_launch_job,
     update_fleet_launch_job_with_connection,
+};
+pub use operations::{
+    charge_abandoned_work, interrupted_actions, record_action_intent, settle_work_action,
+    stop_following, unknown_actions, work_awaiting_approval,
+};
+pub use pr_outcomes::{
+    backfill_outcomes, close_pull_request, pending_feedback, CLOSED as PR_CLOSED,
 };
 pub use suite_runs::{record_suite_run, suite_run, suite_run_result, suite_runs};
 
@@ -442,7 +451,17 @@ pub fn settle_work_resources(
     actual_ai_cents: Option<u64>,
     reason: &str,
 ) -> rusqlite::Result<()> {
-    let mut conn = connect()?;
+    let (ai, sandbox) = (&claim.ai_reservation_id, &claim.sandbox_lease_id);
+    settle_resources(&mut *connect()?, ai, sandbox, actual_ai_cents, reason)
+}
+
+fn settle_resources(
+    conn: &mut Connection,
+    ai_reservation_id: &str,
+    sandbox_lease_id: &str,
+    actual_ai_cents: Option<u64>,
+    reason: &str,
+) -> rusqlite::Result<()> {
     let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let now = crate::models::now_rfc3339();
     let ai_lifecycle = match actual_ai_cents {
@@ -454,13 +473,13 @@ pub fn settle_work_resources(
     transaction.execute(
         "UPDATE hive_core_ai_budget_reservations
          SET actual_cents = ?1, state_kind = ?2, state_json = ?3, updated_at = ?4
-         WHERE id = ?5 AND state_kind = 'reserved'",
+         WHERE id = ?5 AND state_kind IN ('reserved', 'expired')",
         params![
             i64::try_from(actual_ai_cents.unwrap_or(0)).map_err(integer_conversion_error)?,
             ai_lifecycle.kind(),
             json_string(&ai_lifecycle)?,
             now,
-            claim.ai_reservation_id
+            ai_reservation_id
         ],
     )?;
     let sandbox_lifecycle = SandboxLeaseState::Released {
@@ -469,11 +488,7 @@ pub fn settle_work_resources(
     transaction.execute(
         "UPDATE hive_core_sandbox_leases SET state_kind = 'released', state_json = ?1,
          updated_at = ?2 WHERE id = ?3 AND state_kind = 'claimed'",
-        params![
-            json_string(&sandbox_lifecycle)?,
-            now,
-            claim.sandbox_lease_id
-        ],
+        params![json_string(&sandbox_lifecycle)?, now, sandbox_lease_id],
     )?;
     transaction.commit()
 }
@@ -1698,16 +1713,15 @@ fn insert_suite_event(
     Ok(())
 }
 
-pub fn record_reconciled_pr_outcome(
+fn record_outcome(
+    transaction: &Transaction<'_>,
     reservation: &PrBudgetReservation,
     pr_url: &str,
     outcome: WorkOutcomeKind,
     reason: &str,
     observed_at: &str,
 ) -> rusqlite::Result<Option<WorkItem>> {
-    let mut conn = connect()?;
-    let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let work = load_reconcilable_work_items(&transaction)?
+    let work = load_reconcilable_work_items(transaction)?
         .into_iter()
         .find(|item| match &item.lifecycle {
             WorkLifecycle::Shipped { pr_url: stored, .. } => stored == pr_url,
@@ -1743,7 +1757,7 @@ pub fn record_reconciled_pr_outcome(
                     .into(),
             };
             match propose_work_in_transaction(
-                &transaction,
+                transaction,
                 proposal,
                 "outcome_work_backfilled",
                 "outcome_work_rediscovered",
@@ -1815,9 +1829,7 @@ pub fn record_reconciled_pr_outcome(
             observed_at
         ],
     )?;
-    let updated = load_work_item_by_id(&transaction, &item.id)?;
-    transaction.commit()?;
-    Ok(updated)
+    load_work_item_by_id(transaction, &item.id)
 }
 
 pub fn reputation_summary(
@@ -1993,47 +2005,6 @@ pub fn settle_work_claim(
         &now,
     )?;
     let updated = load_work_item_by_id(&transaction, work_item_id)?;
-    transaction.commit()?;
-    Ok(updated)
-}
-
-pub fn settle_work_approval(
-    approval_id: &str,
-    lifecycle: WorkLifecycle,
-    event: &str,
-    evidence: &serde_json::Value,
-) -> rusqlite::Result<Option<WorkItem>> {
-    let mut conn = connect()?;
-    let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let mut statement = transaction.prepare(&format!(
-        "{WORK_ITEM_SELECT} WHERE state_kind = 'awaiting_approval' ORDER BY updated_at ASC"
-    ))?;
-    let candidates = statement
-        .query_map([], work_item_from_row)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    drop(statement);
-    let Some(item) = candidates.into_iter().find(|item| {
-        matches!(
-            &item.lifecycle,
-            WorkLifecycle::AwaitingApproval { approval_id: stored, .. } if stored == approval_id
-        )
-    }) else {
-        transaction.commit()?;
-        return Ok(None);
-    };
-    let now = crate::models::now_rfc3339();
-    transaction.execute(
-        "UPDATE hive_core_work_items SET state_kind = ?1, state_json = ?2, updated_at = ?3
-         WHERE id = ?4 AND state_kind = 'awaiting_approval'",
-        params![lifecycle.kind(), json_string(&lifecycle)?, now, item.id],
-    )?;
-    transaction.execute(
-        "INSERT INTO hive_core_work_item_events
-         (work_item_id, event, evidence_json, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![item.id, event, json_string(evidence)?, now],
-    )?;
-    insert_suite_event(&transaction, "work_item", &item.id, event, evidence, &now)?;
-    let updated = load_work_item_by_id(&transaction, &item.id)?;
     transaction.commit()?;
     Ok(updated)
 }
@@ -2397,8 +2368,12 @@ pub fn service_token_storage_stats() -> ServiceTokenStorageStats {
     load_service_token_storage_stats(&conn).unwrap_or_default()
 }
 
+/// Save how an action ended, or how it stands.
 pub fn record_action_event(event: &ProductActionEvent) -> rusqlite::Result<()> {
-    let conn = connect()?;
+    write_action_event(&*connect()?, event)
+}
+
+fn write_action_event(conn: &Connection, event: &ProductActionEvent) -> rusqlite::Result<()> {
     conn.execute(
         r#"
         INSERT INTO product_action_events (
@@ -2406,6 +2381,8 @@ pub fn record_action_event(event: &ProductActionEvent) -> rusqlite::Result<()> {
           status, remote_status, request_json, response_json, error, created_at
         )
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        ON CONFLICT(id) DO UPDATE SET status = excluded.status, error = excluded.error,
+          remote_status = excluded.remote_status, response_json = excluded.response_json
         "#,
         params![
             &event.id,
@@ -2641,14 +2618,22 @@ fn consume_approval_with_connection(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let current = load_approval(&tx, id)?;
     if let Some(approval) = &current {
-        if let ApprovalState::Consuming { claimed_at } = &approval.lifecycle {
+        // A result that nobody knew may become known later.
+        if let ApprovalState::Consuming { claimed_at }
+        | ApprovalState::Consumed {
+            claimed_at,
+            outcome: ApprovalConsumptionOutcome::Uncertain { .. },
+            ..
+        } = &approval.lifecycle
+        {
             let next = ApprovalState::Consumed {
                 claimed_at: claimed_at.clone(),
                 consumed_at: consumed_at.to_string(),
                 event_id: event_id.to_string(),
                 outcome,
             };
-            update_approval_state(&tx, id, "consuming", &next, consumed_at)?;
+            let current = approval.lifecycle.label();
+            update_approval_state(&tx, id, current, &next, consumed_at)?;
             record_approval_event(
                 &tx,
                 id,
@@ -3208,47 +3193,6 @@ pub fn release_pr_reservation(
     Ok(reservation)
 }
 
-pub fn release_reconciled_pr_reservation(
-    id: &str,
-    expected_pr_url: &str,
-    reason: &str,
-    updated_at: &str,
-) -> rusqlite::Result<bool> {
-    let mut conn = connect()?;
-    release_reconciled_pr_reservation_with_connection(
-        &mut conn,
-        id,
-        expected_pr_url,
-        reason,
-        updated_at,
-    )
-}
-
-fn release_reconciled_pr_reservation_with_connection(
-    conn: &mut Connection,
-    id: &str,
-    expected_pr_url: &str,
-    reason: &str,
-    updated_at: &str,
-) -> rusqlite::Result<bool> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let changed = tx.execute(
-        r#"
-        UPDATE pr_budget_reservations
-        SET status = 'released', reason = ?3, updated_at = ?4
-        WHERE id = ?1 AND status = 'committed' AND pr_url = ?2
-        "#,
-        params![id, expected_pr_url, reason, updated_at],
-    )?;
-    if changed > 0 {
-        if let Some(reservation) = load_pr_reservation(&tx, id)? {
-            record_pr_budget_event(&tx, &reservation, "reconciled_release", reason, updated_at)?;
-        }
-    }
-    tx.commit()?;
-    Ok(changed > 0)
-}
-
 /// A PR that GitHub reports as open still occupies its slot.
 pub fn renew_committed_pr_reservation(id: &str, now: &str) -> rusqlite::Result<()> {
     connect()?.execute(
@@ -3257,48 +3201,6 @@ pub fn renew_committed_pr_reservation(id: &str, now: &str) -> rusqlite::Result<(
         params![id, now, committed_pr_lease_days()],
     )?;
     Ok(())
-}
-
-pub fn release_pr_reservations_for_run(
-    product: &str,
-    run_id: &str,
-    reason: &str,
-    updated_at: &str,
-) -> rusqlite::Result<Vec<PrBudgetReservation>> {
-    let mut conn = connect()?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let ids = {
-        let mut stmt = tx.prepare(
-            r#"
-            SELECT id
-            FROM pr_budget_reservations
-            WHERE product_slug = ?1 AND run_id = ?2
-              AND status IN ('reserved', 'publishing', 'committed')
-            "#,
-        )?;
-        let rows = stmt
-            .query_map(params![product, run_id], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
-    };
-    tx.execute(
-        r#"
-        UPDATE pr_budget_reservations
-        SET status = 'released', reason = ?3, updated_at = ?4
-        WHERE product_slug = ?1 AND run_id = ?2
-          AND status IN ('reserved', 'publishing', 'committed')
-        "#,
-        params![product, run_id, reason, updated_at],
-    )?;
-    let mut released = Vec::with_capacity(ids.len());
-    for id in ids {
-        if let Some(reservation) = load_pr_reservation(&tx, &id)? {
-            record_pr_budget_event(&tx, &reservation, "released", reason, updated_at)?;
-            released.push(reservation);
-        }
-    }
-    tx.commit()?;
-    Ok(released)
 }
 
 pub fn default_product_pr_limit(product: &str) -> u32 {
@@ -4742,6 +4644,7 @@ fn invalid_datetime(index: usize, error: chrono::ParseError) -> rusqlite::Error 
 }
 
 fn migrate_schema(conn: &Connection) -> rusqlite::Result<()> {
+    operations::init_schema(conn)?;
     add_missing_column(
         conn,
         "first_stack_smoke_runs",
@@ -5281,73 +5184,42 @@ fn deserialize_approval_value<T: serde::de::DeserializeOwned>(
     })
 }
 
-fn load_action_events(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<ProductActionEvent>> {
-    let mut stmt = conn.prepare(
-        r#"
-        SELECT id, product_slug, action_id, action_label, method, path, target_url,
-               status, remote_status, request_json, response_json, error, created_at
-        FROM product_action_events
-        ORDER BY created_at DESC
-        LIMIT ?1
-        "#,
-    )?;
-    let rows = stmt.query_map([limit.clamp(1, 100)], |row| {
-        let request_json = row.get::<_, String>(9)?;
-        let response_json = row.get::<_, String>(10)?;
-        let remote_status = row.get::<_, Option<i64>>(8)?;
-        Ok(ProductActionEvent {
-            id: row.get(0)?,
-            product_slug: row.get(1)?,
-            action_id: row.get(2)?,
-            action_label: row.get(3)?,
-            method: row.get(4)?,
-            path: row.get(5)?,
-            target_url: row.get(6)?,
-            status: row.get(7)?,
-            remote_status: remote_status.map(|value| value as u16),
-            request_json: serde_json::from_str(&request_json).unwrap_or(serde_json::Value::Null),
-            response_json: serde_json::from_str(&response_json).unwrap_or(serde_json::Value::Null),
-            error: row.get(11)?,
-            created_at: row.get(12)?,
-        })
-    })?;
+const ACTION_EVENT_COLUMNS: &str = "id, product_slug, action_id, action_label, method, path,
+    target_url, status, remote_status, request_json, response_json, error, created_at";
 
+fn action_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProductActionEvent> {
+    let request_json = row.get::<_, String>(9)?;
+    let response_json = row.get::<_, String>(10)?;
+    let remote_status = row.get::<_, Option<i64>>(8)?;
+    Ok(ProductActionEvent {
+        id: row.get(0)?,
+        product_slug: row.get(1)?,
+        action_id: row.get(2)?,
+        action_label: row.get(3)?,
+        method: row.get(4)?,
+        path: row.get(5)?,
+        target_url: row.get(6)?,
+        status: row.get(7)?,
+        remote_status: remote_status.map(|value| value as u16),
+        request_json: serde_json::from_str(&request_json).unwrap_or(serde_json::Value::Null),
+        response_json: serde_json::from_str(&response_json).unwrap_or(serde_json::Value::Null),
+        error: row.get(11)?,
+        created_at: row.get(12)?,
+    })
+}
+
+fn load_action_events(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<ProductActionEvent>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {ACTION_EVENT_COLUMNS} FROM product_action_events
+         ORDER BY created_at DESC LIMIT ?1"
+    ))?;
+    let rows = stmt.query_map([limit.clamp(1, 100)], action_event_from_row)?;
     Ok(rows.flatten().collect())
 }
 
 fn load_action_event(conn: &Connection, id: &str) -> rusqlite::Result<Option<ProductActionEvent>> {
-    conn.query_row(
-        r#"
-        SELECT id, product_slug, action_id, action_label, method, path, target_url,
-               status, remote_status, request_json, response_json, error, created_at
-        FROM product_action_events
-        WHERE id = ?1
-        "#,
-        [id],
-        |row| {
-            let request_json = row.get::<_, String>(9)?;
-            let response_json = row.get::<_, String>(10)?;
-            let remote_status = row.get::<_, Option<i64>>(8)?;
-            Ok(ProductActionEvent {
-                id: row.get(0)?,
-                product_slug: row.get(1)?,
-                action_id: row.get(2)?,
-                action_label: row.get(3)?,
-                method: row.get(4)?,
-                path: row.get(5)?,
-                target_url: row.get(6)?,
-                status: row.get(7)?,
-                remote_status: remote_status.map(|value| value as u16),
-                request_json: serde_json::from_str(&request_json)
-                    .unwrap_or(serde_json::Value::Null),
-                response_json: serde_json::from_str(&response_json)
-                    .unwrap_or(serde_json::Value::Null),
-                error: row.get(11)?,
-                created_at: row.get(12)?,
-            })
-        },
-    )
-    .optional()
+    let sql = format!("SELECT {ACTION_EVENT_COLUMNS} FROM product_action_events WHERE id = ?1");
+    conn.query_row(&sql, [id], action_event_from_row).optional()
 }
 
 fn load_latest_first_stack_smoke_run(
@@ -5623,12 +5495,13 @@ mod tests {
         load_pr_reservation, load_product_overrides, load_service_token_storage_stats,
         load_suite_bootstrap_authority, load_suite_settings, load_work_item_by_id,
         propose_work_with_connection, record_approval_event, recover_interrupted_fleet_launches,
-        recover_interrupted_snapshot_cycles, release_reconciled_pr_reservation_with_connection,
-        replace_overrides, replace_repository_policies_with_connection,
-        reserve_pr_slot_with_connection, run_conductor_tick_with_connection,
-        update_fleet_launch_job_with_connection, update_mandate_with_connection,
-        write_suite_settings, FleetLaunchInsertOutcome, ServiceTokenStorageStats,
+        recover_interrupted_snapshot_cycles, replace_overrides,
+        replace_repository_policies_with_connection, reserve_pr_slot_with_connection,
+        run_conductor_tick_with_connection, update_fleet_launch_job_with_connection,
+        update_mandate_with_connection, write_suite_settings, FleetLaunchInsertOutcome,
+        ServiceTokenStorageStats,
     };
+    use super::{params, pr_outcomes, WorkOutcomeKind};
     use crate::conductor::{
         CapacityLimitingLayer, ConductorDecision, ConductorTickLifecycle, ConductorTickTrigger,
         FindingIngestionDisposition, FindingSource, MandateAutonomy, MandateConfig,
@@ -6504,37 +6377,61 @@ mod tests {
         )
         .expect("fixture should commit");
 
-        assert!(!release_reconciled_pr_reservation_with_connection(
-            &mut conn,
-            &reservation.id,
-            "https://github.com/patchhive/example/pull/43",
-            "closed",
-            "2026-08-02T12:00:00Z",
-        )
-        .expect("mismatched URL should be ignored"));
-        assert!(matches!(
-            load_pr_reservation(&conn, &reservation.id)
-                .expect("reservation should read")
-                .expect("reservation should exist")
-                .lifecycle,
-            PrReservationState::Committed { .. }
-        ));
+        let close = |conn: &mut Connection, url: &str| {
+            let closed = WorkOutcomeKind::ClosedUnmerged;
+            pr_outcomes::close(conn, &reservation.id, url, closed, "2026-08-02T12:00:00Z")
+        };
+        let state = |conn: &Connection| {
+            let count = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+            let slot = load_pr_reservation(conn, &reservation.id).unwrap().unwrap();
+            (
+                slot.lifecycle.label(),
+                count("SELECT COUNT(*) FROM hive_core_work_outcomes"),
+                pr_outcomes::pending(conn).unwrap().len(),
+            )
+        };
+        let other = "https://github.com/patchhive/example/pull/43";
+        assert!(!close(&mut conn, other).unwrap());
+        assert_eq!(state(&conn), ("committed", 0, 0));
 
-        assert!(release_reconciled_pr_reservation_with_connection(
-            &mut conn,
-            &reservation.id,
-            pr_url,
-            "closed",
-            "2026-08-02T12:01:00Z",
-        )
-        .expect("matching URL should release"));
-        assert!(matches!(
-            load_pr_reservation(&conn, &reservation.id)
-                .expect("reservation should read")
-                .expect("reservation should exist")
-                .lifecycle,
-            PrReservationState::Released { .. }
-        ));
+        // If the outcome cannot be saved, the slot is not freed either.
+        conn.execute_batch("CREATE TRIGGER stop BEFORE INSERT ON hive_core_work_outcomes BEGIN SELECT RAISE(ABORT, 'crash'); END")
+            .unwrap();
+        assert!(close(&mut conn, pr_url).is_err());
+        assert_eq!(state(&conn), ("committed", 0, 0));
+        conn.execute_batch("DROP TRIGGER stop").unwrap();
+
+        assert!(close(&mut conn, pr_url).unwrap());
+        assert_eq!(state(&conn), ("released", 1, 1));
+        assert!(!close(&mut conn, pr_url).unwrap(), "only once");
+        assert_eq!(pr_outcomes::backfill(&mut conn, "2026").unwrap(), 0);
+        assert_eq!(state(&conn), ("released", 1, 1));
+    }
+
+    #[test]
+    fn lost_outcomes_are_added_only_from_clear_evidence() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        let reasons = [
+            pr_outcomes::MERGED,
+            "RepoReaper observed pull request #2 as closed.",
+            // About another pull request of the same run.
+            "RepoReaper observed pull request #2 as merged.",
+            "Released by the operator.",
+        ];
+        for (index, reason) in reasons.iter().enumerate() {
+            let (id, number) = (format!("prr_{index}"), index + 1);
+            let slot = sample_reservation(&id, &format!("run_{index}"));
+            reserve_pr_slot_with_connection(&mut conn, &slot, 20, 14).unwrap();
+            conn.execute(
+                "UPDATE pr_budget_reservations SET status='released', reason=?1, pr_url=?2 WHERE id=?3",
+                params![reason, format!("https://github.com/patchhive/example/pull/{number}"), id],
+            )
+            .unwrap();
+        }
+        assert_eq!(pr_outcomes::backfill(&mut conn, "2026").unwrap(), 2);
+        assert_eq!(pr_outcomes::backfill(&mut conn, "2026").unwrap(), 0);
+        assert_eq!(pr_outcomes::pending(&conn).unwrap().len(), 1);
     }
 
     fn sample_reservation(id: &str, run_id: &str) -> PrBudgetReservation {

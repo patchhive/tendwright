@@ -248,28 +248,7 @@ pub async fn poll_prs(http: &Client, owner: Option<&str>) {
                 ],
             );
         }
-        if merged || state_label.eq_ignore_ascii_case("closed") {
-            let release = patchhive_product_core::hivecore_policy::release_pr_slots_for_run(
-                http,
-                &patchhive_product_core::hivecore_policy::PrRunReleaseRequest {
-                    product: "repo-reaper".into(),
-                    run_id: run_id.clone(),
-                    reason: format!(
-                        "RepoReaper observed pull request #{pr_number} as {}.",
-                        if merged { "merged" } else { "closed" }
-                    ),
-                },
-            )
-            .await;
-            if let Err(error) = release {
-                tracing::warn!(
-                    run_id,
-                    repository = repo,
-                    pr_number,
-                    "could not release HiveCore PR budget after closure: {error}"
-                );
-            }
-        }
+        // HiveCore frees the slot itself, together with the outcome.
         if merged {
             let issue_number: Option<i64> = get_conn()
                 .ok()

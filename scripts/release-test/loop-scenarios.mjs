@@ -25,6 +25,11 @@ async function dispatchUntil(world, item, request) {
   return { running };
 }
 const asked = ({ requests }) => requests.filter(line => line.startsWith("POST /v1/")).length;
+/** The one work item, once RepoReaper's end of it has reached HiveCore. */
+const settled = (world, state) => world.until(`work that is ${state}`, async () => {
+  const [{ lifecycle }] = await world.items();
+  return lifecycle.state === state && (state !== "dispatched" || lifecycle.receiving_run_id);
+});
 const PATCH = "AI writes the patch";
 const PULL = "POST /repos/acme/calc/pulls";
 
@@ -222,10 +227,38 @@ export const SCENARIOS = [
   },
   {
     name: "a pull request whose confirmation is lost",
-    issue: 106, should: "the open pull request must be tracked and keep its slot",
     setup: { ...calc, onPull: "lose" },
     act: world => loop(world),
-    today: { ...shipped, work: ["acme/calc issue:7: failed"], attempts: ["acme/calc #7: error"], slots: ["released"] },
+    today: shipped,
+  },
+  {
+    name: "a pull request that GitHub fails to create",
+    setup: { ...calc, onPull: "fail" },
+    async act(world) {
+      await loop(world);
+      assert.equal(world.git("git -C /forge/bot/calc.git branch --list 'reaper/*'"), "", "no branch may be left behind");
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: failed"], attempts: ["acme/calc #7: error"], slots: ["released"] },
+  },
+  {
+    name: "one of two pull requests from a run is closed",
+    setup: { repos: { "acme/calc": [seven, eight] } },
+    async act(world) {
+      const { id } = await world.mandate(); // It allows this owner more than one open pull request.
+      const { approval } = await world.hive("/products/repo-reaper/actions/run", {
+        payload: { target_repo: "acme/calc", target_selection_mode: "direct", max_issues: 2, hivecore_mandate_id: id },
+      });
+      await world.hive(`/approvals/${approval.id}/grant`, undefined, "POST");
+      await world.hive(`/approvals/${approval.id}/dispatch`, undefined, "POST");
+      await world.github({ close: 100, merged: false });
+      await world.reaper("/pr-tracking/refresh", {});
+      await world.until("the outcome", async () => (await world.items()).length === 1);
+    },
+    today: {
+      pulls: ["acme/calc closes #7, closed", "acme/calc closes #8, open"],
+      work: ["acme/calc https://github.com/acme/calc/pull/100: closed_unmerged"],
+      attempts: ["acme/calc #7: fixed", "acme/calc #8: fixed"], slots: ["committed", "released"], outcomes: ["closed_unmerged"],
+    },
   },
   {
     name: "a crash between approval and dispatch",
@@ -241,7 +274,6 @@ export const SCENARIOS = [
   },
   {
     name: "a crash while the patch is written",
-    issue: 158, should: "the work must be resumed, retried or marked as failed",
     setup: { ...calc, aiDelay: 60_000 },
     async act(world) {
       await world.mandate();
@@ -250,12 +282,15 @@ export const SCENARIOS = [
       await dispatchUntil(world, item, PATCH);
       await world.crash();
       assert.equal((await world.dispatch(item)).status, 409, "the approval was already used");
+      await settled(world, "failed");
+      const { lifecycle } = await world.item(item.id);
+      assert.equal(lifecycle.retryable, true, "nothing was published, so it may be tried again");
+      assert.match(lifecycle.reason, /RepoReaper stopped while it worked on this issue/);
     },
-    today: { ...nothing, work: ["acme/calc issue:7: awaiting_approval"], attempts: ["acme/calc #7: running"] },
+    today: { ...nothing, work: ["acme/calc issue:7: failed"], attempts: ["acme/calc #7: error"] },
   },
   {
     name: "a crash while GitHub creates the pull request",
-    issue: 159, should: "the open pull request must be found and tracked",
     setup: { ...calc, onPull: "hang" },
     async act(world) {
       await world.mandate();
@@ -263,8 +298,24 @@ export const SCENARIOS = [
       await world.grant(item);
       await dispatchUntil(world, item, PULL);
       await world.crash();
+      await settled(world, "dispatched");
+      await world.until("the slot", async () => (await world.hive("/pr-budgets")).reservations[0].lifecycle.state === "committed");
     },
-    today: { ...shipped, work: ["acme/calc issue:7: awaiting_approval"], attempts: ["acme/calc #7: running"], slots: ["publishing"] },
+    today: shipped,
+  },
+  {
+    name: "a crash after the push, before the pull request",
+    setup: { ...calc, onPull: "drop" },
+    async act(world) {
+      await world.mandate();
+      const { items: [item] } = await world.discover();
+      await world.grant(item);
+      await dispatchUntil(world, item, PULL);
+      await world.crash();
+      await settled(world, "failed");
+      assert.equal(world.git("git -C /forge/bot/calc.git branch --list 'reaper/*'"), "", "the branch would block the next attempt");
+    },
+    today: { ...nothing, work: ["acme/calc issue:7: failed"], attempts: ["acme/calc #7: error"], slots: ["released"] },
   },
   {
     name: "a merge while the suite is down",
@@ -279,18 +330,18 @@ export const SCENARIOS = [
     today: merged,
   },
   {
-    name: "a crash between freeing the slot and saving the outcome",
-    issue: 69, should: "the merge must still be recorded after the restart",
+    name: "a crash while the outcome is saved",
     setup: calc,
     async act(world) {
       await loop(world);
-      // The two writes are separate. Refusing the second one leaves what a crash there leaves.
+      // Refusing the outcome leaves what a crash there leaves.
       const stop = () => world.sql("CREATE TRIGGER stop BEFORE INSERT ON hive_core_work_outcomes BEGIN SELECT RAISE(ABORT, 'crash'); END");
       await world.crash({ whileDown: async () => { stop(); await world.github({ close: 100, merged: true }); } });
-      await world.until("the slot", async () => (await world.hive("/pr-budgets")).reservations[0].lifecycle.state === "released");
+      await world.until("the reconciler", async () => (await world.hive("/pr-budgets")).reconciliation.value?.state === "failed");
+      assert.equal((await world.hive("/pr-budgets")).reservations[0].lifecycle.state, "committed", "no slot without its outcome");
       await world.crash({ whileDown: () => world.sql("DROP TRIGGER stop") });
-      await world.until("the reconciler", async () => (await world.hive("/pr-budgets")).reconciliation.value?.state === "succeeded");
+      await world.until("the outcome", async () => (await world.items())[0].lifecycle.state === "completed");
     },
-    today: { ...merged, work: ["acme/calc issue:7: dispatched"], outcomes: [] },
+    today: merged,
   },
 ];

@@ -48,6 +48,7 @@ pub mod github;
 pub mod pipeline;
 pub mod pr_limit;
 pub mod readiness;
+pub mod recovery;
 pub mod review;
 pub mod routes;
 pub mod startup;
@@ -98,9 +99,9 @@ pub async fn init_runtime() -> Result<()> {
         tracing::warn!("RepoReaper agent secret migration failed: {err}");
     }
 
-    let orphans = db::recover_orphaned_runs();
-    if !orphans.is_empty() {
-        tracing::warn!("Recovered {} orphaned run(s): {:?}", orphans.len(), orphans);
+    let interrupted = recovery::after_restart()?;
+    if !interrupted.is_empty() {
+        tracing::warn!("The last stop interrupted {interrupted:?}");
     }
 
     let state = AppState::new();
@@ -116,7 +117,8 @@ pub async fn init_runtime() -> Result<()> {
     APP_STATE
         .set(state)
         .map_err(|_| anyhow::anyhow!("RepoReaper runtime initialized concurrently"))?;
-    tokio::spawn(startup::pr_poll_loop(http));
+    tokio::spawn(startup::pr_poll_loop(http.clone()));
+    tokio::spawn(recovery::start_loop(http));
     tokio::spawn(pr_reservation_commit_retry_loop(
         APP_STATE.get().expect("state set").http.clone(),
     ));
@@ -153,32 +155,20 @@ async fn pr_reservation_commit_retry_loop(http: reqwest::Client) {
                         );
                     }
                 }
-                Ok(Some(reservation)) => {
-                    let error = format!(
-                        "HiveCore returned reservation state '{}'",
-                        reservation.lifecycle.label()
-                    );
-                    if let Err(db_error) = db::record_pr_reservation_commit_failure(
+                // It answered, and the answer will not change.
+                Ok(other) => {
+                    let reason = match other {
+                        Some(slot) => format!("The slot is {}.", slot.lifecycle.label()),
+                        None => "HiveCore is no longer configured.".into(),
+                    };
+                    if let Err(db_error) = db::record_pr_reservation_rejected(
                         &commit.reservation_id,
                         &commit.pr_url,
-                        &error,
+                        &reason,
                     ) {
                         tracing::error!(
                             reservation_id = commit.reservation_id,
-                            "could not retain failed PR reservation retry evidence: {db_error:#}"
-                        );
-                    }
-                }
-                Ok(None) => {
-                    let error = "HiveCore is no longer configured";
-                    if let Err(db_error) = db::record_pr_reservation_commit_failure(
-                        &commit.reservation_id,
-                        &commit.pr_url,
-                        error,
-                    ) {
-                        tracing::error!(
-                            reservation_id = commit.reservation_id,
-                            "could not retain pending PR reservation retry evidence: {db_error:#}"
+                            "could not save that HiveCore rejected the PR reservation: {db_error:#}"
                         );
                     }
                 }

@@ -144,6 +144,11 @@ description = "Read a RepoReaper run detail."
 
 [[routes]]
 method = "GET"
+path = "/api/products/repo-reaper/runs/by-operation/{operation_id}"
+description = "Read how the run ended that a caller started with this operation id."
+
+[[routes]]
+method = "GET"
 path = "/api/products/repo-reaper/runs/{run_id}/artifacts"
 description = "Read durable ordered diagnostic artifacts for one RepoReaper run."
 
