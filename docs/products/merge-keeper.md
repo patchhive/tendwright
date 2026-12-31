@@ -321,6 +321,7 @@ Error codes:
 - Requires `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` to be configured.
 - Verifies `X-Hub-Signature-256` against the webhook secret.
 - Supported events: `pull_request` (opened, reopened, synchronize, ready_for_review, edited, closed), `pull_request_review` (submitted, edited, dismissed), `pull_request_review_comment` (created, edited, deleted), `pull_request_review_thread` (resolved, unresolved), `check_run` (created, completed, rerequested), `check_suite` (completed, rerequested).
+- A pull request that is no longer open is still assessed and saved, but nothing is published. Its last status and comment stay as they were. Reopening it publishes again.
 - Returns `{"triggered": true, "event": "...", "action": "...", "readiness": "ready|hold|blocked", "assessment": {...}}`.
 - Unsupported events return `{"triggered": false, ...}`.
 
@@ -427,7 +428,7 @@ The backend runs on `MERGE_KEEPER_PORT` (default 8050). No external database ser
 | Webhook returns `401` | Signature mismatch — `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` doesn't match the webhook secret configured in GitHub | Compare the webhook secret in GitHub repo settings with the `.env` value. |
 | Webhook returns `503` | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` is not configured | Set `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` in `.env`. |
 | Webhook returns `{"triggered": false}` | The webhook event/action is not in the supported list | Supported events: `pull_request` (opened/reopened/synchronize/ready_for_review/edited/closed), `pull_request_review` (submitted/edited/dismissed), `pull_request_review_comment` (created/edited/deleted), `pull_request_review_thread` (resolved/unresolved), `check_run` (created/completed/rerequested), `check_suite` (completed/rerequested). |
-| Assessment always returns `blocked` with `pr-closed` | The PR is closed (merged or closed without merge) | Verify the PR is in open state. |
+| Assessment always returns `blocked` with `pr-closed` | The PR is closed (merged or closed without merge) | Verify the PR is in open state. The verdict is only saved. GitHub keeps the last one from when the PR was open. |
 | Assessment always returns `hold` with `no-approval` | `MERGE_KEEPER_REQUIRE_APPROVAL` defaults to `true` and no reviewer has approved | Set `require_approval: false` in the request body, or set `MERGE_KEEPER_REQUIRE_APPROVAL=false` in `.env`. |
 | DB connection error on startup | SQLite path is not writable or directory doesn't exist | Ensure the directory for `MERGE_KEEPER_DB_PATH` exists and is writable. Default path is the current working directory. |
 | Health shows `"status": "degraded"` | Config errors or DB health check failed | Check `GET /startup/checks` for specific errors. Verify DB path and permissions. Ensure a GitHub token is configured. |
