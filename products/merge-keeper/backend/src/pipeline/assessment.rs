@@ -53,12 +53,19 @@ pub async fn run_github_pr_assessment(
         event: request.event,
         action: request.action,
     });
-    assessment.github_report = Some(if request.publish_report {
+    // A merge sends events too, and late checks and reviews follow it. The verdict from when
+    // the pull request was open stays on GitHub.
+    let open = context.pr.state == "open";
+    assessment.github_report = Some(if request.publish_report && open {
         github::publish_assessment_outcome(&state.http, &assessment).await
     } else {
         github::preview_assessment_outcome(
             &assessment,
-            "GitHub publish was skipped for this MergeKeeper run.",
+            if request.publish_report {
+                "This pull request is no longer open, so MergeKeeper left its report on GitHub as it was."
+            } else {
+                "GitHub publish was skipped for this MergeKeeper run."
+            },
         )
     });
     db::save_assessment(&assessment)
