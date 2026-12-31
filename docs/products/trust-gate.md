@@ -32,7 +32,7 @@ FailGuard remains cross-cutting: TrustGate can suggest candidates, but RepoMemor
    - **RepoMemory context** — testing expectations, hotspot history, failure patterns.
 5. Score and classify: any blocking finding → `block`; any warning finding → `warn`; otherwise → `safe`.
 6. Save the full review result to SQLite history.
-7. Publish back to GitHub (when configured): a maintained PR comment plus a status signal—a commit status for PATs or a native check run for GitHub App authentication.
+7. Publish back to GitHub (when configured): a maintained PR comment plus a status signal—a commit status for PATs or a native check run for GitHub App authentication. Both go to the repository that the PR is in, also for a PR from a fork. If only one of the two arrives, the report's state is `report_partial` and `delivered` is `false`. TrustGate only edits a comment that its own account wrote.
 8. Submit FailGuard candidates to RepoMemory for `warn` and `block` outcomes when RepoMemory is configured. A guardrail match or a RepoMemory that did not answer is not a new failure, so a review with no other finding submits nothing.
 
 GitHub review and signed-webhook actions publish their decision evidence

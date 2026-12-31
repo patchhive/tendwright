@@ -208,7 +208,10 @@ backend/src/
 4. **GitHub context attached** — trigger metadata (webhook event/action or manual) saved in assessment.
 5. **Report publish** — optionally publishes a maintained PR comment plus a
    status signal via `github::publish_assessment_outcome()`. GitHub App tokens
-   can create a check run; PATs fall back to a commit status.
+   can create a check run; PATs fall back to a commit status. Both go to the
+   repository that the PR is in, also for a PR from a fork. Reports for one PR
+   wait for each other, and MergeKeeper only edits a comment that its own
+   account wrote.
 6. **Persistence** — full `MergeAssessment` JSON stored in SQLite `merge_runs` table with indexed columns for history queries.
 
 ## API Endpoints
@@ -322,7 +325,8 @@ Error codes:
 - Verifies `X-Hub-Signature-256` against the webhook secret.
 - Supported events: `pull_request` (opened, reopened, synchronize, ready_for_review, edited, closed), `pull_request_review` (submitted, edited, dismissed), `pull_request_review_comment` (created, edited, deleted), `pull_request_review_thread` (resolved, unresolved), `check_run` (created, completed, rerequested), `check_suite` (completed, rerequested).
 - Returns `{"triggered": true, "event": "...", "action": "...", "readiness": "ready|hold|blocked", "assessment": {...}}`.
-- Unsupported events return `{"triggered": false, ...}`.
+- Unsupported events return `{"triggered": false, ...}`. So does MergeKeeper's own `check_run`, except when somebody asks GitHub to run it again (`rerequested`).
+- Nothing is published when GitHub already shows the same verdict for the same commit, or when a later event was faster. The assessment is saved, and `github_report.message` gives the reason. Manual runs with `publish_report` always publish.
 
 ### History & Overview
 

@@ -151,6 +151,24 @@ pub fn get_assessment(id: &str) -> Option<MergeAssessment> {
     Some(assessment)
 }
 
+/// The last assessment of a pull request that MergeKeeper tried to publish.
+pub fn last_published(repo: &str, pr_number: i64) -> Option<MergeAssessment> {
+    let payload = connect()
+        .ok()?
+        .query_row(
+            r#"
+            SELECT payload FROM merge_runs
+            WHERE repo = ?1 AND pr_number = ?2
+              AND json_extract(payload, '$.github_report.attempted')
+            ORDER BY rowid DESC LIMIT 1
+            "#,
+            params![repo, pr_number],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()?;
+    serde_json::from_str(&payload).ok()
+}
+
 pub fn report_publish_verified() -> bool {
     let Ok(conn) = connect() else {
         return false;

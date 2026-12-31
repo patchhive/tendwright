@@ -2,7 +2,7 @@ mod client;
 mod models;
 mod webhook;
 
-pub use client::GitHubPrClient;
+pub use client::{publish_turn, GitHubPrClient};
 pub use models::{
     GitHubCheckRunRequest, GitHubCheckRunResult, GitHubCheckRunSummary, GitHubCommitHealth,
     GitHubCommitStatusRequest, GitHubCommitStatusResult, GitHubManagedCommentResult,

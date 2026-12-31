@@ -20,7 +20,7 @@ ReviewBee fits into the PatchHive pipeline as the **review-feedback pressure** s
 4. **Cluster** — Consolidate repeated or related feedback from the same (category, path) pair into a single checklist item with evidence excerpts, comment counts, and reviewer names.
 5. **Estimate** — Use GitHub review-thread resolved/outdated flags and review states (APPROVED, CHANGES_REQUESTED, COMMENTED) to report each item as **open**, **resolved**, **mixed**, or to derive an overall PR status of **quiet**, **clear**, **resolved**, **follow-up**, or **attention**.
 6. **Persist** — Save the full review result to SQLite run history.
-7. **Publish** (optional) — Upsert a single maintained GitHub issue comment with the current checklist, using a hidden HTML marker (`<!-- patchhive-reviewbee-report -->`) to find and replace the previous version.
+7. **Publish** (optional) — Upsert a single maintained GitHub issue comment with the current checklist, using a hidden HTML marker (`<!-- patchhive-reviewbee-report -->`) to find and replace the previous version. The previous version must also be by the account that the token belongs to.
 8. **Refresh** (optional) — Process signed GitHub webhooks for `pull_request`, `pull_request_review`, `pull_request_review_comment`, and `pull_request_review_thread` events to auto-refresh analysis when review activity changes.
 
 ## Inputs
