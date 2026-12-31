@@ -17,6 +17,38 @@ pub struct RepoMemoryContextRequest {
     pub diff_summary: String,
     #[serde(default = "default_context_limit")]
     pub limit: u32,
+    /// The change this is about. FailGuard keeps one outcome record for each. Leave it out
+    /// when there is no change yet, or when the request is only a trial.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<ChangeIdentity>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ChangeIdentity {
+    /// The same value as `incident_ref` in a [`FailGuardCandidateRequest`].
+    pub change_ref: String,
+    /// The commit that was checked. Leave it empty unless `changed_paths` is complete,
+    /// deleted and renamed files included.
+    #[serde(default)]
+    pub revision: String,
+    #[serde(default)]
+    pub title: String,
+}
+
+/// What became of a pull request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeResult {
+    Merged,
+    ClosedUnmerged,
+    Reopened,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangeResultRequest {
+    pub repo: String,
+    pub change_ref: String,
+    pub result: ChangeResult,
 }
 
 fn default_context_limit() -> u32 {
@@ -258,4 +290,31 @@ pub async fn submit_failguard_candidate(
         .context("Could not decode RepoMemory FailGuard candidate response")?;
 
     Ok(Some(parsed))
+}
+
+/// Tells FailGuard what became of a pull request. `None` when RepoMemory is not connected,
+/// otherwise how many outcome records there are for it.
+pub async fn report_change_result(
+    client: &Client,
+    request: &ChangeResultRequest,
+) -> Result<Option<u64>> {
+    let Some(base_url) = repo_memory_url() else {
+        return Ok(None);
+    };
+    let mut http = client
+        .post(format!("{base_url}/failguard/changes/result"))
+        .json(request);
+    if let Some(auth) = repo_memory_auth() {
+        http = auth.apply(http);
+    }
+    let response = http.send().await.context("could not reach RepoMemory")?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(anyhow!("RepoMemory answered HTTP {status}"));
+    }
+    let answer: serde_json::Value = response
+        .json()
+        .await
+        .context("RepoMemory returned a malformed answer")?;
+    Ok(Some(answer["records"].as_u64().unwrap_or(0)))
 }

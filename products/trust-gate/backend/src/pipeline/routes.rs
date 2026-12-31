@@ -6,9 +6,14 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use patchhive_product_core::contract;
+use patchhive_product_core::{
+    contract,
+    repo_memory::{report_change_result, ChangeResult, ChangeResultRequest},
+};
 use patchhive_trust_gate_engine::{
-    failguard::publish_failguard_candidate, review::review_diff, rules::build_rule_packs,
+    failguard::publish_failguard_candidate,
+    review::{review_diff, try_diff},
+    rules::build_rule_packs,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -104,19 +109,21 @@ pub async fn review(
     }
 
     let rules = resolve_rules(&repo, body.rules)?;
+    let ai_source = normalize_ai_source(&body.ai_source, "manual");
+    if body.dry_run {
+        let review = try_diff(&state.http, &repo, &body.diff, &ai_source, rules).await;
+        return Ok(Json(review));
+    }
     let review = review_diff(
         &state.http,
         &repo,
         &body.diff,
-        &normalize_ai_source(&body.ai_source, "manual"),
+        &ai_source,
         rules,
         "manual",
         None,
     )
     .await;
-    if body.dry_run {
-        return Ok(Json(review));
-    }
     crate::db::save_review(&review).map_err(|err| {
         api_error(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -201,6 +208,17 @@ pub async fn github_webhook(
     }
 
     let action = payload["action"].as_str().unwrap_or("").to_string();
+    if let Some(result) = change_result(&payload) {
+        let reported = report_result(&state.http, &payload, result).await;
+        // A reopened pull request still has to be reviewed.
+        if result == ChangeResult::Reopened {
+            if let Err((_, Json(error))) = reported {
+                tracing::warn!("{error}");
+            }
+        } else {
+            reported?;
+        }
+    }
     let supported = matches!(
         action.as_str(),
         "opened" | "reopened" | "synchronize" | "ready_for_review"
@@ -247,6 +265,45 @@ pub async fn github_webhook(
         "triggered": true, "event": event, "action": action,
         "recommendation": review.recommendation, "review": review,
     })))
+}
+
+/// What a pull_request event says about the outcome of the pull request.
+fn change_result(payload: &Value) -> Option<ChangeResult> {
+    match payload["action"].as_str()? {
+        "closed" if payload["pull_request"]["merged"].as_bool()? => Some(ChangeResult::Merged),
+        "closed" => Some(ChangeResult::ClosedUnmerged),
+        "reopened" => Some(ChangeResult::Reopened),
+        _ => None,
+    }
+}
+
+/// An error makes GitHub show a failed delivery, which can be sent again.
+async fn report_result(
+    client: &reqwest::Client,
+    payload: &Value,
+    result: ChangeResult,
+) -> Result<(), ApiError> {
+    let text = |value: &Value| value.as_str().unwrap_or("").to_string();
+    let request = ChangeResultRequest {
+        repo: text(&payload["repository"]["full_name"]),
+        change_ref: text(&payload["pull_request"]["html_url"]),
+        result,
+    };
+    if request.repo.is_empty() || request.change_ref.is_empty() {
+        return Err(api_error(
+            axum::http::StatusCode::BAD_REQUEST,
+            "Webhook payload was missing the repository or the pull request address.",
+        ));
+    }
+    report_change_result(client, &request)
+        .await
+        .map(|_| ())
+        .map_err(|err| {
+            api_error(
+                axum::http::StatusCode::BAD_GATEWAY,
+                format!("FailGuard did not record the pull request's result: {err}"),
+            )
+        })
 }
 
 pub async fn history() -> Result<Json<Value>, ApiError> {

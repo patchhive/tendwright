@@ -389,6 +389,15 @@ pub async fn context(Json(request): Json<ContextRequest>) -> JsonResult<ContextR
         &request.diff_summary,
         request.limit.max(1) as usize,
     );
+    super::outcomes::observe_change(
+        &repo,
+        &consumer,
+        request.change.as_ref(),
+        &guardrails,
+        &request.changed_paths,
+        &super::failguard::guardrail_context_text(&request.task_summary, &request.diff_summary),
+    )
+    .map_err(internal_error)?;
     let guardrails = super::failguard::match_failguard_guardrails(
         guardrails,
         &repo,

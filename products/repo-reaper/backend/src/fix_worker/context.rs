@@ -223,6 +223,7 @@ pub async fn load_enriched_issue_context(
             ),
             diff_summary: issue_ctx.chars().take(1200).collect::<String>(),
             limit: 5,
+            change: None,
         },
     )
     .await

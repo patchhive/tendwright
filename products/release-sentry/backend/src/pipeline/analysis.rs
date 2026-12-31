@@ -142,6 +142,7 @@ pub(super) async fn build_release_readiness(
                 branch
             ),
             limit: 6,
+            change: None,
         },
     )
     .await

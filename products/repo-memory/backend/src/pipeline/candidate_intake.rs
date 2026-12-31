@@ -121,13 +121,13 @@ fn take_in(
     let Some(existing) = existing else {
         db::save_failguard_candidate(&incoming)?;
         db::record_failguard_incident(&incoming.id, incident)?;
-        record_recurrence(&incoming)?;
+        record_recurrence(&incoming, incident)?;
         return Ok((incoming, Intake::Queued));
     };
 
     let new_incident = db::record_failguard_incident(&existing.id, incident)?;
     if new_incident {
-        record_recurrence(&incoming)?;
+        record_recurrence(&incoming, incident)?;
     }
     let mut updated = existing.clone();
     updated.last_seen_at = incoming.last_seen_at.clone();
@@ -165,9 +165,10 @@ fn take_in(
     Ok((updated, intake))
 }
 
-fn record_recurrence(incoming: &FailGuardCandidate) -> rusqlite::Result<()> {
+fn record_recurrence(incoming: &FailGuardCandidate, incident: &str) -> rusqlite::Result<()> {
     if incoming.recurrence_of.is_empty() {
         return Ok(());
     }
+    super::outcomes::note_repeat(incoming, incident)?;
     db::record_failguard_recurrence(&incoming.recurrence_of, &incoming.last_seen_at)
 }

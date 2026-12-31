@@ -281,7 +281,8 @@ Each returned match receives a unique match ID and records:
 - matched paths and terms; and
 - match time.
 
-The guardrail maintains `match_count` and `last_matched_at` as usage signals.
+The guardrail maintains `match_count` and `last_matched_at` as usage signals. They rise
+with every check. `outcomes` counts changes, by state.
 `recurrence_count` and `last_recurred_at` are updated only when a matching bad
 outcome is submitted after promotion. HiveCore can surface both without
 misrepresenting a guardrail match as a repeated failure.
@@ -299,6 +300,9 @@ authentication unless otherwise noted.
 | `POST` | `/failguard/candidates/:id/dismiss` | Dismiss an open candidate with a resolution note. |
 | `POST` | `/failguard/candidates/:id/reopen` | Put a dismissed candidate back in the review queue. |
 | `POST` | `/failguard/candidates/:id/interpret` | Retry bounded AI interpretation for an open candidate. |
+| `GET` | `/failguard/outcomes` | List outcome records and their counts; supports `repo`, `guardrail_id`, and bounded `limit`. |
+| `POST` | `/failguard/outcomes/:id` | Record a person's decision: `state` and an optional `note`. Refuses service tokens. |
+| `POST` | `/failguard/changes/result` | Record that a pull request was `merged`, `closed_unmerged` or `reopened`. |
 | `POST` | `/failguard/simulate` | Show which reviewed changes a lesson would have applied to. Saves nothing. |
 | `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
@@ -372,31 +376,52 @@ matching. It records no match and changes no count.
 In Tendwright the two products find each other. A standalone RepoMemory needs
 `PATCHHIVE_TRUST_GATE_URL` and `PATCHHIVE_TRUST_GATE_SERVICE_TOKEN`.
 
-## Planned: outcomes
+## Outcomes
 
-None of this is built. Today a match is recorded without what happened next.
-
-Each lesson keeps one record per change, however often the change is checked. The
-record holds one state:
+A match only says that a lesson may apply. Each lesson keeps one outcome record per
+change, however often the change is checked. A change is a pull request, or the text of a
+pasted diff. The record holds one state:
 
 | State | Meaning | Decided by |
 | --- | --- | --- |
 | `matched` | The lesson may apply. Nothing else is known yet | FailGuard |
-| `compliant` | The change already follows the lesson | An exact check or a person |
-| `intervention` | The change needed correction | An exact check or a person |
-| `corrected` | The revised change passed | The same check, or a person |
-| `abandoned` | The change was dropped after an intervention | The pull request's result |
-| `overridden` | A person let the change through anyway | A person |
+| `compliant` | The change already follows the lesson | A person |
+| `intervention` | The change needs correction | A person |
+| `corrected` | A later commit no longer touches the lesson's files, or the fix was checked | The next check, or a person |
+| `abandoned` | The change was dropped after an intervention | The pull request's result, or a person |
+| `overridden` | The change was let through anyway | A person |
 | `false_positive` | The lesson did not belong here | A person |
+| `missed` | The failure came back in a change the lesson did not match | A TrustGate report |
 
-- A record stays `matched` until there is evidence. It never counts as a success.
-- AI may propose a state. It never sets one.
-- A repeat that no lesson matched is a miss. It is recorded from outcome evidence,
-  because there is no match to attach it to.
+- A record stays `matched` until there is evidence. It never counts as a success, and a
+  merge alone changes nothing.
+- No service can choose a state: the decision route refuses service tokens. AI never
+  sets one.
+- The next check corrects an `intervention` only when it sees another commit. The file
+  coming back opens the intervention again.
+- New commits that still match take back `compliant`, and a `corrected` that a person
+  chose, because nobody has looked at them.
+- `missed` is counted apart from the matches. It covers only repeats that TrustGate
+  reports with the same title in the same part of the repository, so the real number can
+  be higher.
+- Records start with the version that added them. Older matches did not name their
+  change, so they are not converted.
+
+Where records come from:
+
+- TrustGate reviews name their change. A dry run does not.
+- MergeKeeper names the pull request but not the commit, because its file list leaves out
+  deleted files. It can create a record and cannot correct one.
+- RepoReaper asks for advice before a change exists, and ReleaseSentry covers a release,
+  so neither creates a record.
+- TrustGate's GitHub webhook passes on that a pull request was merged, closed or
+  reopened. Without the webhook that stays unknown.
+- A patch that was reviewed as a pasted diff and later opened as a pull request counts as
+  two changes.
 
 ## Remaining work
 
-- Build the outcomes described above.
+- Decide `compliant` and `intervention` with exact checks, once lessons can carry them.
 - Add ReviewBee, reverted-PR, incident, and release-failure producers when their
   evidence contracts are mature.
 - Give HiveCore a suite view of candidates, guardrails, matches, recurrences,

@@ -6,7 +6,11 @@ use anyhow::{Context, Result};
 use patchhive_product_core::trust_gate::{ReviewedChange, ReviewedChanges};
 use rusqlite::{params, Connection};
 
-use crate::{diff::parse_diff, failguard::incident_ref, models::ReviewResult};
+use crate::{
+    diff::parse_diff,
+    failguard::incident_ref,
+    models::{GitHubReviewContext, ReviewResult},
+};
 
 /// Every saved review holds a whole diff, so only the newest ones are read.
 pub const REVIEW_LIMIT: usize = 500;
@@ -49,16 +53,11 @@ pub fn reviewed_changes(conn: &Connection, repo: &str, limit: usize) -> Result<R
 }
 
 fn as_change(review: ReviewResult, incident_ref: String, paths: Vec<String>) -> ReviewedChange {
-    let (title, url) = match review.github {
-        Some(github) => (
-            format!("#{} {}", github.pr_number, github.pr_title)
-                .trim()
-                .to_string(),
-            github.pr_url,
-        ),
-        None if review.ai_source == "manual" => ("Pasted diff".into(), String::new()),
-        None => (format!("Diff from {}", review.ai_source), String::new()),
-    };
+    let title = change_title(&review.ai_source, review.github.as_ref());
+    let url = review
+        .github
+        .map(|github| github.pr_url)
+        .unwrap_or_default();
     ReviewedChange {
         incident_ref,
         title,
@@ -68,6 +67,16 @@ fn as_change(review: ReviewResult, incident_ref: String, paths: Vec<String>) -> 
         recommendation: review.recommendation,
         paths,
         earlier_paths: Vec::new(),
+    }
+}
+
+pub fn change_title(ai_source: &str, github: Option<&GitHubReviewContext>) -> String {
+    match github {
+        Some(github) => format!("#{} {}", github.pr_number, github.pr_title)
+            .trim()
+            .to_string(),
+        None if ai_source == "manual" => "Pasted diff".into(),
+        None => format!("Diff from {ai_source}"),
     }
 }
 
@@ -82,11 +91,7 @@ fn changed_paths(diff: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        models::{GitHubReviewContext, RepoRuleSet},
-        review::review_diff,
-        store,
-    };
+    use crate::{models::RepoRuleSet, review::review_diff, store};
 
     fn diff(path: &str) -> String {
         format!(

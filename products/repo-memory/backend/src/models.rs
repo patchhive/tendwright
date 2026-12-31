@@ -226,6 +226,9 @@ pub struct OverviewPayload {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContextRequest {
+    /// The change this is about, so that its outcome can be recorded.
+    #[serde(default)]
+    pub change: Option<patchhive_product_core::repo_memory::ChangeIdentity>,
     pub repo: String,
     #[serde(default = "default_context_consumer")]
     pub consumer: String,
@@ -456,6 +459,9 @@ pub struct FailGuardGuardrail {
     pub last_matched_at: String,
     pub recurrence_count: u32,
     pub last_recurred_at: String,
+    /// How many changes are in each outcome state. Filled in when guardrails are listed.
+    #[serde(default)]
+    pub outcomes: crate::db::OutcomeCounts,
     pub created_at: String,
     pub updated_at: String,
 }

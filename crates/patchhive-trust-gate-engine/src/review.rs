@@ -2,7 +2,7 @@
 
 use chrono::Utc;
 use patchhive_product_core::repo_memory::{
-    fetch_repo_memory_context, RepoMemoryContextRequest, RepoMemoryContextResponse,
+    fetch_repo_memory_context, ChangeIdentity, RepoMemoryContextRequest, RepoMemoryContextResponse,
 };
 use tracing::warn;
 use uuid::Uuid;
@@ -11,11 +11,13 @@ use crate::models::{
     FileAssessment, GitHubReviewContext, RepoRuleSet, ReviewMetricSummary, ReviewResult,
 };
 
+use crate::changes::change_title;
 use crate::diff::{
     clamp_score, is_docs_only_path, is_generated_path, limit_examples, make_finding,
     matching_patterns, parse_diff, path_policy_note, summarize_diff_for_memory,
     summarize_review_task,
 };
+use crate::failguard::change_ref;
 
 /// Saved with every review, so that an old verdict can be explained later.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -128,19 +130,16 @@ pub async fn review_diff(
     source_kind: &str,
     github_context: Option<GitHubReviewContext>,
 ) -> ReviewResult {
-    let patches = parse_diff(diff);
-    let request = RepoMemoryContextRequest {
-        repo: repo.to_string(),
-        consumer: "trust-gate".into(),
-        changed_paths: patches
-            .iter()
-            .flat_map(|patch| patch.paths().map(String::from))
-            .collect(),
-        task_summary: summarize_review_task(repo, ai_source, source_kind, github_context.as_ref()),
-        diff_summary: summarize_diff_for_memory(&patches),
-        limit: 5,
+    let change = ChangeIdentity {
+        change_ref: change_ref(diff, github_context.as_ref()),
+        revision: github_context
+            .as_ref()
+            .map(|github| github.head_sha.clone())
+            .unwrap_or_default(),
+        title: change_title(ai_source, github_context.as_ref()),
     };
-    let repo_memory = fetch_repo_memory_context(client, &request).await;
+    let task = summarize_review_task(repo, ai_source, source_kind, github_context.as_ref());
+    let repo_memory = ask_repo_memory(client, repo, diff, task, Some(change)).await;
     judge(
         repo,
         diff,
@@ -150,6 +149,42 @@ pub async fn review_diff(
         github_context,
         repo_memory,
     )
+}
+
+/// The same verdict for a diff that is only tried, so it leaves no outcome record.
+pub async fn try_diff(
+    client: &reqwest::Client,
+    repo: &str,
+    diff: &str,
+    ai_source: &str,
+    rules: RepoRuleSet,
+) -> ReviewResult {
+    let task = summarize_review_task(repo, ai_source, "manual", None);
+    let repo_memory = ask_repo_memory(client, repo, diff, task, None).await;
+    judge(repo, diff, ai_source, rules, "manual", None, repo_memory)
+}
+
+async fn ask_repo_memory(
+    client: &reqwest::Client,
+    repo: &str,
+    diff: &str,
+    task_summary: String,
+    change: Option<ChangeIdentity>,
+) -> RepoMemoryAnswer {
+    let patches = parse_diff(diff);
+    let request = RepoMemoryContextRequest {
+        repo: repo.to_string(),
+        consumer: "trust-gate".into(),
+        changed_paths: patches
+            .iter()
+            .flat_map(|patch| patch.paths().map(String::from))
+            .collect(),
+        task_summary,
+        diff_summary: summarize_diff_for_memory(&patches),
+        limit: 5,
+        change,
+    };
+    fetch_repo_memory_context(client, &request).await
 }
 
 /// The verdict on a change, from nothing but what is passed in.
