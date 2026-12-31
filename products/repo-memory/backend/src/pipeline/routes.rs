@@ -522,6 +522,7 @@ pub async fn ingest(
         ));
     }
 
+    let _working = patchhive_product_core::activity::begin("repo-memory", Some(&params.repo));
     let pulls = github::fetch_merged_pull_requests(
         &state.http,
         &params.repo,

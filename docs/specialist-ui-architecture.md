@@ -26,12 +26,21 @@ Two shared pages exist while the products are rebuilt one by one:
 
 - `ProductPage` is the Honeycomb page: a hero with the wave, figures, sections in the
   sidebar, history, checks and scan settings. MergeKeeper uses it. A product gives it a
-  config with its text, form and tiles, and its own `Workspace`.
+  config with its text, form and tiles, and its own `Workspace`. A product that works on one
+  repository at a time gets a repository selector in the top bar. It narrows the lists and
+  opens that repository's newest run. In Tendwright the choice follows from page to page.
 - `IntegratedProductApp` is the earlier page. The other products keep it until they are
   rebuilt. Both take their data from the same `useProductApp` hook.
 
 Products with a genuinely different workflow may compose the same `ProductShell`,
 controls, history, list, timeline, and diagnostics primitives directly.
+
+## Showing that a product is working
+
+A specialist calls `patchhive_product_core::activity::begin` where its main job starts, and
+keeps the value it gets until the job ends. While it does, its cell on Tendwright's front page
+moves, and the job is counted and listed as running. Only real work may do this. With reduced
+motion the cell stays lit and still.
 
 ## Sidebar
 

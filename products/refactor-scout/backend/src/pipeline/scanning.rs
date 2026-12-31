@@ -124,7 +124,10 @@ pub async fn build_scan_result_for_input(
     repo_path: &str,
     max_files: u32,
 ) -> Result<RefactorScanResult> {
-    if let Some(target) = github_repo_target_for_input(repo_path) {
+    let target = github_repo_target_for_input(repo_path);
+    let label = target.as_ref().map(GitHubRepoTarget::label);
+    let _working = patchhive_product_core::activity::begin("refactor-scout", label.as_deref());
+    if let Some(target) = target {
         return build_github_scan_result(target, max_files).await;
     }
 

@@ -203,6 +203,7 @@ pub async fn scan_github_findings(
         return Err(api_error(StatusCode::FORBIDDEN, decision.reason));
     }
 
+    let _working = patchhive_product_core::activity::begin("vuln-triage", Some(repo));
     let result = build_scan_result(
         &state,
         repo,

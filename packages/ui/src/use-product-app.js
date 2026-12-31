@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NO_HISTORY_READ, historyNotice, historyReadFailed, historyWasRead, knownMetric } from "./history-read.js";
+import { inRepository, useRepositoryChoice } from "./repository-choice.js";
+import { IN_TENDWRIGHT } from "./tendwright.js";
 import { useSavedDashboardViews } from "./workspace.jsx";
 
 function parseError(data, fallback) {
@@ -20,26 +22,30 @@ function githubStatusLabel(health, prefix = false) {
 
 /**
  * Everything a standard product page knows and does: its runs, its form, its lists and
- * its links. The page only has to draw it.
+ * its links. The page only has to draw it. With `picksRepository` its lists keep to the
+ * repository that someone chose.
  */
-export function useProductApp({ apiBase, config, fetcher }) {
+export function useProductApp({ apiBase, config, fetcher, picksRepository = false }) {
   const storagePrefix = `${config.productKey}.v3`;
   const dashboardDefaultView = config.dashboard?.defaultView || { sort: "default" };
   const inputRef = useRef(null);
+  const lastChoice = useRef("");
   const initialRunId = useRef(typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("run") || "");
   const tabs = [{ id: "workspace", label: config.workspaceLabel }, { id: "history", label: "History" }, ...(config.extraTabs || []).map(({ id, label }) => ({ id, label })), { id: "checks", label: "Checks" }, { id: "sources", label: "Sources" }];
   const [activeTab, setActiveTab] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
     return tabs.some((tab) => tab.id === requested) ? requested : localStorage.getItem(`${storagePrefix}.tab`) || "workspace";
   });
+  const [repository, setRepository] = useRepositoryChoice(!picksRepository ? null : IN_TENDWRIGHT ? undefined : `${storagePrefix}.repository`);
   const [form, setForm] = useState(() => ({
     ...config.defaultForm,
-    ...(config.requiresRepo === false ? {} : { repo: localStorage.getItem(`${storagePrefix}.repo`) || config.defaultForm.repo || "" }),
+    ...(config.requiresRepo === false ? {} : { repo: repository || localStorage.getItem(`${storagePrefix}.repo`) || config.defaultForm.repo || "" }),
   }));
   const [health, setHealth] = useState({});
   const [checks, setChecks] = useState([]);
   const [overview, setOverview] = useState({ counts: {} });
-  const [history, setHistory] = useState([]);
+  const [allHistory, setHistory] = useState([]);
+  const history = useMemo(() => (repository ? allHistory.filter((entry) => inRepository(entry.repo, repository)) : allHistory), [allHistory, repository]);
   const [historyRead, setHistoryRead] = useState(NO_HISTORY_READ);
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -56,6 +62,14 @@ export function useProductApp({ apiBase, config, fetcher }) {
     storageKey: `${storagePrefix}.history-dashboard`,
     defaultView: config.historyDashboard?.defaultView || { sort: "newest" },
   });
+
+  function show(loaded) {
+    setResult(loaded);
+    setSelected(null);
+    setForm((current) => ({ ...current, ...config.formFromResult?.(loaded) }));
+    // A link or a new run can be about another repository than the chosen one.
+    if (picksRepository && repository && loaded.repo && !inRepository(loaded.repo, repository)) setRepository(loaded.repo);
+  }
 
   async function refresh(loadLatest = false) {
     setLoading(true);
@@ -77,12 +91,10 @@ export function useProductApp({ apiBase, config, fetcher }) {
       setHistory(list);
       setHistoryRead(historyWasRead(nextHistory.response));
       const requestedRunId = initialRunId.current;
-      const resultId = requestedRunId || ((loadLatest || !result) ? list[0]?.id : "");
+      const resultId = requestedRunId || ((loadLatest || !result) ? list.find((entry) => inRepository(entry.repo, repository))?.id : "");
       if (resultId) {
         const loaded = await readJson(await fetcher(`${apiBase}/history/${encodeURIComponent(resultId)}`));
-        setResult(loaded);
-        setSelected(null);
-        setForm((current) => ({ ...current, ...config.formFromResult?.(loaded) }));
+        show(loaded);
         initialRunId.current = "";
       }
     } catch (err) {
@@ -127,10 +139,8 @@ export function useProductApp({ apiBase, config, fetcher }) {
     try {
       const actionPath = typeof config.actionPath === "function" ? config.actionPath(form, health) : config.actionPath;
       const next = await readJson(await fetcher(`${apiBase}${actionPath}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(config.serialize(form, health)) }));
-      setResult(next);
-      setSelected(null);
+      show(next);
       if (activeTab !== "history") setActiveTab("workspace");
-      setForm((current) => ({ ...current, ...config.formFromResult?.(next) }));
       await refresh(false);
     } catch (err) {
       setError(err.message || `${config.name} could not run.`);
@@ -142,13 +152,36 @@ export function useProductApp({ apiBase, config, fetcher }) {
   async function load(id) {
     try {
       const loaded = await readJson(await fetcher(`${apiBase}/history/${encodeURIComponent(id)}`));
-      setResult(loaded);
-      setSelected(null);
-      setForm((current) => ({ ...current, ...config.formFromResult?.(loaded) }));
+      show(loaded);
       setActiveTab("workspace");
     } catch (err) {
       setError(err.message || "Could not load that run.");
     }
+  }
+
+  /** Keep to one repository, and open its newest run. An empty name stands for all of them. */
+  async function chooseRepository(name) {
+    lastChoice.current = name;
+    setRepository(name);
+    if (!name || inRepository(result?.repo, name)) return;
+    const newest = allHistory.find((entry) => inRepository(entry.repo, name));
+    setResult(null);
+    setSelected(null);
+    setError("");
+    setForm({ ...config.defaultForm, repo: name });
+    if (!newest) return;
+    try {
+      const loaded = await readJson(await fetcher(`${apiBase}/history/${encodeURIComponent(newest.id)}`));
+      if (lastChoice.current === name) show(loaded);
+    } catch (err) {
+      setError(err.message || "Could not load that run.");
+    }
+  }
+
+  function enterRepository() {
+    setForm({ ...config.defaultForm, repo: "" });
+    setActiveTab("sources");
+    setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   const rawItems = config.items(result);
@@ -203,9 +236,9 @@ export function useProductApp({ apiBase, config, fetcher }) {
   const open = (item) => setSelected({ ...item, runId: result?.id, runCreatedAt: result?.created_at });
 
   return {
-    activeTab, canRun, checks, connectionLabel, connectionName, connectionValue, dashboard, dashboardFilters, error, filtered,
+    activeTab, allHistory, canRun, chooseRepository, checks, connectionLabel, connectionName, connectionValue, dashboard, dashboardFilters, enterRepository, error, filtered,
     filteredHistory, form, formFields, health, hero, hiddenQueueCount, history, historyDashboard, historyFilters, historyQuery, historyRead, inputRef,
-    items, load, loading, metrics, notice, overview, priorityItems, query, queueTotal, queueTotalLabel, refresh,
+    items, load, loading, metrics, notice, overview, priorityItems, query, queueTotal, queueTotalLabel, refresh, repository,
     result, run, running, selected, setActiveTab, setError, setForm, setHistoryQuery, setQuery, setSelected, showAllQueueItems, status, tabs,
     targetLabel, open,
   };

@@ -3,6 +3,7 @@
 
 use axum::{extract::State, Json};
 use patchhive_product_core::{
+    activity::{self, Job},
     approvals::{ApprovalRecord, ApprovalState},
     contract::{ProductRunSummary, RunLifecycleStatus},
     hivecore_kernel::{PauseLifecycle, PauseTarget},
@@ -29,6 +30,8 @@ pub struct Home {
     /// When the products were last asked.
     observed_at: Option<String>,
     products: Vec<HomeProduct>,
+    /// The jobs that run at this moment, oldest first.
+    working: Vec<Job>,
     /// The newest runs of every product, newest first.
     runs: Vec<HomeRun>,
     approvals: Readable<Vec<HomeApproval>>,
@@ -54,6 +57,8 @@ struct HomeRun {
     lifecycle_status: RunLifecycleStatus,
     title: String,
     summary: String,
+    /// Empty when the run is not about one repository.
+    repository: Option<String>,
     created_at: String,
 }
 
@@ -97,6 +102,7 @@ pub async fn home(State(state): State<AppState>) -> Json<ApiEnvelope<Home>> {
     Json(ok(Home {
         observed_at,
         products: items.iter().map(home_product).collect(),
+        working: activity::current(),
         runs,
         approvals: readable("approvals", db::approvals(100)).map(waiting_approvals),
         messages: readable("maintainer messages", load_engagements(200)).map(waiting_messages),
@@ -141,8 +147,21 @@ fn home_run(product: &str, run: &ProductRunSummary) -> HomeRun {
         lifecycle_status: run.lifecycle_status.clone(),
         title: run.title.clone(),
         summary: run.summary.clone(),
+        repository: repository_of(run),
         created_at: run.created_at.clone(),
     }
+}
+
+fn repository_of(run: &ProductRunSummary) -> Option<String> {
+    ["repo", "repository", "target_repo"]
+        .iter()
+        .find_map(|key| run.raw.get(key)?.as_str())
+        .filter(|name| {
+            let mut parts = name.split('/');
+            let named = |part: Option<&str>| part.is_some_and(|part| !part.trim().is_empty());
+            named(parts.next()) && named(parts.next()) && parts.next().is_none()
+        })
+        .map(str::to_owned)
 }
 
 fn waiting_approvals(approvals: Vec<ApprovalRecord>) -> Vec<HomeApproval> {
@@ -196,6 +215,21 @@ mod tests {
             detail_path: String::new(),
             raw: serde_json::Value::Null,
         }
+    }
+
+    #[test]
+    fn names_a_repository_only_when_the_run_has_one() {
+        let of = |raw| {
+            let mut run = run(0, RunLifecycleStatus::Completed);
+            run.raw = raw;
+            repository_of(&run)
+        };
+        assert_eq!(
+            of(serde_json::json!({ "repo": "acme/calc" })).as_deref(),
+            Some("acme/calc")
+        );
+        assert_eq!(of(serde_json::json!({ "repo": "/home/user/calc" })), None);
+        assert_eq!(of(serde_json::json!({ "top_repo": "acme/calc" })), None);
     }
 
     #[test]

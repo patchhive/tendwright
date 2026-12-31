@@ -6,7 +6,7 @@ import { AppFrame } from "./app-frame.jsx";
 import { RunField } from "./form-fields.jsx";
 import { ProductIcon } from "./honeycomb.jsx";
 import { historyUnknown } from "./history-read.js";
-import { ListControls } from "./list-controls.jsx";
+import { ListControls, RepositoryPicker } from "./list-controls.jsx";
 import { Dialog, EmptyNote, Hero, Panel, PanelHead, Row, State } from "./page-parts.jsx";
 import { suiteProduct } from "./suite-products.js";
 import { IN_TENDWRIGHT } from "./tendwright.js";
@@ -117,7 +117,7 @@ function HistorySection({ app, config }) {
       </PanelHead>
       <ListControls filters={app.historyFilters} onQuery={app.setHistoryQuery} onReset={reset} query={historyQuery} searchLabel={config.historyDashboard.searchPlaceholder} sortOptions={config.historyDashboard.sortOptions} views={views} />
       <MoreList
-        empty={unknown ? "Saved runs could not be read." : app.history.length ? "No saved run matches this view." : `${config.name} has not run yet.`}
+        empty={unknown ? "Saved runs could not be read." : app.history.length ? "No saved run matches this view." : app.repository ? `${config.name} has no saved run for ${app.repository}.` : `${config.name} has not run yet.`}
         first={config.historyDashboard.initialCount}
         items={app.filteredHistory}
         noun="runs"
@@ -156,10 +156,10 @@ function ChecksSection({ app, config }) {
           <dl className="comb-facts">
             <div><dt>Database</dt><dd>{health.db_ok === undefined ? "Unknown" : health.db_ok ? "Ready" : "Not available"}</dd></div>
             <div><dt>{app.connectionName}</dt><dd>{app.connectionValue}</dd></div>
-            <div><dt>Saved runs</dt><dd>{historyUnknown(app.historyRead) ? "Unknown" : app.history.length}</dd></div>
+            <div><dt>Saved runs</dt><dd>{historyUnknown(app.historyRead) ? "Unknown" : app.allHistory.length}</dd></div>
           </dl>
         </Panel>
-        {ChecksDetails ? <ChecksDetails checks={app.checks} health={health} history={app.history} /> : null}
+        {ChecksDetails ? <ChecksDetails checks={app.checks} health={health} history={app.allHistory} /> : null}
       </div>
     </div>
   );
@@ -198,7 +198,8 @@ function useFailedRuns(apiBase, fetcher, result) {
 }
 
 export function ProductPage({ apiBase, auth, config, fetcher }) {
-  const app = useProductApp({ apiBase, config, fetcher });
+  const picksRepository = config.requiresRepo !== false;
+  const app = useProductApp({ apiBase, config, fetcher, picksRepository });
   const { activeTab, health, result, running } = app;
   const { Workspace } = config;
   const icon = useCallback((props) => <ProductIcon product={suiteProduct(config.productKey)} {...props} />, [config.productKey]);
@@ -217,7 +218,8 @@ export function ProductPage({ apiBase, auth, config, fetcher }) {
       activeSection={activeTab}
       failedRuns={failedRuns}
       header={<>
-        <div className="comb-target">{app.targetLabel}<small>{config.targetSubtitle(result)}</small></div>
+        {picksRepository ? <RepositoryPicker chosen={app.repository} names={[...app.allHistory.map((entry) => entry.repo), result?.repo]} onChoose={app.chooseRepository} onOther={app.enterRepository} /> : null}
+        <div className="comb-target">{picksRepository ? null : app.targetLabel}<small>{config.targetSubtitle(result)}</small></div>
         <span aria-live="polite" className="sr-only">{running ? config.runningLabel : ""}</span>
         <span className="comb-pill" data-tone={verified ? "good" : "warn"}>{app.connectionLabel}</span>
       </>}

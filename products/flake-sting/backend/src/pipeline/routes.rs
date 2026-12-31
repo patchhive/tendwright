@@ -201,6 +201,7 @@ pub async fn scan_github_actions(
         return Err(api_error(StatusCode::FORBIDDEN, decision.reason));
     }
 
+    let _working = patchhive_product_core::activity::begin("flake-sting", Some(repo));
     let lookback_runs = request.lookback_runs.clamp(5, 40);
     let branch = request.branch.trim().to_string();
     let workflow_name = request.workflow_name.trim().to_string();

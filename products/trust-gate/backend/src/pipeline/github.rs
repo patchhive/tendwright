@@ -41,6 +41,7 @@ pub async fn run_github_pr_review(
         ));
     };
 
+    let _working = patchhive_product_core::activity::begin("trust-gate", Some(&repo));
     if input.pr_number <= 0 {
         return Err(api_error(
             StatusCode::BAD_REQUEST,

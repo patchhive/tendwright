@@ -33,3 +33,12 @@
 .honeycomb-cell[aria-pressed="false"] { background: var(--surface-border); color: var(--text-dim); }
 .honeycomb-cell[aria-pressed="false"]::before { background: var(--surface-dim); }
 .honeycomb-cell[aria-pressed="false"] .honeycomb-name { color: var(--text-mute); }
+/* A cell whose product is working. It breathes, or only stays lit when motion is off. */
+.honeycomb-cell[data-working] { background: var(--accent); }
+.honeycomb-cell[data-working]::before { opacity: .74; }
+@media (prefers-reduced-motion: no-preference) {
+  .honeycomb-cell[data-working]::before { animation: honeycomb-work 2.4s ease-in-out infinite alternate; }
+  .honeycomb-cell[data-working] > svg { animation: honeycomb-lift 2.4s ease-in-out infinite alternate; }
+}
+@keyframes honeycomb-work { from { opacity: 1; } }
+@keyframes honeycomb-lift { to { transform: translateY(-2px); } }

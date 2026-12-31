@@ -16,6 +16,7 @@
     "./styles.css": "./src/styles.css",
     "./brand/*": "./src/brand/*",
     "./honeycomb": "./src/honeycomb.jsx",
+    "./repository-choice": "./src/repository-choice.js",
     "./sidebar": "./src/sidebar.jsx",
     "./sidebar-store": "./src/sidebar-store.js",
     "./suite-home": "./src/suite-home.js",

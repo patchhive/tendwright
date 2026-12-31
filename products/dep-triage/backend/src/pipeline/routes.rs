@@ -206,6 +206,7 @@ pub async fn scan_github_dependencies(
         return Err(api_error(StatusCode::FORBIDDEN, decision.reason));
     }
 
+    let _working = patchhive_product_core::activity::begin("dep-triage", Some(repo));
     let pr_limit = request.pr_limit.clamp(5, 60);
     let result = build_scan_result(&state, repo, pr_limit, request.include_alerts)
         .await

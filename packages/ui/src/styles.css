@@ -14,8 +14,8 @@
   --surface-shadow-sm: none;
   --text-strong: #0f172a;
   --text-body: #1f2937;
-  --text-mute: #475569;
-  --text-dim: #5b6779;
+  --text-mute: #3a4658;
+  --text-dim: #4e5a6c;
   font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -30,8 +30,8 @@
   --surface-shadow-sm: none;
   --text-strong: #f6f8fa;
   --text-body: #d3dae3;
-  --text-mute: #a2abba;
-  --text-dim: #8590a1;
+  --text-mute: #b7c0cd;
+  --text-dim: #9ba6b6;
 }
 
 /* Product accents. --accent is for icons, lines and large text. Small labels use the

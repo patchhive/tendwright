@@ -39,6 +39,7 @@ pub async fn run_github_pr_assessment(
     state: &AppState,
     request: AssessmentRunRequest,
 ) -> Result<MergeAssessment, ApiError> {
+    let _working = patchhive_product_core::activity::begin("merge-keeper", Some(&request.repo));
     let started = Utc::now().to_rfc3339();
     let context = github::fetch_merge_context(&state.http, &request.repo, request.pr_number)
         .await

@@ -173,32 +173,33 @@ function TokenHelp({ health }) {
 
 export function Workspace({ app, config }) {
   const [chosen, setChosen] = useState("");
-  const { health, history, loading, overview, result } = app;
+  const { allHistory, health, history, loading, overview, repository, result } = app;
+  // The server counts every repository together, so its totals say nothing about one of them.
+  const totals = repository ? {} : overview.counts || {};
   const checks = latestChecks(history);
-  const unread = app.notice && !history.length;
-  const saved = overview.counts?.runs;
+  const unread = app.notice && !allHistory.length;
+  const partial = overview.counts?.runs > allHistory.length;
   const tiles = [
     ...DECISIONS.map(({ id, label, tone }) => ({
       active: chosen === id, label, tone,
-      note: Number.isFinite(overview.counts?.[`${id}_runs`]) ? `${plural(overview.counts[`${id}_runs`], "check")} in all` : null,
+      note: Number.isFinite(totals[`${id}_runs`]) ? `${plural(totals[`${id}_runs`], "check")} in all` : null,
       onClick: () => setChosen(chosen === id ? "" : id),
       value: unread ? null : checks.filter((entry) => entry.readiness === id).length,
     })),
-    { label: "Checks saved", note: Number.isFinite(overview.counts?.repos) ? `in ${overview.counts.repos} ${overview.counts.repos === 1 ? "repository" : "repositories"}` : null, onClick: () => app.setActiveTab("history"), value: unread ? null : saved ?? history.length },
+    { label: "Checks saved", note: Number.isFinite(totals.repos) ? `in ${totals.repos} ${totals.repos === 1 ? "repository" : "repositories"}` : null, onClick: () => app.setActiveTab("history"), value: unread ? null : totals.runs ?? (partial ? `${history.length}+` : history.length) },
   ];
-  const partial = saved > history.length;
 
-  if (loading && !history.length && !result) return <Panel><p className="comb-empty" role="status">Loading…</p></Panel>;
+  if (loading && !allHistory.length && !result) return <Panel><p className="comb-empty" role="status">Loading…</p></Panel>;
   return (
     <>
       <StatTiles tiles={tiles} />
       <Panel>
-        <PanelHead note={`The latest check of each pull request${partial ? `, among the newest ${history.length} checks` : ""}. A pull request may have changed since.`} title="Pull requests">
+        <PanelHead note={`The latest check of each pull request${partial ? `, among the newest ${allHistory.length} checks` : ""}. A pull request may have changed since.`} title="Pull requests">
           {chosen ? <button className="comb-button" data-small onClick={() => setChosen("")} type="button">Show all</button> : null}
         </PanelHead>
         {checks.length
           ? <Board app={app} checks={checks} chosen={chosen} />
-          : <EmptyNote><span>{unread ? "The saved checks could not be read." : "No pull request has been checked yet."}</span>{unread ? null : <button className="comb-button" data-small onClick={() => app.setActiveTab("sources")} type="button">Choose a pull request</button>}</EmptyNote>}
+          : <EmptyNote><span>{unread ? "The saved checks could not be read." : repository ? `No pull request of ${repository} has been checked yet.` : "No pull request has been checked yet."}</span>{unread ? null : <button className="comb-button" data-small onClick={() => app.setActiveTab("sources")} type="button">Choose a pull request</button>}</EmptyNote>}
       </Panel>
       {result ? <>
         <Decision result={result} />

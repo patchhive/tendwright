@@ -956,6 +956,7 @@ pub async fn execute_dry_run(
 ) -> Result<RunExecutionResult, String> {
     let req = normalized_run_request(req);
     let _active = claim_active_run(state.run_active.clone(), &tx).await?;
+    let _working = patchhive_product_core::activity::begin("repo-reaper", None);
     let agents_snap = state.agents.read().await.clone();
     let Some(team) = select_run_team(&agents_snap) else {
         ending::refuse(&tx, ending::REFUSED, NO_AGENTS).await;
@@ -1179,6 +1180,7 @@ pub async fn execute_run(
     let http = state.http.clone();
     let agents_arc = state.agents.clone();
     let _active = claim_active_run(state.run_active.clone(), &tx).await?;
+    let _working = patchhive_product_core::activity::begin("repo-reaper", None);
     if let Some(reason) = crate::db::opt_out_list_refusal().await {
         ending::refuse(&tx, ending::REFUSED, &reason).await;
         return Err(reason);

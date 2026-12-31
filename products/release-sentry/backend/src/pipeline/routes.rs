@@ -208,6 +208,7 @@ pub async fn check_github_release(
         return Err(api_error(StatusCode::FORBIDDEN, decision.reason));
     }
 
+    let _working = patchhive_product_core::activity::begin("release-sentry", Some(repo));
     let result = build_release_readiness(&state, request)
         .await
         .map_err(upstream_error)?;
