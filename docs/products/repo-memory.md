@@ -33,7 +33,7 @@ When enabled, downstream products call RepoMemory through `PATCHHIVE_REPO_MEMORY
 ## Inputs
 
 - **GitHub token** (optional, via `PATCHHIVE_GITHUB_TOKEN_RO`): suite-wide classic PAT with `public_repo` for public repositories or `repo` for private repositories.
-- **Repository reference** (`owner/repo` format): target repo for ingestion.
+- **Repository reference** (`owner/repo` format): target repo for ingestion. Capitals do not matter: names are saved and returned in lowercase.
 - **Ingest parameters**: merged PR limit (5–40), issue limit (5–40), lookback window (30–730 days).
 - **FailGuard candidates** from operators, TrustGate (`warn`/`block`), RepoReaper (Smith rejection below confidence threshold), or future products.
 

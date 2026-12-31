@@ -77,7 +77,7 @@ pub use routes::{
     rotate_service_token, runs, startup_checks_route,
 };
 pub use utils::{
-    bad_request, internal_error, normalize_disposition, not_found, path_bucket, valid_repo,
+    bad_request, checked_repo, internal_error, normalize_disposition, not_found, path_bucket,
     STOPWORDS,
 };
 

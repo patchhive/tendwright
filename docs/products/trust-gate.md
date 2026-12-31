@@ -474,7 +474,7 @@ Available for use in `{{mustache}}`-style templates:
 
 | Variable | Description |
 |----------|-------------|
-| `{{repo}}` | Reviewed repo in owner/repo format |
+| `{{repo}}` | Reviewed repo in owner/repo format, in lowercase |
 | `{{pr_number}}` | GitHub pull request number (when applicable) |
 | `{{pr_title}}` | GitHub PR title (when available) |
 | `{{base_ref}}` | Base branch name |

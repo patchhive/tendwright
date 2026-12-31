@@ -48,7 +48,7 @@ export function MemoryLibraryPanel({ apiBase, fetcher, form, onError, onRefresh 
   const [repos, setRepos] = useState([]);
   const [memories, setMemories] = useState([]);
   const [query, setQuery] = useState("");
-  const [repo, setRepo] = useState(form.repo || "");
+  const [repo, setRepo] = useState((form.repo || "").trim().toLowerCase());
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [previewForm, setPreviewForm] = useState({ consumer: "trust-gate", task_summary: "", changed_paths: "", diff_summary: "" });
@@ -66,7 +66,7 @@ export function MemoryLibraryPanel({ apiBase, fetcher, form, onError, onRefresh 
   }
 
   useEffect(() => { load(); }, []);
-  useEffect(() => { if (form.repo) setRepo(form.repo); }, [form.repo]);
+  useEffect(() => { if (form.repo) setRepo(form.repo.trim().toLowerCase()); }, [form.repo]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
