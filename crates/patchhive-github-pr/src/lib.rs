@@ -6,7 +6,7 @@ pub use client::{publish_turn, GitHubPrClient};
 pub use models::{
     GitHubCheckRunRequest, GitHubCheckRunResult, GitHubCheckRunSummary, GitHubCommitHealth,
     GitHubCommitStatusRequest, GitHubCommitStatusResult, GitHubManagedCommentResult,
-    GitHubPullRequestDetail, GitHubPullReview, GitHubPullReviewThread,
+    GitHubMergeRequirements, GitHubPullRequestDetail, GitHubPullReview, GitHubPullReviewThread,
     GitHubPullReviewThreadComment, GitHubStatusContext,
 };
 pub use webhook::{env_value, verify_github_webhook_signature};

@@ -20,6 +20,7 @@ It reads a pull request the way a strong reviewer or engineering lead would: wha
 | Every configuration variable | `#configuration` |
 | Health checks and metrics | `#monitoring` |
 | Production deployment steps | `#deployment` |
+| Making it a required check | `#use-it-as-a-required-check` |
 | Symptom → cause → fix | `#troubleshooting` |
 | How it relates to other products | `#related-products` |
 | What is / isn't built yet | `#current-status` |

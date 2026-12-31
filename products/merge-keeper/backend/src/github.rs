@@ -1,8 +1,8 @@
 use anyhow::Result;
 use patchhive_github_pr::{
     env_value, GitHubCheckRunRequest, GitHubCommitHealth, GitHubCommitStatusRequest,
-    GitHubManagedCommentResult, GitHubPrClient, GitHubPullRequestDetail, GitHubPullReview,
-    GitHubPullReviewThread,
+    GitHubManagedCommentResult, GitHubMergeRequirements, GitHubPrClient, GitHubPullRequestDetail,
+    GitHubPullReview, GitHubPullReviewThread,
 };
 use patchhive_product_core::{
     branding::append_product_signature,
@@ -40,11 +40,16 @@ fn report_delivery(signal_delivered: bool, comment_delivered: bool) -> ReportDel
     }
 }
 
+/// The names of MergeKeeper's own verdict on GitHub: a status with a PAT, a check run with an App.
+pub const OWN_CHECKS: [&str; 2] = [STATUS_CONTEXT, CHECK_RUN_NAME];
+
 pub struct GitHubMergeContext {
     pub pr: GitHubPullRequestDetail,
     pub reviews: Vec<GitHubPullReview>,
     pub threads: Vec<GitHubPullReviewThread>,
     pub commit_health: GitHubCommitHealth,
+    /// Only read when GitHub says that a rule blocks the pull request.
+    pub requirements: Option<Result<GitHubMergeRequirements>>,
     pub diff: String,
 }
 
@@ -89,6 +94,8 @@ pub async fn fetch_merge_context(
     repo: &str,
     pr_number: i64,
 ) -> Result<GitHubMergeContext> {
+    use crate::pipeline::utils;
+
     let client = pr_client(client);
     let pr = fetch_pull_request_with_mergeability_refresh(&client, repo, pr_number).await?;
     let reviews = client.fetch_pull_request_reviews(repo, pr_number).await?;
@@ -99,6 +106,13 @@ pub async fn fetch_merge_context(
         .fetch_commit_health(repo, &pr.head_sha)
         .await?
         .without(STATUS_CONTEXT, CHECK_RUN_NAME);
+    let posture = utils::mergeability_posture(pr.mergeable, &pr.mergeable_state);
+    let requirements = if posture == utils::MergeabilityPosture::PolicyHold {
+        let read = client.fetch_merge_requirements(repo, &pr.base_ref, pr_number);
+        Some(read.await)
+    } else {
+        None
+    };
     let diff = client.fetch_pull_request_diff(repo, pr_number).await?;
 
     Ok(GitHubMergeContext {
@@ -106,6 +120,7 @@ pub async fn fetch_merge_context(
         reviews,
         threads,
         commit_health,
+        requirements,
         diff,
     })
 }

@@ -38,8 +38,10 @@ MergeKeeper is merge-readiness-first. It is the convergence point for GitHub sta
 - **Warnings**: hold-level signals (e.g. no approval, pending checks, open review threads, wide diff, integration findings).
 - **Mergeability interpretation**: GitHub `mergeable=false` or state `dirty`
   indicates a hard merge conflict. State `blocked` with `mergeable=true` is a
-  branch-protection or repository-policy hold, not a conflict, and therefore
-  contributes a warning unless another hard blocker exists.
+  branch-protection or repository-policy hold, not a conflict. MergeKeeper then
+  reads which checks and reviews the base branch requires and names the missing
+  ones in a warning. If only its own verdict is missing, there is no warning. If
+  the rules can't be read, the warning says that instead.
 - **Evidence strings**: per-signal supporting detail (e.g. check names, reviewer names, thread excerpts).
 - **Merge metrics**: approvals, changes-requested, comment-reviews, reviewer count, review threads (total/open/actionable), successful/pending/failing checks, changed files, additions, deletions.
 - **Cross-product context**: embedded ReviewBee, TrustGate, RepoMemory previews when available.
@@ -213,6 +215,20 @@ backend/src/
    wait for each other, and MergeKeeper only edits a comment that its own
    account wrote.
 6. **Persistence** — full `MergeAssessment` JSON stored in SQLite `merge_runs` table with indexed columns for history queries.
+
+## Use It as a Required Check
+
+GitHub can refuse a merge until MergeKeeper says `ready`.
+
+1. Publish one report on any PR of the repository, so that GitHub knows the name.
+2. Send the repository's webhooks to `/webhooks/github` with these events: pull requests, pull request reviews, review comments, review threads, check runs, and check suites. Without them the verdict goes out of date.
+3. In the branch's ruleset or branch protection, require `mergekeeper/readiness`. If MergeKeeper publishes with a GitHub App token, require `MergeKeeper` instead.
+
+Until its own verdict passes, GitHub answers `blocked` without a reason. MergeKeeper reads which checks and reviews the branch requires, and holds the PR only if one that isn't its own is missing. It leaves every other rule, such as signed commits or an up-to-date branch, to GitHub, which still blocks the merge.
+
+- **Permissions:** the recommended classic PAT in `PATCHHIVE_GITHUB_TOKEN_RO` can read the rules. For a private repository, a GitHub App or fine-grained token also needs **Contents: read**. Without it, the report says that the rules can't be read, and the PR stays on hold.
+- **CI that only posts commit statuses** doesn't wake MergeKeeper. Its verdict follows at the next event from the list above.
+- **Merge queues** test a commit that MergeKeeper gives no verdict on, so don't require it there.
 
 ## API Endpoints
 
@@ -434,6 +450,7 @@ The backend runs on `MERGE_KEEPER_PORT` (default 8050). No external database ser
 | Webhook returns `{"triggered": false}` | The webhook event/action is not in the supported list | Supported events: `pull_request` (opened/reopened/synchronize/ready_for_review/edited/closed), `pull_request_review` (submitted/edited/dismissed), `pull_request_review_comment` (created/edited/deleted), `pull_request_review_thread` (resolved/unresolved), `check_run` (created/completed/rerequested), `check_suite` (completed/rerequested). |
 | Assessment always returns `blocked` with `pr-closed` | The PR is closed (merged or closed without merge) | Verify the PR is in open state. The verdict is only saved. GitHub keeps the last one from when the PR was open. |
 | Assessment always returns `hold` with `no-approval` | `MERGE_KEEPER_REQUIRE_APPROVAL` defaults to `true` and no reviewer has approved | Set `require_approval: false` in the request body, or set `MERGE_KEEPER_REQUIRE_APPROVAL=false` in `.env`. |
+| Assessment returns `hold` with `merge-rules-unreadable` | GitHub blocks the PR, and the token in `PATCHHIVE_GITHUB_TOKEN_RO` may not read the base branch's rules | See [Use It as a Required Check](#use-it-as-a-required-check) for the permission. The warning's evidence has GitHub's answer. |
 | DB connection error on startup | SQLite path is not writable or directory doesn't exist | Ensure the directory for `MERGE_KEEPER_DB_PATH` exists and is writable. Default path is the current working directory. |
 | Health shows `"status": "degraded"` | Config errors or DB health check failed | Check `GET /startup/checks` for specific errors. Verify DB path and permissions. Ensure a GitHub token is configured. |
 

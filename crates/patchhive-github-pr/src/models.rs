@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GitHubPullRequestDetail {
@@ -173,6 +174,59 @@ pub struct GitHubCommitHealth {
     pub statuses: Vec<GitHubStatusContext>,
     #[serde(default)]
     pub check_runs: Vec<GitHubCheckRunSummary>,
+}
+
+/// What a branch requires before it takes a pull request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitHubMergeRequirements {
+    /// Names of statuses and check runs.
+    pub checks: BTreeSet<String>,
+    /// Approvals that a ruleset asks for.
+    pub approvals: u32,
+    /// A ruleset asks for a code owner's review, and one is still awaited.
+    pub code_owner_review: bool,
+    /// GitHub's own summary: `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED` or nothing.
+    pub review_decision: String,
+}
+
+impl GitHubMergeRequirements {
+    /// What is still missing, apart from the checks named in `own`.
+    pub fn missing(
+        &self,
+        health: &GitHubCommitHealth,
+        approvals: u32,
+        own: &[&str],
+    ) -> Vec<String> {
+        let mut missing = Vec::new();
+        let decision = self.review_decision.as_str();
+        if self.code_owner_review
+            || matches!(decision, "REVIEW_REQUIRED" | "CHANGES_REQUESTED")
+            || (decision != "APPROVED" && approvals < self.approvals)
+        {
+            missing.push("a required review".into());
+        }
+        for name in &self.checks {
+            if own.contains(&name.as_str()) {
+                continue;
+            }
+            let statuses = health
+                .statuses
+                .iter()
+                .filter(|status| status.context == *name);
+            let runs = health.check_runs.iter().filter(|run| run.name == *name);
+            let mut results = statuses
+                .map(|status| status.state == "success")
+                .chain(runs.map(|run| {
+                    run.status == "completed"
+                        && matches!(run.conclusion.as_str(), "success" | "neutral" | "skipped")
+                }))
+                .peekable();
+            if results.peek().is_none() || results.any(|passed| !passed) {
+                missing.push(format!("the required check `{name}`"));
+            }
+        }
+        missing
+    }
 }
 
 impl GitHubCommitHealth {

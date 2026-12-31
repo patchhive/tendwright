@@ -15,7 +15,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use crate::models::{
     GitHubCheckRunRequest, GitHubCheckRunResult, GitHubCheckRunSummary, GitHubCommitHealth,
     GitHubCommitStatusRequest, GitHubCommitStatusResult, GitHubManagedCommentResult,
-    GitHubPullRequestDetail, GitHubPullReview, GitHubPullReviewThread,
+    GitHubMergeRequirements, GitHubPullRequestDetail, GitHubPullReview, GitHubPullReviewThread,
     GitHubPullReviewThreadComment, GitHubStatusContext,
 };
 
@@ -323,6 +323,77 @@ impl GitHubPrClient {
 
         health.count();
         Ok(health)
+    }
+
+    /// The checks and reviews that a branch requires before this pull request may go in.
+    ///
+    /// GitHub keeps them in two places, rulesets and the older branch protection, and shows
+    /// both without admin access. How many approvals the older one wants is the exception, so
+    /// `review_decision` has GitHub's own answer. An error means that some of it is unknown.
+    pub async fn fetch_merge_requirements(
+        &self,
+        repo: &str,
+        branch: &str,
+        pr_number: i64,
+    ) -> Result<GitHubMergeRequirements> {
+        validate_repo(repo)?;
+        let (owner, name) = split_repo(repo)?;
+        let branch = branch
+            .replace('%', "%25")
+            .replace('#', "%23")
+            .replace('?', "%3F");
+        let rules = self
+            .get_paginated_array(&format!("/repos/{repo}/rules/branches/{branch}"), &[], None)
+            .await?;
+        let protected = self
+            .get_json(&format!("/repos/{repo}/branches/{branch}"))
+            .await?;
+        let reviews = self
+            .post_json(
+                "/graphql",
+                &json!({
+                    "query": "query PatchHiveReviewDecision($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewDecision reviewRequests(first: 100) { nodes { asCodeOwner } } } } }",
+                    "variables": { "owner": owner, "name": name, "number": pr_number },
+                }),
+            )
+            .await?;
+        graphql_result(&reviews)?;
+        let reviews = &reviews["data"]["repository"]["pullRequest"];
+
+        let mut required = GitHubMergeRequirements {
+            review_decision: reviews["reviewDecision"].as_str().unwrap_or("").into(),
+            ..GitHubMergeRequirements::default()
+        };
+        let contexts = protected["protection"]["required_status_checks"]["contexts"]
+            .as_array()
+            .ok_or_else(|| anyhow!("GitHub did not say which checks {branch} requires"))?;
+        let mut checks: Vec<&Value> = contexts.iter().collect();
+        for rule in &rules {
+            let wanted = &rule["parameters"];
+            match rule["type"].as_str() {
+                Some("required_status_checks") => {
+                    let listed = wanted["required_status_checks"].as_array();
+                    checks.extend(listed.into_iter().flatten().map(|check| &check["context"]));
+                }
+                Some("pull_request") => {
+                    let count = wanted["required_approving_review_count"].as_u64();
+                    required.approvals = required.approvals.max(count.unwrap_or(0) as u32);
+                    // GitHub's own answer leaves this out when no approvals are required.
+                    let asked = reviews["reviewRequests"]["nodes"].as_array();
+                    required.code_owner_review |= wanted["require_code_owner_review"] == true
+                        && asked.is_some_and(|asked| {
+                            asked.iter().any(|one| one["asCodeOwner"] == true)
+                        });
+                }
+                _ => {}
+            }
+        }
+        required.checks = checks
+            .into_iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        Ok(required)
     }
 
     pub async fn fetch_pull_request_diff(&self, repo: &str, pr_number: i64) -> Result<String> {
