@@ -43,6 +43,14 @@ const compose = (...args) => run("docker", ["compose", "--project-name", project
   "--file", "services/patchhive-registry/compose.yml", "--file", "-", ...args], forTheTest);
 
 const get = (address, options) => fetch(address, { redirect: "manual", ...options });
+/** Compose waits for the registry. Caddy can need a moment more. */
+async function up() {
+  compose("up", "--detach", "--wait", "--no-build");
+  for (let left = 40; !(await get(`${list}/health`).catch(() => null))?.ok; left -= 1) {
+    assert.ok(left, "nothing answers behind Caddy");
+    await new Promise(done => setTimeout(done, 250));
+  }
+}
 const listed = async () => {
   const answer = await get(`${list}/v1/public/repository-opt-outs`);
   assert.equal(answer.status, 200);
@@ -77,7 +85,7 @@ async function check() {
     await new Promise(done => setTimeout(done, 250));
   }
 
-  compose("up", "--detach", "--wait", "--no-build");
+  await up();
   assert.equal((await get(`${list}/health`)).status, 200);
   assert.deepEqual(await listed(), {});
   const elsewhere = await get(`${list}/opt-out`);
@@ -127,10 +135,24 @@ async function check() {
     assert.equal(answer.status, 200, path);
     return answer.text();
   };
-  assert.match(await read("/"), /RepoReaper's first merged fix/);
+  const front = await read("/");
+  assert.match(front, /RepoReaper's first merged fix/);
+  const cells = [...front.matchAll(/class="hex (\w+)"/g)].map(match => match[1]).sort().join(" ");
+  assert.equal(cells, "bee closed closed draft draft empty empty empty empty empty empty merged");
+  for (const [file] of front.matchAll(/(?<=(?:src|href)=")\/[\w.-]+\.\w+(?=")/g)) await read(file);
   assert.match(await read("/milestones"), /changed the line again/);
   assert.match(await read("/statistics"), /once 20 pull requests/);
   assert.match(await read("/activity"), /an &lt;empty&gt; list/);
+
+  const choice = new URLSearchParams({ to: "light", back: "/statistics" });
+  const chosen = await get(`${site}/theme`, { method: "POST", body: choice });
+  assert.equal(chosen.headers.get("location"), "/statistics");
+  const theme = async headers => (await get(`${site}/theme.css`, { headers })).text();
+  assert.match(await theme({ cookie: chosen.headers.get("set-cookie").split(";")[0] }), /color-scheme: light/);
+  assert.equal(await theme({}), "", "dark is not what a new visitor sees");
+  choice.set("back", "https://evil.example");
+  assert.equal((await get(`${site}/theme`, { method: "POST", body: choice })).headers.get("location"), "/");
+
   assert.equal((await signIn("owner", "VIAME/VIAME", "opt-out")).status, 200);
   assert.doesNotMatch(await read("/activity") + await read("/") + await read("/milestones"), /VIAME/, "an owner who opted out is named");
   assert.equal((await numbers()).others.merged, 1);
@@ -151,7 +173,7 @@ async function check() {
   // GitHub is down at this start. What was read before stays, with its time.
   await get(`http://127.0.0.1:${githubPort}/set`, { method: "POST", body: '{"up":false}' });
   const { checked_at: earlier } = lastNumbers;
-  compose("up", "--detach", "--wait", "--no-build");
+  await up();
   assert.deepEqual(await listed(), both, "a restart lost the list");
   assert.equal((await numbers()).checked_at, earlier);
   assert.equal((await numbers()).others.opened, 3);
@@ -160,13 +182,13 @@ async function check() {
   assert.equal((await listed())["acme/calc"], "revoked");
   compose("stop", "registry");
   assert.match(compose("run", "--rm", "--no-deps", "registry", "restore"), /^Restored /);
-  compose("up", "--detach", "--wait", "--no-build");
+  await up();
   assert.deepEqual(await listed(), both, "the copy did not bring the list back");
 
   // One that is gone from GitHub goes from here too.
   await get(`http://127.0.0.1:${githubPort}/set`, { method: "POST", body: '{"up":true,"remove":265}' });
   compose("restart", "registry");
-  compose("up", "--detach", "--wait", "--no-build");
+  await up();
   for (let left = 40; (await numbers()).others.opened !== 2; left -= 1) {
     assert.ok(left, "a deleted pull request still counts");
     await new Promise(done => setTimeout(done, 250));

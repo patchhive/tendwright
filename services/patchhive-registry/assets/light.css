@@ -1,0 +1,13 @@
+/* Loaded after site.css, for visitors who chose the light mode. */
+:root {
+  color-scheme: light;
+  --page: #f4f6f8; --bar: #ffffff; --panel: #ffffff; --raised: #f4f6f8; --line: #d9e0e7;
+  --ink: #12181f; --soft: #414c59; --mute: #5a6675; --edge: #8793a1;
+  --teal: #0b7468; --gold: #8f5a00; --blue: #1c62b0; --gray: #5f6b7a; --bad: #b3362b;
+  --hero: #ffffff; --cell: #ffffff; --cell-edge: #ccd5de;
+}
+.waves { filter: brightness(.86) saturate(1.2); }
+.hex.merged { --c: #b97a10; }
+.timeline li::before { background: #d9920f; }
+.theme [value="light"] { display: none; }
+.theme [value="dark"] { display: flex; }

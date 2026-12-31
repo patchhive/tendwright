@@ -65,35 +65,40 @@ struct FromGitHub {
     error: Option<String>,
 }
 
-const ABOUT: &str = r#"<h2>What it changes</h2>
+const LEAD: &str = "Do you administer a repository on GitHub, and want PatchHive's tools to stay out of it? Name it here. You don't have to say why.";
+const FORM: &str = r#"<form method="post" action="/opt-out/start" class="panel">
+<label for="repository">Repository</label>
+<input id="repository" name="repository" required maxlength="200" placeholder="owner/repository" autocapitalize="none" autocomplete="off" spellcheck="false">
+<div class="row">
+<button name="action" value="opt-out" class="button primary">Opt out with GitHub</button>
+<button name="action" value="withdraw" class="button">Withdraw an opt-out</button>
+</div>
+<p class="note">The sign-in asks for no access to your code.</p>
+</form>"#;
+const NO_FORM: &str = r#"<p class="panel">Signing in with GitHub isn't set up on this registry yet, so this page can't take opt-outs.</p>"#;
+const ABOUT: &str = r#"<section class="panel"><h2>What it changes</h2>
 <ul>
 <li>Tendwright installs read this list at least once an hour. After that they no longer look for work in your repository, and write nothing there.</li>
 <li>An operator can switch the list off. That install then writes only to repositories that its own GitHub account administers.</li>
 <li>A pull request that is already open stays open until you close it.</li>
 <li>Tendwright is open source, so a changed copy could ignore this list. GitHub lets you block any account that bothers you.</li>
-</ul>
-<h2>What is kept</h2>
-<p>The <a href="/v1/public/repository-opt-outs">public list</a> has the repository's name, whether it is opted out, and when that changed. Your GitHub name is stored as the record of who asked, and is not published. The sign-in asks for no access to your code, and is given up as soon as GitHub has confirmed that you administer the repository.</p>
-<p>A private repository can't go on a public list. To keep Tendwright out of one, remove its access on GitHub.</p>"#;
+</ul></section>
+<section class="panel"><h2>What is kept</h2>
+<p>The <a href="/v1/public/repository-opt-outs">public list</a> has the repository's name, whether it is opted out, and when that changed. Your GitHub name is stored as the record of who asked, and is not published. The sign-in is given up as soon as GitHub has confirmed that you administer the repository.</p>
+<p>A private repository can't go on a public list. To keep Tendwright out of one, remove its access on GitHub.</p></section>"#;
 
 async fn form(State(state): State<Arc<AppState>>) -> Response {
-    let intro = "<p class=\"lead\">Do you administer a repository on GitHub, and want PatchHive's tools to stay out of it? Name it here. You don't have to say why.</p>";
     let form = if state.sign_in.is_some() {
-        r#"<form method="post" action="/opt-out/start" class="card">
-<label for="repository">Repository</label>
-<input id="repository" name="repository" required maxlength="200" placeholder="owner/repository" autocapitalize="none" autocomplete="off" spellcheck="false">
-<div class="actions">
-<button name="action" value="opt-out">Opt out with GitHub</button>
-<button name="action" value="withdraw" class="quiet">Withdraw an opt-out</button>
-</div>
-</form>"#
+        FORM
     } else {
-        r#"<p class="card">Signing in with GitHub isn't set up on this registry yet, so this page can't take opt-outs.</p>"#
+        NO_FORM
     };
     page(
         StatusCode::OK,
+        "/opt-out",
         "Keep Tendwright out of your repository",
-        &format!("{intro}\n{form}\n{ABOUT}"),
+        LEAD,
+        &format!("{form}\n<div class=\"pair\">{ABOUT}</div>"),
     )
 }
 
@@ -222,10 +227,10 @@ async fn finish(
     };
     page(
         StatusCode::OK,
+        "/opt-out",
         title,
-        &format!(
-            "<p class=\"card good\">{text}</p>\n<p><a href=\"/opt-out\">Do another one</a></p>"
-        ),
+        "",
+        &format!("<div class=\"panel good\"><p>{text}</p><p><a href=\"/opt-out\">Do another one</a></p></div>"),
     )
 }
 
@@ -343,9 +348,11 @@ async fn give_back(state: &AppState, sign_in: &SignIn, token: &str) -> Result<()
 fn problem(status: StatusCode, text: &str) -> Response {
     page(
         status,
+        "/opt-out",
         "That didn't work",
+        "",
         &format!(
-            "<p class=\"card bad\">{}</p>\n<p><a href=\"/opt-out\">Try again</a></p>",
+            "<div class=\"panel bad\"><p>{}</p><p><a href=\"/opt-out\">Try again</a></p></div>",
             escape(text)
         ),
     )
