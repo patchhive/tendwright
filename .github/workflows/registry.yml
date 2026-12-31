@@ -1,0 +1,45 @@
+name: Registry
+
+# Builds the public registry's image and checks it behind its proxy. It does not publish it.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - Cargo.toml
+      - Cargo.lock
+      - crates/patchhive-product-core/**
+      - services/patchhive-registry/**
+      - scripts/release-test/registry.mjs
+      - scripts/release-test/fake-sign-in.mjs
+      - .github/workflows/registry.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Build
+        run: docker build --file services/patchhive-registry/Dockerfile --tag patchhive-registry:local .
+
+      - name: Sign in, opt out, restart and restore
+        run: node scripts/release-test/registry.mjs

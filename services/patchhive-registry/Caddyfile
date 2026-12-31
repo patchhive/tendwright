@@ -1,0 +1,19 @@
+# The site, at its own address.
+{$REGISTRY_SITE} {
+	encode
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy registry:8130
+}
+
+# The address that is built into every install. It has the list and nothing for people.
+{$REGISTRY_LIST} {
+	header Strict-Transport-Security "max-age=31536000"
+	@api path /v1/* /health
+	handle @api {
+		encode
+		reverse_proxy registry:8130
+	}
+	handle {
+		redir {$REGISTRY_SITE}{uri}
+	}
+}

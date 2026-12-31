@@ -44,7 +44,8 @@ GET    /v1/sync/repository-opt-outs
 ```
 
 The first two verify the presented GitHub identity and current administrator access. A
-private repository is refused, because the list is public.
+private repository is refused, because the list is public. `/opt-out` is the page for people: it
+signs them in with GitHub, does the same check, and gives the token back.
 
 Every product except RepoMemory, alone or in Tendwright, reads the public list itself
 (`crates/patchhive-product-core/src/opt_out_list.rs`):

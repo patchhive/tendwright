@@ -130,7 +130,9 @@ they are not hidden to improve a score.
 The hosted-service MVP currently implements install registration,
 per-install update credentials, authenticated heartbeat and smoke ingestion,
 sanitized public-demo reads, GitHub-verified repository-owner opt-out
-assertions/revocations, the public opt-out list, and the keyed opt-out feed.
+assertions/revocations, the page where owners make them by signing in with GitHub,
+the public opt-out list, and the keyed opt-out feed. [Hosting the
+registry](registry-hosting.md) explains how to put it online.
 
 It does not yet implement HiveCore publishing, contribution ingestion and
 GitHub reconciliation, verified PR statistics, unlisted profiles, credential

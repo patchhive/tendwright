@@ -1,0 +1,44 @@
+# The public registry behind Caddy, which gets and renews the certificates by itself.
+# docs/registry-hosting.md explains the setup.
+name: patchhive-registry
+
+services:
+  registry:
+    image: patchhive-registry:local
+    build:
+      context: ../..
+      dockerfile: services/patchhive-registry/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PATCHHIVE_REGISTRY_PUBLIC_URL: ${REGISTRY_SITE:-https://tendwright.patchhive.dev}
+      PATCHHIVE_REGISTRY_GITHUB_CLIENT_ID: ${REGISTRY_GITHUB_CLIENT_ID:-}
+      PATCHHIVE_REGISTRY_GITHUB_CLIENT_SECRET: ${REGISTRY_GITHUB_CLIENT_SECRET:-}
+      # Only Caddy reaches this port, so its word on who the visitor is can be trusted.
+      PATCHHIVE_TRUST_PROXY: "true"
+    volumes:
+      - data:/var/lib/patchhive-registry
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    depends_on:
+      registry:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      REGISTRY_SITE: ${REGISTRY_SITE:-https://tendwright.patchhive.dev}
+      REGISTRY_LIST: ${REGISTRY_LIST:-https://registry.patchhive.dev}
+    ports:
+      - "${REGISTRY_HTTP_PORT:-80}:80"
+      - "${REGISTRY_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+
+volumes:
+  data:
+  certificates:

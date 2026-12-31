@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+// Check the registry as it will be hosted: its image behind Caddy, from compose.yml, with a
+// stand-in for GitHub's sign-in.
+//
+//   scripts/release-test/registry.mjs [--keep]
+//
+// Build patchhive-registry:local first. With --keep it stays up, for a look in a browser.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+
+const NODE_IMAGE = readFileSync("docker/tendwright.Dockerfile", "utf8").match(/^ARG NODE_IMAGE=(.+)$/m)[1];
+const project = `registry-test-${process.pid}`;
+const github = `${project}-github`;
+const freePort = () => new Promise(done => {
+  const server = createServer().listen(0, "127.0.0.1", () => {
+    const { port } = server.address();
+    server.close(() => done(port));
+  });
+});
+const [http, https, githubPort] = [await freePort(), await freePort(), await freePort()];
+const site = `http://localhost:${http}`;
+const list = `http://127.0.0.1:${http}`;
+const secret = "test-client-secret";
+
+const env = {
+  ...process.env, REGISTRY_SITE: site, REGISTRY_LIST: list, REGISTRY_HTTP_PORT: http, REGISTRY_HTTPS_PORT: https,
+  REGISTRY_GITHUB_CLIENT_ID: "test-client", REGISTRY_GITHUB_CLIENT_SECRET: secret,
+};
+// Caddy listens on port 80 inside, whatever port this machine offers.
+const forTheTest = JSON.stringify({
+  services: {
+    registry: { environment: { PATCHHIVE_TEST_GITHUB_API_URL: "http://github.test" } },
+    caddy: { environment: { REGISTRY_SITE: "http://localhost", REGISTRY_LIST: "http://127.0.0.1" } },
+  },
+});
+const run = (command, args, input) =>
+  execFileSync(command, args, { encoding: "utf8", env, input, stdio: ["pipe", "pipe", "pipe"] }).trim();
+const docker = (...args) => run("docker", args);
+const compose = (...args) => run("docker", ["compose", "--project-name", project,
+  "--file", "services/patchhive-registry/compose.yml", "--file", "-", ...args], forTheTest);
+
+const get = (address, options) => fetch(address, { redirect: "manual", ...options });
+const listed = async () => {
+  const answer = await get(`${list}/v1/public/repository-opt-outs`);
+  assert.equal(answer.status, 200);
+  assert.match(answer.headers.get("cache-control"), /max-age=60/);
+  return Object.fromEntries((await answer.json()).entries.map(entry => [entry.repository, entry.state]));
+};
+const send = (fields, headers = { origin: site }) =>
+  get(`${site}/opt-out/start`, { method: "POST", headers, body: new URLSearchParams(fields) });
+
+/** Signs in as `person`, who is an administrator of the repositories the stand-in names. */
+async function signIn(person, repository, action, change = {}) {
+  const begun = await send({ repository, action });
+  assert.equal(begun.status, 303);
+  const ask = new URL(begun.headers.get("location"));
+  assert.equal(ask.origin + ask.pathname, "http://github.test/login/oauth/authorize");
+  assert.equal(ask.searchParams.get("scope"), null, "the sign-in asks for access");
+  assert.equal(ask.searchParams.get("redirect_uri"), `${site}/opt-out/callback`);
+  const answer = new URLSearchParams({ code: person, state: ask.searchParams.get("state"), ...change });
+  const cookie = begun.headers.get("set-cookie").split(";")[0];
+  const ended = await get(`${site}/opt-out/callback?${answer}`, { headers: { cookie } });
+  assert.match(ended.headers.get("set-cookie"), /Max-Age=0/);
+  return { status: ended.status, text: await ended.text() };
+}
+
+async function check() {
+  compose("up", "--detach", "--wait", "--no-build");
+  docker("run", "--detach", "--name", github, "--network", `${project}_default`, "--network-alias", "github.test",
+    "--publish", `127.0.0.1:${githubPort}:80`, "--env", `SECRET=${secret}`,
+    "--volume", `${resolve("scripts/release-test/fake-sign-in.mjs")}:/fake.mjs:ro`, NODE_IMAGE, "node", "/fake.mjs");
+  for (let left = 60; !(await get(`http://127.0.0.1:${githubPort}/`).catch(() => null)); left -= 1) {
+    assert.ok(left, "the stand-in for GitHub did not start");
+    await new Promise(done => setTimeout(done, 250));
+  }
+
+  assert.equal((await get(`${list}/health`)).status, 200);
+  assert.deepEqual(await listed(), {});
+  const elsewhere = await get(`${list}/opt-out`);
+  assert.equal(elsewhere.status, 302, "the list's address shows a page");
+  assert.equal(new URL(elsewhere.headers.get("location")).hostname, "localhost");
+  const install = { method: "POST", headers: { "content-type": "application/json" }, body: '{"install_mode":"public-demo"}' };
+  assert.equal((await get(`${site}/v1/installs/register`, install)).status, 403);
+
+  const page = await get(`${site}/opt-out`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-security-policy"), /default-src 'none'.*frame-ancestors 'none'/);
+  assert.match(await page.text(), /Opt out with GitHub/);
+  const wish = { repository: "acme/calc", action: "opt-out" };
+  assert.equal((await send(wish, {})).status, 403);
+  assert.equal((await send(wish, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await send({ ...wish, repository: "acme" })).status, 400);
+
+  assert.equal((await signIn("owner", "acme/calc", "opt-out", { state: "guessed" })).status, 400);
+  assert.equal((await signIn("nobody", "acme/calc", "opt-out")).status, 502);
+  const { status, text } = await signIn("stranger", "acme/calc", "opt-out");
+  assert.equal(status, 403);
+  assert.match(text, /Only a repository owner or administrator/);
+  assert.equal((await signIn("owner", "acme/secret", "opt-out")).status, 400);
+  assert.deepEqual(await listed(), {}, "a refused sign-in changed the list");
+
+  assert.equal((await signIn("owner", "https://github.com/Acme/Calc", "opt-out")).status, 200);
+  assert.equal((await signIn("owner", "acme/tools", "opt-out")).status, 200);
+  assert.equal((await signIn("owner", "acme/tools", "withdraw")).status, 200);
+  const both = { "acme/calc": "active", "acme/tools": "revoked" };
+  assert.deepEqual(await listed(), both);
+  const { given, returned } = await (await get(`http://127.0.0.1:${githubPort}/tokens`)).json();
+  assert.equal(given.length, 5);
+  assert.deepEqual(returned, given, "a used sign-in was not given back");
+
+  // Today's copy was made at the first start, with nothing in it. Without it, a restart makes one.
+  const inData = script => docker("run", "--rm", "--user", "10001", "--volume", `${project}_data:/data`,
+    "--entrypoint", "sh", NODE_IMAGE, "-c", script);
+  assert.match(inData("ls /data/backups"), /^registry-\d{4}-\d\d-\d\d\.db$/);
+  inData("rm /data/backups/*.db");
+  const before = Date.now();
+  compose("stop", "registry");
+  assert.ok(Date.now() - before < 8000, "stopping took too long");
+  const id = compose("ps", "--all", "--quiet", "registry");
+  assert.equal(docker("inspect", "--format", "{{.State.ExitCode}}", id), "0");
+  compose("up", "--detach", "--wait", "--no-build");
+  assert.deepEqual(await listed(), both, "a restart lost the list");
+
+  assert.equal((await signIn("owner", "acme/calc", "withdraw")).status, 200);
+  assert.equal((await listed())["acme/calc"], "revoked");
+  compose("stop", "registry");
+  assert.match(compose("run", "--rm", "--no-deps", "registry", "restore"), /^Restored /);
+  compose("up", "--detach", "--wait", "--no-build");
+  assert.deepEqual(await listed(), both, "the copy did not bring the list back");
+
+  const words = `${secret}|token-of-`;
+  assert.equal(inData(`grep -rlE '${words}' /data || true`), "", "a secret was stored");
+  assert.doesNotMatch(compose("logs"), new RegExp(words), "a secret was logged");
+}
+
+const keep = process.argv.includes("--keep");
+try {
+  await check();
+  console.log("The registry passed.");
+  if (keep) console.log(`It is still up at ${site}. Remove it with: docker rm -f ${github}; docker compose -p ${project} down -v`);
+} catch (error) {
+  console.error(error.stderr || error);
+  try { console.error(compose("logs", "--tail", "40")); } catch { /* it never started */ }
+  process.exitCode = 1;
+} finally {
+  if (!keep || process.exitCode) {
+    try { docker("rm", "--force", github); } catch { /* it never started */ }
+    compose("down", "--volumes", "--timeout", "1");
+  }
+}

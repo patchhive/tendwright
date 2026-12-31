@@ -68,6 +68,7 @@ open rather than written as settled architecture.
 | [GitHub token scopes](github-token-scopes.md) | Narrowest token scopes per product. |
 | [SQLite connection strategy](sqlite-connection-strategy.md) | Shared `SqlitePool` usage across backends. |
 | [PatchHive Registry](patchhive-registry.md) | Future hosted service for HiveCore to publish product catalogs. |
+| [Hosting the registry](registry-hosting.md) | How to put the public opt-out list and its page online, watch it, and restore it. |
 | [MaintainerBot operating mode](maintainerbot-operating-mode.md) | Packaged bot posture, not a standalone product. |
 | [Maintainer engagement loop](maintainer-engagement-loop.md) | Signed GitHub feedback ingestion, pause policy, operator decisions, and guarded response handoffs. |
 | [HiveCore architecture](hivecore-architecture.md) | **Canonical HiveCore design.** Four layers, current-implementation blockers, and the build order toward running the whole suite. |
