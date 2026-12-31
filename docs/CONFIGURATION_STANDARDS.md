@@ -57,7 +57,7 @@ These are not product-prefixed. They appear across multiple products:
 | SignalHive | `SIGNAL_` | Adds `SIGNAL_MARKER_REPO_LIMIT`. |
 | TrustGate | `TRUST_` / `TRUSTGATE_` | **Mixed prefix — see deviations.** |
 | VulnTriage | `VULN_TRIAGE_` | Full canonical set. |
-| MergeKeeper | `MERGE_KEEPER_` | Adds `REQUIRE_APPROVAL`, webhook secret, public URL. |
+| MergeKeeper | `MERGE_KEEPER_` | Adds `REQUIRE_APPROVAL`, `REQUIRE_CHECKS`, webhook secret, public URL. |
 | HiveCore | `HIVE_CORE_` | Adds `HIVECORE_ENCRYPTION_KEY`, `PATCHHIVE_LAUNCHER_URL`, `PATCHHIVE_SUITE_BOOTSTRAP_SECRET`. |
 
 ## Known Deviations

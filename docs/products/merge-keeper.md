@@ -35,13 +35,17 @@ MergeKeeper is merge-readiness-first. It is the convergence point for GitHub sta
 
 - **Readiness state**: `ready`, `hold`, or `blocked`.
 - **Blockers**: hard signals that block merge (e.g. merge conflict, failing checks, changes requested, closed/draft PR).
-- **Warnings**: hold-level signals (e.g. no approval, pending checks, open review threads, wide diff, integration findings).
+- **Warnings**: hold-level signals (e.g. no approval, no, unknown or pending checks, open review threads, wide diff, integration findings).
 - **Mergeability interpretation**: GitHub `mergeable=false` or state `dirty`
   indicates a hard merge conflict. State `blocked` with `mergeable=true` is a
   branch-protection or repository-policy hold, not a conflict. MergeKeeper then
   reads which checks and reviews the base branch requires and names the missing
   ones in a warning. If only its own verdict is missing, there is no warning. If
   the rules can't be read, the warning says that instead.
+- **Missing evidence**: what MergeKeeper could not read never counts as good. No
+  checks at all, a check result it doesn't know, or a configured ReviewBee,
+  TrustGate or RepoMemory that fails or gives an unknown verdict each hold the PR
+  and say so.
 - **Evidence strings**: per-signal supporting detail (e.g. check names, reviewer names, thread excerpts).
 - **Merge metrics**: approvals, changes-requested, comment-reviews, reviewer count, review threads (total/open/actionable), successful/pending/failing checks, changed files, additions, deletions.
 - **Cross-product context**: embedded ReviewBee, TrustGate, RepoMemory previews when available.
@@ -143,6 +147,7 @@ frontend.
 | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for auto-refresh on supported PR events. |
 | `MERGE_KEEPER_PUBLIC_URL` | Optional public URL for deep-links from GitHub artifacts back to saved runs. |
 | `MERGE_KEEPER_REQUIRE_APPROVAL` | Default approval policy (`true` = require one active approval before calling a PR ready). Manual API runs can override per assessment. Defaults to `true`. |
+| `MERGE_KEEPER_REQUIRE_CHECKS` | Hold a pull request on which no status or check run has reported, because one may still be on its way. Set `false` for repositories that have no checks. Defaults to `true`. |
 | `MERGE_KEEPER_API_KEY_HASH` | Optional pre-seeded API-key hash. Otherwise generate the first local key from the API (`POST /auth/generate-key`). |
 | `MERGE_KEEPER_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
 | `MERGE_KEEPER_DB_PATH` | SQLite database path (default: `merge-keeper.db`). |
@@ -204,7 +209,7 @@ backend/src/
    b. Analyzes review threads for unresolved / actionable open threads.
    c. Collects commit check health (success, failure, pending counts with evidence).
    d. Applies hard blockers: closed PR, already merged, draft, merge conflict, failing checks, changes-requested.
-   e. Applies warnings: uncertain merge-state, pending checks, no approval, open review threads, wide diff.
+   e. Applies warnings: uncertain merge-state, no, unknown or pending checks, no approval, open review threads, wide diff.
    f. Fetches ReviewBee, TrustGate, and RepoMemory context concurrently via `tokio::join!`.
    g. Applies cross-product signals: ReviewBee pressure, TrustGate block/warn, RepoMemory policy expectations, FailGuard lessons.
    h. Readiness is determined: any blocker → `blocked`, any warning (but no blockers) → `hold`, otherwise → `ready`.
@@ -451,6 +456,7 @@ The backend runs on `MERGE_KEEPER_PORT` (default 8050). No external database ser
 | Webhook returns `{"triggered": false}` | The webhook event/action is not in the supported list | Supported events: `pull_request` (opened/reopened/synchronize/ready_for_review/edited/closed), `pull_request_review` (submitted/edited/dismissed), `pull_request_review_comment` (created/edited/deleted), `pull_request_review_thread` (resolved/unresolved), `check_run` (created/completed/rerequested), `check_suite` (completed/rerequested). |
 | Assessment always returns `blocked` with `pr-closed` | The PR is closed (merged or closed without merge) | Verify the PR is in open state. The verdict is only saved. GitHub keeps the last one from when the PR was open. |
 | Assessment always returns `hold` with `no-approval` | `MERGE_KEEPER_REQUIRE_APPROVAL` defaults to `true` and no reviewer has approved | Set `require_approval: false` in the request body, or set `MERGE_KEEPER_REQUIRE_APPROVAL=false` in `.env`. |
+| Assessment always returns `hold` with `no-checks` | The repository has no status checks or check runs | Set `MERGE_KEEPER_REQUIRE_CHECKS=false` in `.env`. |
 | Assessment returns `hold` with `merge-rules-unreadable` | GitHub blocks the PR, and the token in `PATCHHIVE_GITHUB_TOKEN_RO` may not read the base branch's rules | See [Use It as a Required Check](#use-it-as-a-required-check) for the permission. The warning's evidence has GitHub's answer. |
 | DB connection error on startup | SQLite path is not writable or directory doesn't exist | Ensure the directory for `MERGE_KEEPER_DB_PATH` exists and is writable. Default path is the current working directory. |
 | Health shows `"status": "degraded"` | Config errors or DB health check failed | Check `GET /startup/checks` for specific errors. Verify DB path and permissions. Ensure a GitHub token is configured. |

@@ -84,7 +84,17 @@ pub async fn run_github_pr_assessment(
 use crate::db;
 
 pub fn approval_required_default() -> bool {
-    std::env::var("MERGE_KEEPER_REQUIRE_APPROVAL")
+    on_by_default("MERGE_KEEPER_REQUIRE_APPROVAL")
+}
+
+/// Whether a pull request without a single check has to wait. A repository without any
+/// checks needs this off, or nothing in it is ever ready.
+pub fn checks_required() -> bool {
+    on_by_default("MERGE_KEEPER_REQUIRE_CHECKS")
+}
+
+fn on_by_default(name: &str) -> bool {
+    std::env::var(name)
         .map(|value| {
             !matches!(
                 value.trim().to_ascii_lowercase().as_str(),
@@ -213,6 +223,27 @@ pub async fn build_assessment(
         ));
     }
 
+    let unknown = unknown_check_evidence(context);
+    if !unknown.is_empty() {
+        warnings.push(make_signal(
+            "checks-unknown",
+            "warn",
+            "A check gave an answer that MergeKeeper doesn't know",
+            "MergeKeeper can't tell whether these checks passed, so it does not count them as passed.",
+            unknown,
+        ));
+    }
+
+    if no_checks(context) && checks_required() {
+        warnings.push(make_signal(
+            "no-checks",
+            "warn",
+            "No check has reported",
+            "GitHub has no status or check run for this commit, apart from MergeKeeper's own. They may still be on their way. If this repository has none, set MERGE_KEEPER_REQUIRE_CHECKS=false.",
+            vec![],
+        ));
+    }
+
     if changes_requested > 0 {
         blockers.push(make_signal(
             "changes-requested",
@@ -312,7 +343,7 @@ pub async fn build_assessment(
 
     let review_bee_context = peer_answer(&mut warnings, "ReviewBee", review_bee_result);
     let trust_gate_context = peer_answer(&mut warnings, "TrustGate", trust_gate_result);
-    let repo_memory_context = match repo_memory_result.ok().flatten() {
+    let repo_memory_context = match peer_answer(&mut warnings, "RepoMemory", repo_memory_result) {
         Some(memory) => {
             let lessons = &memory.guardrails;
             let held = check_lessons(&state.http, context, change, &patches, lessons).await;
@@ -509,6 +540,9 @@ pub fn apply_review_bee_signals(
         return;
     };
 
+    if !matches!(context.status.as_str(), "clear" | "follow-up" | "attention") {
+        warnings.push(unknown_verdict("ReviewBee", &context.status));
+    }
     if context.open_items == 0 {
         return;
     }
@@ -548,6 +582,20 @@ pub fn apply_review_bee_signals(
             evidence,
         ));
     }
+}
+
+/// An answer without a verdict that MergeKeeper knows says nothing about the pull request.
+fn unknown_verdict(peer: &str, verdict: &str) -> MergeSignal {
+    make_signal(
+        "peer-verdict-unknown",
+        "warn",
+        &format!("{peer} gave an unknown verdict"),
+        format!(
+            "{peer} answered `{}`, which MergeKeeper doesn't know. Are both on the same version?",
+            truncate(verdict, 40)
+        ),
+        Vec::new(),
+    )
 }
 
 /// `Ok(None)` means the peer is not configured. A configured peer that fails or times
@@ -606,7 +654,8 @@ pub fn apply_trust_gate_signals(
             ),
             evidence,
         )),
-        _ => {}
+        "safe" => {}
+        other => warnings.push(unknown_verdict("TrustGate", other)),
     }
 }
 
@@ -671,6 +720,43 @@ fn failing_check_evidence(context: &GitHubMergeContext) -> Vec<String> {
     items.into_iter().take(6).collect()
 }
 
+/// Nobody but MergeKeeper has said anything about this commit.
+fn no_checks(context: &GitHubMergeContext) -> bool {
+    let health = &context.commit_health;
+    health.statuses.is_empty() && health.check_runs.is_empty()
+}
+
+fn unknown_check_evidence(context: &GitHubMergeContext) -> Vec<String> {
+    let statuses = context.commit_health.statuses.iter();
+    let statuses = statuses
+        .filter(|one| {
+            !matches!(
+                one.state.as_str(),
+                "success" | "pending" | "failure" | "error"
+            )
+        })
+        .map(|one| format!("{}: `{}`", one.context, one.state));
+    let runs = context.commit_health.check_runs.iter();
+    let runs = runs
+        .filter(|one| {
+            one.status == "completed" && !KNOWN_CONCLUSIONS.contains(&one.conclusion.as_str())
+        })
+        .map(|one| format!("{}: `{}`", one.name, one.conclusion));
+    statuses.chain(runs).take(6).collect()
+}
+
+const KNOWN_CONCLUSIONS: [&str; 9] = [
+    "success",
+    "neutral",
+    "skipped",
+    "failure",
+    "timed_out",
+    "cancelled",
+    "action_required",
+    "startup_failure",
+    "stale",
+];
+
 fn pending_check_evidence(context: &GitHubMergeContext) -> Vec<String> {
     let mut items = Vec::new();
     for status in &context.commit_health.statuses {
@@ -702,8 +788,12 @@ fn build_summary(
             } else {
                 "approval requirement is disabled for this run"
             };
+            let checks_text = match metrics.successful_checks {
+                0 => "no check has passed or failed, so nothing here was tested".to_string(),
+                passed => format!("{passed} check{} passed and none failed", plural_suffix(passed)),
+            };
             format!(
-                "This PR looks merge-ready: {approval_text}, no active changes-requested state remains, review pressure is quiet, and the current check picture is green."
+                "This PR looks merge-ready: {approval_text}, no active changes-requested state remains, review pressure is quiet, and {checks_text}."
             )
         },
         "blocked" => format!(
@@ -748,6 +838,7 @@ mod tests {
     fn ready_summary_names_optional_approval_policy() {
         let summary = build_summary("ready", &MergeMetrics::default(), &[], &[], false);
         assert!(summary.contains("approval requirement is disabled"));
+        assert!(summary.contains("nothing here was tested"));
     }
 
     #[test]

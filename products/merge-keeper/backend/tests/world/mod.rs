@@ -30,6 +30,10 @@ pub struct World {
     pub pull: Value,
     /// Statuses that others put on the commit.
     pub others: Vec<Value>,
+    /// Check runs of others.
+    pub runs: Vec<Value>,
+    /// What ReviewBee, TrustGate and RepoMemory answer, by the end of their address.
+    pub peers: Value,
     /// Statuses and check runs that MergeKeeper sent: repository, and what it said.
     pub signals: Vec<(String, Value)>,
     /// Author and text. The position is the comment's id.
@@ -56,11 +60,18 @@ pub struct Hub {
 fn reply(
     world: &mut World,
     method: &Method,
-    path: &str,
+    uri: &Uri,
     headers: &HeaderMap,
     body: &Value,
 ) -> Response {
+    let path = uri.path();
     let request = format!("{method} {path}");
+    if let Some(peer) = path.strip_prefix("/peers/") {
+        return match world.peers.get(peer) {
+            Some(answer) => Json(answer).into_response(),
+            None => (StatusCode::SERVICE_UNAVAILABLE, "restarting").into_response(),
+        };
+    }
     let token = headers["authorization"].to_str().unwrap();
     let writer = if token.contains("ghs_") { APP } else { BOT };
     if world.refused.iter().any(|start| request.starts_with(start)) {
@@ -120,11 +131,14 @@ fn reply(
         _ if rest.ends_with("/status") => {
             let own = world.signals.iter().rev().find(|(_, sent)| sent["context"].is_string());
             let statuses: Vec<_> = (world.others.iter()).chain(own.map(|(_, sent)| sent)).collect();
-            json!({ "state": "", "statuses": statuses })
+            // GitHub gives at most 100 on a page.
+            let second = uri.query().is_some_and(|query| query.contains("page=2"));
+            let page = statuses.chunks(100).nth(second.into()).unwrap_or_default();
+            json!({ "state": "", "statuses": page })
         }
         _ if rest.ends_with("/check-runs") => {
             let own = world.signals.iter().rev().find(|(_, sent)| sent["name"].is_string());
-            let runs: Vec<_> = own.iter().map(|(_, sent)| sent).collect();
+            let runs: Vec<_> = (world.runs.iter()).chain(own.map(|(_, sent)| sent)).collect();
             json!({ "check_runs": runs })
         }
         _ => return (StatusCode::NOT_FOUND, request).into_response(),
@@ -140,13 +154,7 @@ async fn answer(
     body: String,
 ) -> Response {
     let body = serde_json::from_str(&body).unwrap_or_default();
-    let answer = reply(
-        &mut world.lock().unwrap(),
-        &method,
-        uri.path(),
-        &headers,
-        &body,
-    );
+    let answer = reply(&mut world.lock().unwrap(), &method, &uri, &headers, &body);
     if method == Method::GET && uri.path().ends_with("/comments") {
         // Long enough that whoever asks at the same moment gets the same list.
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -163,6 +171,8 @@ pub async fn start(write_token: &str) -> Hub {
             "head": { "sha": "abc", "ref": "fix", "repo": { "full_name": REPO } }, "base": { "ref": "main" },
         }),
         others: vec![json!({ "context": "ci", "state": "success" })],
+        runs: Vec::new(),
+        peers: json!({}),
         signals: Vec::new(),
         comments: Vec::new(),
         trespasses: 0,
