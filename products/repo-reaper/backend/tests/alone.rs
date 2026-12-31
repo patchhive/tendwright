@@ -11,10 +11,12 @@ use hmac::{Hmac, KeyInit, Mac};
 use patchhive_trust_gate_engine::{models::RepoRuleSet, store};
 use repo_reaper::{db, pr_limit, routes};
 use serde_json::{json, Value};
+use std::sync::LazyLock;
 use tower::ServiceExt;
 use world::*;
 
-const SECRET: &str = "webhook-secret";
+/// The webhook secret, new for each run.
+static SECRET: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 const REPO: &str = "acme/alone";
 
 /// Every way to start work that can end in a pull request or a commit.
@@ -119,7 +121,7 @@ fn reviews() -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn alone() {
     let night = start(false).await;
-    std::env::set_var("WEBHOOK_SECRET", SECRET);
+    std::env::set_var("WEBHOOK_SECRET", SECRET.as_str());
     std::env::set_var(
         "PATCHHIVE_REPO_MEMORY_URL",
         format!("{}/memory", night.address),
