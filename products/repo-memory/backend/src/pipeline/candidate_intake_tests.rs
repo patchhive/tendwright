@@ -39,9 +39,10 @@ async fn dismiss(id: &str) {
 
 async fn promote(id: &str) -> String {
     let request = serde_json::from_value(json!({})).unwrap();
-    let Json(response) = promote_failguard_candidate(Path(id.into()), Json(request))
-        .await
-        .unwrap();
+    let Json(response) =
+        promote_failguard_candidate(State(AppState::new()), Path(id.into()), Json(request))
+            .await
+            .unwrap();
     response.guardrail.id
 }
 

@@ -128,6 +128,10 @@ pub fn router() -> Router {
         post(pipeline::retire_failguard_guardrail),
     )
     .route(
+        "/failguard/guardrails/{id}/guard",
+        post(pipeline::set_guardrail_guard),
+    )
+    .route(
         "/failguard/guardrails/{id}/restore",
         post(pipeline::restore_failguard_guardrail),
     )

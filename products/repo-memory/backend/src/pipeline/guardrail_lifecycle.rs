@@ -150,6 +150,7 @@ fn lesson_from(candidate: &FailGuardCandidate) -> FailGuardLessonRequest {
         disposition: "policy".into(),
         pinned: true,
         whole_repo: false,
+        guard: None,
     }
 }
 

@@ -1,12 +1,17 @@
 // github.rs — GitHub PR review orchestration and webhook signature verification
 
+use std::{future::Future, pin::Pin};
+
 use axum::http::StatusCode;
 
 use patchhive_github_pr::verify_github_webhook_signature;
 use patchhive_product_core::hivecore_policy::{
     check_repository_policy, RepositoryPolicyDecisionRequest,
 };
-use patchhive_trust_gate_engine::{failguard::publish_failguard_candidate, review::review_diff};
+use patchhive_trust_gate_engine::{
+    failguard::publish_failguard_candidate,
+    review::{review_change, Change},
+};
 
 use crate::github;
 use crate::models::{GitHubReviewContext, RepoRuleSet, ReviewResult};
@@ -106,16 +111,21 @@ pub async fn run_github_pr_review(
         trigger: input.trigger,
     };
 
-    let mut review = review_diff(
-        client,
-        &repo,
-        &diff,
-        &normalize_ai_source(&input.ai_source, "github-pr"),
-        rules,
-        "github_pr",
-        Some(github_context),
-    )
-    .await;
+    let head = github_context.head_sha.clone();
+    let read_file = |path: String| {
+        let (repo, head) = (&repo, &head);
+        Box::pin(async move { github::fetch_file(client, repo, &path, head).await })
+            as Pin<Box<dyn Future<Output = _> + Send>>
+    };
+    let change = Change {
+        repo: &repo,
+        diff: &diff,
+        ai_source: &normalize_ai_source(&input.ai_source, "github-pr"),
+        source_kind: "github_pr",
+        github: Some(github_context),
+        read_file: Some(&read_file),
+    };
+    let mut review = review_change(client, change, rules).await;
 
     review.github_report = Some(if input.publish_status {
         github::publish_review_outcome(client, &review).await

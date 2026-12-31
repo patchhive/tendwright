@@ -1,8 +1,10 @@
 //! The review itself: a diff and rules in, a verdict out.
 
 use chrono::Utc;
+use patchhive_product_core::lesson_guard::GuardState;
 use patchhive_product_core::repo_memory::{
-    fetch_repo_memory_context, ChangeIdentity, RepoMemoryContextRequest, RepoMemoryContextResponse,
+    fetch_repo_memory_context, ChangeIdentity, FailGuardGuardrailMatch, RepoMemoryContextRequest,
+    RepoMemoryContextResponse,
 };
 use tracing::warn;
 use uuid::Uuid;
@@ -18,6 +20,7 @@ use crate::diff::{
     summarize_review_task,
 };
 use crate::failguard::change_ref;
+use crate::guard::{state_in_diff, state_in_files, ReadFile};
 
 /// Saved with every review, so that an old verdict can be explained later.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -121,6 +124,16 @@ fn suspicious_term_matches(line: &str, term: &str) -> bool {
 /// repository, an error when it is configured and did not answer.
 pub type RepoMemoryAnswer = anyhow::Result<Option<RepoMemoryContextResponse>>;
 
+/// A change to review, and how to read its files when that is possible.
+pub struct Change<'a> {
+    pub repo: &'a str,
+    pub diff: &'a str,
+    pub ai_source: &'a str,
+    pub source_kind: &'a str,
+    pub github: Option<GitHubReviewContext>,
+    pub read_file: Option<&'a ReadFile<'a>>,
+}
+
 pub async fn review_diff(
     client: &reqwest::Client,
     repo: &str,
@@ -128,27 +141,34 @@ pub async fn review_diff(
     ai_source: &str,
     rules: RepoRuleSet,
     source_kind: &str,
-    github_context: Option<GitHubReviewContext>,
+    github: Option<GitHubReviewContext>,
 ) -> ReviewResult {
-    let change = ChangeIdentity {
-        change_ref: change_ref(diff, github_context.as_ref()),
-        revision: github_context
-            .as_ref()
-            .map(|github| github.head_sha.clone())
-            .unwrap_or_default(),
-        title: change_title(ai_source, github_context.as_ref()),
-    };
-    let task = summarize_review_task(repo, ai_source, source_kind, github_context.as_ref());
-    let repo_memory = ask_repo_memory(client, repo, diff, task, Some(change)).await;
-    judge(
+    let change = Change {
         repo,
         diff,
         ai_source,
-        rules,
         source_kind,
-        github_context,
-        repo_memory,
-    )
+        github,
+        read_file: None,
+    };
+    review_change(client, change, rules).await
+}
+
+pub async fn review_change(
+    client: &reqwest::Client,
+    change: Change<'_>,
+    rules: RepoRuleSet,
+) -> ReviewResult {
+    let identity = ChangeIdentity {
+        change_ref: change_ref(change.diff, change.github.as_ref()),
+        revision: change
+            .github
+            .as_ref()
+            .map(|github| github.head_sha.clone())
+            .unwrap_or_default(),
+        title: change_title(change.ai_source, change.github.as_ref()),
+    };
+    judge_with_memory(client, change, rules, Some(identity)).await
 }
 
 /// The same verdict for a diff that is only tried, so it leaves no outcome record.
@@ -159,32 +179,92 @@ pub async fn try_diff(
     ai_source: &str,
     rules: RepoRuleSet,
 ) -> ReviewResult {
-    let task = summarize_review_task(repo, ai_source, "manual", None);
-    let repo_memory = ask_repo_memory(client, repo, diff, task, None).await;
-    judge(repo, diff, ai_source, rules, "manual", None, repo_memory)
+    let change = Change {
+        repo,
+        diff,
+        ai_source,
+        source_kind: "manual",
+        github: None,
+        read_file: None,
+    };
+    judge_with_memory(client, change, rules, None).await
 }
 
-async fn ask_repo_memory(
+async fn judge_with_memory(
     client: &reqwest::Client,
-    repo: &str,
-    diff: &str,
-    task_summary: String,
-    change: Option<ChangeIdentity>,
-) -> RepoMemoryAnswer {
-    let patches = parse_diff(diff);
+    change: Change<'_>,
+    rules: RepoRuleSet,
+    identity: Option<ChangeIdentity>,
+) -> ReviewResult {
+    let patches = parse_diff(change.diff);
     let request = RepoMemoryContextRequest {
-        repo: repo.to_string(),
+        repo: change.repo.to_string(),
         consumer: "trust-gate".into(),
         changed_paths: patches
             .iter()
             .flat_map(|patch| patch.paths().map(String::from))
             .collect(),
-        task_summary,
+        task_summary: summarize_review_task(
+            change.repo,
+            change.ai_source,
+            change.source_kind,
+            change.github.as_ref(),
+        ),
         diff_summary: summarize_diff_for_memory(&patches),
         limit: 5,
-        change,
+        change: identity,
     };
-    fetch_repo_memory_context(client, &request).await
+    let mut repo_memory = fetch_repo_memory_context(client, &request).await;
+    if let Ok(Some(context)) = &mut repo_memory {
+        for lesson in &mut context.guardrails {
+            let Some(guard) = &lesson.guard else { continue };
+            lesson.guard_state = Some(match change.read_file {
+                Some(read_file) => state_in_files(guard, &patches, read_file).await,
+                None => state_in_diff(guard, &patches),
+            });
+        }
+    }
+    judge(
+        change.repo,
+        change.diff,
+        change.ai_source,
+        rules,
+        change.source_kind,
+        change.github,
+        repo_memory,
+    )
+}
+
+/// How a lesson that applies to the change counts. `None` when its test was kept.
+fn lesson_severity(lesson: &FailGuardGuardrailMatch) -> Option<&str> {
+    match lesson.guard_state {
+        Some(GuardState::Kept) => None,
+        Some(GuardState::Changed) => Some("warn"),
+        Some(GuardState::Removed | GuardState::Unread) | None => Some(&lesson.severity),
+    }
+}
+
+fn describe_lesson(lesson: &FailGuardGuardrailMatch) -> String {
+    let mut text = format!("{} — {}", lesson.title, lesson.instruction);
+    if !lesson.matched_paths.is_empty() {
+        text += &format!(" Matched: {}.", lesson.matched_paths.join(", "));
+    }
+    if let (Some(guard), Some(state)) = (&lesson.guard, lesson.guard_state) {
+        let (name, path) = (guard.name_line(), &guard.path);
+        text += &match state {
+            GuardState::Kept => format!(" Its test is still in {path}."),
+            GuardState::Changed => {
+                format!(" Its test is not in {path} as it was saved. Check it: {name}")
+            }
+            GuardState::Removed => format!(" The change removes its test from {path}: {name}"),
+            GuardState::Unread => {
+                format!(
+                    " The change touches {path}, and its test there could not be checked: {name}"
+                )
+            }
+        };
+    }
+    text
 }
 
 /// The verdict on a change, from nothing but what is passed in.
@@ -517,37 +597,21 @@ pub fn judge(
     }
 
     if let Some(context) = repo_memory_context.as_ref() {
-        if !context.guardrails.is_empty() {
-            let severity = if context
-                .guardrails
-                .iter()
-                .any(|guardrail| guardrail.severity == "block")
-            {
-                "block"
-            } else {
-                "warn"
-            };
+        let held = context
+            .guardrails
+            .iter()
+            .filter_map(|lesson| lesson_severity(lesson).map(|severity| (severity, lesson)))
+            .collect::<Vec<_>>();
+        if !held.is_empty() {
+            let blocks = held.iter().any(|(severity, _)| *severity == "block");
             findings.push(make_finding(
                 "failguard_policy",
                 "FailGuard promoted guardrails",
-                severity,
+                if blocks { "block" } else { "warn" },
                 "A human-promoted FailGuard lesson matched this diff and compiled into TrustGate policy evidence.",
-                context
-                    .guardrails
-                    .iter()
+                held.iter()
                     .take(4)
-                    .map(|guardrail| {
-                        format!(
-                            "{} — {}{}",
-                            guardrail.title,
-                            guardrail.instruction,
-                            if guardrail.matched_paths.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" Matched: {}.", guardrail.matched_paths.join(", "))
-                            }
-                        )
-                    })
+                    .map(|(_, lesson)| describe_lesson(lesson))
                     .collect(),
             ));
         }
@@ -728,6 +792,27 @@ mod tests {
     use super::{
         blocked_term_matches, count_phrase, decision_adjusted_score, suspicious_term_matches,
     };
+
+    #[test]
+    fn a_lesson_counts_by_what_happened_to_its_test() {
+        use patchhive_product_core::lesson_guard::GuardState::*;
+        let verdict = |state, severity: &str| {
+            let context = serde_json::from_value(serde_json::json!({ "guardrails": [{
+                "title": "Whole cents", "severity": severity, "guard_state": state,
+                "guard": { "path": "tests/bill.rs", "text": "#[test]\nfn cents() {}" },
+            }]}));
+            let rules = super::RepoRuleSet::default();
+            let context = Ok(Some(context.unwrap()));
+            let sample = super::SAFE_SAMPLE;
+            super::judge("a/b", sample, "test", rules, "manual", None, context).recommendation
+        };
+        assert_eq!(verdict(Some(Kept), "block"), "safe");
+        assert_eq!(verdict(Some(Changed), "block"), "warn");
+        assert_eq!(verdict(Some(Removed), "block"), "block");
+        assert_eq!(verdict(Some(Unread), "block"), "block");
+        assert_eq!(verdict(Some(Removed), "warn"), "warn");
+        assert_eq!(verdict(None, "block"), "block");
+    }
 
     #[test]
     fn the_engine_passes_its_own_test() {

@@ -396,6 +396,34 @@ impl GitHubPrClient {
         Ok(required)
     }
 
+    /// A file at a commit. `None` when it is not there.
+    pub async fn fetch_file(&self, repo: &str, path: &str, commit: &str) -> Result<Option<String>> {
+        validate_repo(repo)?;
+        let mut url = reqwest::Url::parse(github_api_base())?;
+        url.path_segments_mut()
+            .map_err(|()| anyhow!("the GitHub address cannot have a path"))?
+            .pop_if_empty()
+            .push("repos")
+            .extend(repo.split('/'))
+            .push("contents")
+            .extend(path.split('/'));
+        url.query_pairs_mut().append_pair("ref", commit);
+        let response = self
+            .client
+            .get(url)
+            .headers(self.headers("application/vnd.github.raw+json", false)?)
+            .send()
+            .await
+            .with_context(|| format!("GitHub request failed for {path}"))?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(anyhow!("GitHub GET {path} -> {}", response.status()));
+        }
+        Ok(Some(response.text().await?))
+    }
+
     pub async fn fetch_pull_request_diff(&self, repo: &str, pr_number: i64) -> Result<String> {
         validate_repo(repo)?;
         self.get_text(

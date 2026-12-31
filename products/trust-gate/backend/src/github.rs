@@ -67,6 +67,16 @@ pub async fn fetch_pull_request(
     pr_client(client).fetch_pull_request(repo, pr_number).await
 }
 
+/// A file as a pull request leaves it. GitHub finds a fork's commits in the base repository.
+pub async fn fetch_file(
+    client: &Client,
+    repo: &str,
+    path: &str,
+    commit: &str,
+) -> Result<Option<String>> {
+    pr_client(client).fetch_file(repo, path, commit).await
+}
+
 pub async fn fetch_pull_request_diff(
     client: &Client,
     repo: &str,

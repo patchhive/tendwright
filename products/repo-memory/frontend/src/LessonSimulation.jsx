@@ -14,19 +14,32 @@ function unavailable(result) {
 }
 
 function ownFailure(result) {
+  if (result.guarded && result.reported && !result.reported_caught) return "The failure it came from is among them. Only running the test can tell whether it would have been caught.";
   if (!result.reported) return "The change this failure came from is not among them.";
   if (result.reported_caught === result.reported) return "It would have caught the failure it came from.";
   return result.reported_caught ? `It would have caught this failure ${result.reported_caught} of ${result.reported} times.` : "It would not have caught the failure it came from. Check the affected paths.";
 }
 
+function changeEffect(change) {
+  if (!change.after) return `Was ${verdict(change.before)}, unclear now`;
+  return change.before === change.after ? `Already ${verdict(change.before)}` : `Was ${verdict(change.before)}, would be ${verdict(change.after)}`;
+}
+
+function guardNote(result) {
+  const kept = result.guard_kept ? `${changes(result.guard_kept)} touched its files and kept the test, so the lesson lets ${result.guard_kept === 1 ? "it" : "them"} through.` : "";
+  const unsure = result.unsure ? `${changes(result.unsure)} touched the test's file, and the saved diff does not show whether the test changed. TrustGate reads the file itself on a pull request.` : "";
+  return [kept, unsure].filter(Boolean).join(" ");
+}
+
 function Replay({ result }) {
   const safeAffected = result.safe_affected;
-  const effect = result.severity === "block" ? "be blocked" : "get a warning";
+  const effect = result.guarded ? "no longer be safe" : result.severity === "block" ? "be blocked" : "get a warning";
   return <div className="mt-4">
-    <div className={`font-display text-[20px] ${V3_TEXT.strong}`}>Applies to {result.affected.length} of {changes(result.changes)}</div>
-    <p className={`mt-2 text-[12px] leading-relaxed ${V3_TEXT.body}`}>{safeAffected ? `${safeAffected === result.safe_changes ? "All" : `${safeAffected} of the`} ${result.safe_changes} that TrustGate called safe would ${effect}.` : result.safe_changes ? `None of the ${result.safe_changes} that TrustGate called safe would change.` : "TrustGate called none of these changes safe."} {ownFailure(result)}</p>
-    <p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>Reviewed {day(result.oldest)} to {day(result.newest)}.{result.older_left_out ? " Older reviews were left out." : ""}{result.unreadable ? ` ${result.unreadable} saved reviews could not be read.` : ""} This compares files only. It cannot tell whether a change already followed the lesson.</p>
-    {result.affected.length ? <div className="mt-4"><ProgressiveList initialCount={5} itemLabel="changes" items={result.affected} renderItem={(change) => <article className="border-t border-current/10 py-3 text-[12px]" key={change.review_id}><div className="flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4"><span className={`min-w-0 break-words ${V3_TEXT.strong}`}>{change.url.startsWith("https://") ? <a className="underline" href={change.url} rel="noreferrer" target="_blank">{change.title}</a> : change.title}{change.reported ? " · reported this failure" : ""}</span><span className={`shrink-0 ${V3_TEXT.body}`}>{change.before === change.after ? `Already ${verdict(change.before)}` : `Was ${verdict(change.before)}, would be ${verdict(change.after)}`}</span></div><div className={`mt-1 break-words text-[11px] ${V3_TEXT.mute}`}>{day(change.reviewed_at)}{change.matched_paths.length ? ` · ${change.matched_paths.join(", ")}` : ""}</div></article>} /></div> : null}
+    <div className={`font-display text-[20px] ${V3_TEXT.strong}`}>{result.guarded ? `${result.affected.length} of ${changes(result.changes)} touched the test's file` : `Applies to ${result.affected.length} of ${changes(result.changes)}`}</div>
+    <p className={`mt-2 text-[12px] leading-relaxed ${V3_TEXT.body}`}>{safeAffected ? `${safeAffected === result.safe_changes ? "All" : `${safeAffected} of the`} ${result.safe_changes} that TrustGate called safe would ${effect}.` : result.safe_changes ? `None of the ${result.safe_changes} that TrustGate called safe ${result.unsure ? "is known to" : "would"} change.` : "TrustGate called none of these changes safe."} {ownFailure(result)}</p>
+    {result.guarded && guardNote(result) ? <p className={`mt-2 text-[12px] leading-relaxed ${V3_TEXT.body}`}>{guardNote(result)}</p> : null}
+    <p className={`mt-2 text-[11px] leading-relaxed ${V3_TEXT.mute}`}>Reviewed {day(result.oldest)} to {day(result.newest)}.{result.older_left_out ? " Older reviews were left out." : ""}{result.unreadable ? ` ${result.unreadable} saved reviews could not be read.` : ""} {result.guarded ? "This looks for the test in the saved diffs. It does not run it." : "This compares files only. It cannot tell whether a change already followed the lesson."}</p>
+    {result.affected.length ? <div className="mt-4"><ProgressiveList initialCount={5} itemLabel="changes" items={result.affected} renderItem={(change) => <article className="border-t border-current/10 py-3 text-[12px]" key={change.review_id}><div className="flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4"><span className={`min-w-0 break-words ${V3_TEXT.strong}`}>{change.url.startsWith("https://") ? <a className="underline" href={change.url} rel="noreferrer" target="_blank">{change.title}</a> : change.title}{change.reported ? " · reported this failure" : ""}</span><span className={`shrink-0 ${V3_TEXT.body}`}>{changeEffect(change)}</span></div><div className={`mt-1 break-words text-[11px] ${V3_TEXT.mute}`}>{day(change.reviewed_at)}{change.matched_paths.length ? ` · ${change.matched_paths.join(", ")}` : ""}</div></article>} /></div> : null}
   </div>;
 }
 
