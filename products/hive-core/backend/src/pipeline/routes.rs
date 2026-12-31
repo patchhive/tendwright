@@ -19,11 +19,11 @@ use crate::{
         ApprovalReasonRequest, ApprovalRecord, DispatchActionResponse, OverviewResponse,
         PrBudgetReservation, PrBudgetStatusResponse, PrReservationCommitRequest,
         PrReservationDecision, PrReservationReleaseRequest, PrReservationRequest,
-        PrRunReleaseRequest, ProductActionEvent, ProductRunDetailResponse,
-        ProductRunsSnapshotResponse, ProductRuntimeItem, ProvisionServiceTokenRequest,
-        ProvisionServiceTokenResponse, RepositoryPoliciesResponse, RepositoryPolicyDecision,
-        RepositoryPolicyDecisionRequest, SavePrBudgetRequest, SaveRepositoryPoliciesRequest,
-        SaveSettingsRequest, SettingsResponse, PRODUCT_TITLE, PRODUCT_VERSION,
+        ProductActionEvent, ProductRunDetailResponse, ProductRunsSnapshotResponse,
+        ProductRuntimeItem, ProvisionServiceTokenRequest, ProvisionServiceTokenResponse,
+        RepositoryPoliciesResponse, RepositoryPolicyDecision, RepositoryPolicyDecisionRequest,
+        SavePrBudgetRequest, SaveRepositoryPoliciesRequest, SaveSettingsRequest, SettingsResponse,
+        PRODUCT_TITLE, PRODUCT_VERSION,
     },
     startup,
     state::AppState,
@@ -558,15 +558,6 @@ pub async fn release_pr_budget_reservation(
     (StatusCode, Json<crate::models::ApiEnvelope<Value>>),
 > {
     super::policy::release_pr_budget_reservation(id, body.reason).await
-}
-
-pub async fn release_pr_budget_reservations_for_run(
-    Json(body): Json<PrRunReleaseRequest>,
-) -> Result<
-    Json<crate::models::ApiEnvelope<Vec<PrBudgetReservation>>>,
-    (StatusCode, Json<crate::models::ApiEnvelope<Value>>),
-> {
-    super::policy::release_pr_budget_reservations_for_run(Json(body)).await
 }
 
 pub async fn first_stack_status(

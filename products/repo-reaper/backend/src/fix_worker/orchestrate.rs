@@ -1215,6 +1215,8 @@ pub async fn fix_one(job: FixIssueJob) {
         ))
         .await;
 
+    // The checkout no longer holds the reviewed patch, because a retry was going to replace it.
+    let mut replaced = false;
     for retry in 0..params.retry_count {
         if !should_retry_test_failure(&test) {
             if !test.passed() && retry == 0 {
@@ -1247,6 +1249,7 @@ pub async fn fix_one(job: FixIssueJob) {
             ))
             .await;
         let _ = crate::git_ops::git_reset(&scope.work_path).await;
+        replaced = true;
         match agent_patch_retry(
             &http,
             issue["title"].as_str().unwrap_or(""),
@@ -1336,6 +1339,7 @@ pub async fn fix_one(job: FixIssueJob) {
                                 }
                             }
                         }
+                        replaced = false;
                         smith_review.final_patch = reviewed_patch.clone();
                         result.explanation = retry_result.explanation;
                         result.files_changed = retry_result.files_changed;
@@ -1359,6 +1363,16 @@ pub async fn fix_one(job: FixIssueJob) {
             }
         }
         let _ = tx.send(astatus(&agents.reaper.id, "idle", "")).await;
+    }
+    if replaced {
+        // No retry was good enough. The patch before it was reviewed, so it is worth a draft.
+        let _ = crate::git_ops::git_reset(&scope.work_path).await;
+        let patch = &smith_review.final_patch;
+        let (restored, _) = crate::git_ops::apply_patch(&scope.work_path, patch).await;
+        if restored {
+            let note = "No retry was better - going on with the patch that was reviewed";
+            let _ = tx.send(alog(&agents.reaper, note, "warn")).await;
+        }
     }
 
     artifact(
@@ -1667,6 +1681,8 @@ pub async fn fix_one(job: FixIssueJob) {
     let (pr, pr_number) = match publish_pull_request(
         &http,
         PullRequestPublishInput {
+            run_id: &params.run_id,
+            attempt_id: &attempt_id,
             issue: &issue,
             scope: &scope,
             agents: &agents,
@@ -1743,6 +1759,7 @@ pub async fn fix_one(job: FixIssueJob) {
         })
     })
     .await;
+    let _ = save(&what, || crate::recovery::settle(&attempt_id)).await;
     let _ = save("an agent's results", || {
         update_perf(
             &agents.reaper.name,

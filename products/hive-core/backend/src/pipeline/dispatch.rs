@@ -15,9 +15,7 @@ use uuid::Uuid;
 use crate::verdict::{self, Verdict};
 use crate::{
     db,
-    models::{
-        now_rfc3339, ok, ApprovalConsumptionOutcome, DispatchActionResponse, ProductActionEvent,
-    },
+    models::{now_rfc3339, ok, DispatchActionResponse, ProductActionEvent},
     state::{product_catalog, AppState},
 };
 
@@ -263,6 +261,33 @@ pub(crate) async fn dispatch_with_approval(
         )
     });
 
+    let event_id = format!("evt_{}", Uuid::now_v7());
+    let mut event = ProductActionEvent {
+        id: event_id,
+        product_slug: definition.slug.clone(),
+        action_id: action.id.clone(),
+        action_label: action.label.clone(),
+        method: action.method.clone(),
+        path: path.clone(),
+        target_url: target_url.to_string(),
+        status: "dispatching".into(),
+        remote_status: None,
+        request_json: input.payload.clone(),
+        response_json: Value::Null,
+        error: String::new(),
+        created_at: now_rfc3339(),
+    };
+    // Saved before anything is sent, so that no crash can hide that it was.
+    let save_intent = |event: &ProductActionEvent, approval_id: Option<&str>| {
+        db::record_action_intent(event, approval_id).map_err(|error| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "action_save_failed",
+                format!("HiveCore could not save this action, so it did not send it: {error}"),
+            )
+        })
+    };
+
     let claimed_approval_id = if let Some(subject) = approval_subject {
         match approval_id {
             None => {
@@ -317,6 +342,7 @@ pub(crate) async fn dispatch_with_approval(
                         ),
                     ));
                 }
+                save_intent(&event, Some(id))?;
                 let claimed = db::claim_approval(id, &subject.fingerprint, &now_rfc3339())
                     .map_err(|error| {
                         api_error(
@@ -333,6 +359,11 @@ pub(crate) async fn dispatch_with_approval(
                         )
                     })?;
                 if !matches!(claimed.lifecycle, ApprovalState::Consuming { .. }) {
+                    event.status = verdict::FAILED.into();
+                    event.error = "Not sent: another request used this approval first.".into();
+                    if let Err(error) = db::record_action_event(&event) {
+                        tracing::error!(event_id = event.id, %error, "could not close an action that was not sent");
+                    }
                     return Err(api_error(
                         StatusCode::CONFLICT,
                         "approval_already_claimed",
@@ -350,36 +381,21 @@ pub(crate) async fn dispatch_with_approval(
                 "This action is automatic and cannot consume an operator approval.",
             ));
         }
+        save_intent(&event, None)?;
         None
-    };
-
-    let event_id = format!("evt_{}", Uuid::now_v7());
-    let mut event = ProductActionEvent {
-        id: event_id,
-        product_slug: definition.slug.clone(),
-        action_id: action.id.clone(),
-        action_label: action.label.clone(),
-        method: action.method.clone(),
-        path: path.clone(),
-        target_url: target_url.to_string(),
-        status: "dispatching".into(),
-        remote_status: None,
-        request_json: input.payload.clone(),
-        response_json: Value::Null,
-        error: String::new(),
-        created_at: now_rfc3339(),
     };
 
     // The dispatch client, not the polling one: this is a product doing real work.
     let mut request = authorized_request(
         state.dispatch_client.request(method.clone(), target_url),
         &auth,
-    );
+    )
+    .header(contract::OPERATION_ID_HEADER, &event.id);
     if method != Method::GET && method != Method::HEAD {
         request = request.json(&input.payload);
     }
 
-    let approval_outcome = match request.send().await {
+    match request.send().await {
         Ok(response) => {
             let status = response.status();
             let remote_status = Some(status.as_u16());
@@ -406,17 +422,6 @@ pub(crate) async fn dispatch_with_approval(
             event.response_json = parse_response_body(&text.unwrap_or_default());
             event.status = verdict.status.into();
             event.error = verdict.reason;
-            let reason = event.error.clone();
-            match verdict.status {
-                verdict::DISPATCHED => ApprovalConsumptionOutcome::Accepted {
-                    remote_status: status.as_u16(),
-                },
-                verdict::UNCERTAIN => ApprovalConsumptionOutcome::Uncertain { reason },
-                _ => ApprovalConsumptionOutcome::Rejected {
-                    remote_status,
-                    reason,
-                },
-            }
         }
         Err(err) => {
             // Without a connection the product never heard of it.
@@ -445,17 +450,13 @@ pub(crate) async fn dispatch_with_approval(
                 err.to_string()
             };
             event.response_json = json!({ "error": event.error });
-            ApprovalConsumptionOutcome::Uncertain {
-                reason: event.error.clone(),
-            }
         }
-    };
+    }
 
     let mut persistence_errors = Vec::new();
     if let Some(approval_id) = claimed_approval_id {
-        if let Err(error) =
-            db::consume_approval(&approval_id, &event.id, approval_outcome, &now_rfc3339())
-        {
+        let outcome = super::operations::consumption(&event);
+        if let Err(error) = db::consume_approval(&approval_id, &event.id, outcome, &now_rfc3339()) {
             persistence_errors.push(format!("approval {approval_id}: {error}"));
             tracing::error!(
                 approval_id,

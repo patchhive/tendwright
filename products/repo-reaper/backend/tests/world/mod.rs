@@ -51,6 +51,13 @@ pub struct World {
     pub forks: usize,
     /// Pull requests that were opened, as they were asked for.
     pub pulls: Vec<Value>,
+    /// What becomes of a new pull request: nothing special, `lost` when GitHub opens it and then
+    /// fails, or `failed` when GitHub only fails.
+    pub on_pull: &'static str,
+    /// What GitHub answers when asked for a list of pull requests: `known`, `down`, or an empty list.
+    pub list: &'static str,
+    /// Branches that RepoReaper deleted.
+    pub deleted: Vec<String>,
     /// What GitHub says about every pull request: `open`, `closed`, or nothing.
     pub pull_state: &'static str,
     /// What RepoMemory says: nothing, `lesson` for a guardrail that blocks, or `down`.
@@ -289,8 +296,14 @@ pub async fn answer(
         "" | "forks" => json!({
             "full_name": repo.replace("acme/", "bot/"), "default_branch": "main", "clone_url": world.clone_url,
         }),
+        "pulls" if method == Method::POST && world.on_pull == "failed" => {
+            return Err(StatusCode::BAD_GATEWAY)
+        }
         "pulls" if method == Method::POST && repo != "acme/open" => {
             world.pulls.push(body);
+            if world.on_pull == "lost" {
+                return Err(StatusCode::BAD_GATEWAY);
+            }
             let number = world.pulls.len();
             json!({ "number": number, "html_url": format!("https://github.com/{repo}/pull/{number}") })
         }
@@ -309,7 +322,19 @@ pub async fn answer(
             "state": world.pull_state, "merged": false, "title": "", "html_url": "", "draft": true,
             "head": { "sha": "", "ref": "" }, "base": { "ref": "" }, "user": { "login": BOT },
         }),
+        "pulls" if world.list == "down" => return Err(StatusCode::BAD_GATEWAY),
+        "pulls" if world.list == "known" => {
+            let pulls = world.pulls.iter().enumerate().map(|(index, pull)| {
+                let branch = pull["head"].as_str().unwrap().split_once(':').unwrap().1;
+                json!({ "number": index + 1, "created_at": "2999-01-01T00:00:00Z", "head": { "ref": branch } })
+            });
+            pulls.collect()
+        }
         "pulls" | "branches" => json!([]),
+        _ if method == Method::DELETE => {
+            world.deleted.push(rest.replace("git/refs/heads/", ""));
+            json!({})
+        }
         "merge-upstream" => json!({}),
         _ if rest.starts_with("compare/") => json!({ "ahead_by": 0 }),
         _ => return Err(StatusCode::NOT_FOUND),
@@ -347,7 +372,12 @@ impl Night {
 
     /// What the Run button and HiveCore do. Returns what the page gets to show.
     pub async fn press_run(&self, mode: &str, repo: &str) -> String {
-        let answer = pipeline::run(State(self.state.clone()), Json(request(mode, repo))).await;
+        let answer = pipeline::run(
+            State(self.state.clone()),
+            Default::default(),
+            Json(request(mode, repo)),
+        )
+        .await;
         let body = axum::body::to_bytes(answer.into_response().into_body(), usize::MAX).await;
         String::from_utf8(body.unwrap().to_vec()).unwrap()
     }

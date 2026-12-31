@@ -1,8 +1,9 @@
 use axum::{
     extract::State,
+    http::HeaderMap,
     response::sse::{Event, KeepAlive, Sse},
 };
-use patchhive_product_core::contract::TargetSelectionMode;
+use patchhive_product_core::contract::{TargetSelectionMode, OPERATION_ID_HEADER};
 use patchhive_product_core::scope_policy::{
     normalize_repo_name, RepoScopeDecision, RepoScopePolicy,
 };
@@ -29,6 +30,7 @@ use crate::fix_worker::{
     alog, astatus, fix_one, sse, FixAgentPools, FixIssueJob, FixParams, FixRunContext,
 };
 use crate::github::{gh_get, search_repos};
+use crate::recovery;
 use crate::state::{AgentConfig, AppState};
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -68,6 +70,9 @@ pub struct RunRequest {
     /// Try issues again that just failed. Not part of a request: `run` sets it.
     #[serde(skip)]
     pub retry_failed: bool,
+    /// The caller's own id for this run, from `OPERATION_ID_HEADER`.
+    #[serde(skip)]
+    pub operation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -492,7 +497,13 @@ async fn finalize_run_with_summary(
         finish_run(run_id, total_fixed, attempted as i64, rc, run_status)
     })
     .await;
-    let status = run_status.as_str();
+    // One of the pull requests may exist without us knowing.
+    let uncertain = recovery::is_uncertain(run_id).unwrap_or(true);
+    let status = if uncertain {
+        recovery::UNCERTAIN
+    } else {
+        run_status.as_str()
+    };
     let log_type = match run_status {
         RunStatus::Done => "success",
         RunStatus::NoCandidates => "warn",
@@ -513,20 +524,16 @@ async fn finalize_run_with_summary(
     let _ = tx
         .send(sse("log", json!({"msg": summary, "type": log_type})))
         .await;
-    let _ = tx
-        .send(sse(
-            "done",
-            json!({
-                "failed_attempts": failed_attempts,
-                "status": status,
-                "reason": if attempted == 0 { "The AI budget was spent before a patch could be tried." } else { &unfixed.reason },
-                "total_fixed": total_fixed,
-                "total_attempted": attempted,
-                "run_id": run_id,
-                "cost": rc
-            }),
-        ))
-        .await;
+    let end = json!({
+        "failed_attempts": failed_attempts,
+        "status": status,
+        "reason": if attempted == 0 { "The AI budget was spent before a patch could be tried." } else { &unfixed.reason },
+        "total_fixed": total_fixed,
+        "total_attempted": attempted,
+        "run_id": run_id,
+        "cost": rc
+    });
+    ending::end(tx, run_id, end).await;
     RunExecutionResult {
         run_id: run_id.to_string(),
         total_attempted: attempted,
@@ -924,10 +931,18 @@ async fn discover_target_repo(
     Ok((repos, all_issues))
 }
 
+/// The id that a caller gave the run, so that it can ask about it later.
+fn operation_id(headers: &HeaderMap) -> Option<String> {
+    let id = headers.get(OPERATION_ID_HEADER)?.to_str().ok()?.trim();
+    (!id.is_empty() && id.len() <= 100).then(|| id.to_string())
+}
+
 pub async fn dry_run(
     State(state): State<AppState>,
-    axum::Json(req): axum::Json<RunRequest>,
+    headers: HeaderMap,
+    axum::Json(mut req): axum::Json<RunRequest>,
 ) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    req.operation_id = operation_id(&headers);
     let (tx, rx) = mpsc::channel(128);
     tokio::spawn(execute_dry_run(state, req, tx));
 
@@ -955,6 +970,7 @@ pub async fn execute_dry_run(
         RunStart {
             run_id: &run_id,
             config_json: &run_config_json,
+            operation_id: req.operation_id.as_deref(),
             dry_run: true,
         },
     )
@@ -1115,24 +1131,20 @@ pub async fn execute_dry_run(
     })
     .await;
 
-    let _ = tx
-        .send(sse(
-            "done",
-            json!({
-                "analysis_available": analysis_available,
-                "dry_run": true,
-                "scoring_available": scoring_available,
-                "total_fixed": 0,
-                "total_attempted": scored.len(),
-                "total_would_reap": eligible.len(),
-                "run_id": run_id,
-                "cost": rc,
-                "status": completed_status_label,
-                "reason": if no_candidates { reason.as_str() } else { "" },
-                "retry": no_candidates && retry
-            }),
-        ))
-        .await;
+    let end = json!({
+        "analysis_available": analysis_available,
+        "dry_run": true,
+        "scoring_available": scoring_available,
+        "total_fixed": 0,
+        "total_attempted": scored.len(),
+        "total_would_reap": eligible.len(),
+        "run_id": run_id,
+        "cost": rc,
+        "status": completed_status_label,
+        "reason": if no_candidates { reason.as_str() } else { "" },
+        "retry": no_candidates && retry
+    });
+    ending::end(&tx, &run_id, end).await;
     Ok(RunExecutionResult {
         run_id,
         total_attempted: scored.len(),
@@ -1145,11 +1157,13 @@ pub async fn execute_dry_run(
 
 pub async fn run(
     State(state): State<AppState>,
+    headers: HeaderMap,
     axum::Json(mut req): axum::Json<RunRequest>,
 ) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
     // An operator, or HiveCore with an approval, aimed this run at one repository.
     req.retry_failed = req.target_selection_mode != Some(TargetSelectionMode::Discovery)
         && normalized_target_repo(&req).is_some();
+    req.operation_id = operation_id(&headers);
     let (tx, rx) = mpsc::channel(256);
     tokio::spawn(execute_run(state, req, tx.clone()));
 
@@ -1203,6 +1217,7 @@ pub async fn execute_run(
         RunStart {
             run_id: &run_id,
             config_json: &run_config_json,
+            operation_id: req.operation_id.as_deref(),
             dry_run: false,
         },
     )
@@ -1264,7 +1279,7 @@ pub async fn execute_run(
             "status": status, "reason": reason, "retry": retry, "run_id": run_id,
             "total_fixed": 0, "total_attempted": 0, "cost": rc,
         });
-        let _ = tx.send(sse("done", end)).await;
+        ending::end(&tx, &run_id, end).await;
         return Ok(RunExecutionResult {
             run_id,
             total_attempted: 0,
@@ -1313,7 +1328,7 @@ async fn end_without_issues(
         "status": status, "reason": reason, "retry": retry, "run_id": run_id,
         "dry_run": dry_run, "total_fixed": 0, "total_attempted": 0, "cost": 0.0,
     });
-    let _ = tx.send(sse("done", end)).await;
+    ending::end(tx, run_id, end).await;
     RunExecutionResult {
         run_id: run_id.into(),
         total_attempted: 0,
@@ -1404,6 +1419,7 @@ mod tests {
             retry_count: 3,
             hivecore_mandate_id: None,
             retry_failed: false,
+            operation_id: None,
         };
 
         assert_eq!(

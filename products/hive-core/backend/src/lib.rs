@@ -15,7 +15,6 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/pr-budgets/reservations/{id}/publishing",
                 "/pr-budgets/reservations/{id}/commit",
                 "/pr-budgets/reservations/{id}/release",
-                "/pr-budgets/releases",
                 "/work-items/findings",
                 "/engagements/artifacts",
                 "/suite-runs",
@@ -26,7 +25,6 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/api/products/hive-core/pr-budgets/reservations/{id}/publishing",
                 "/api/products/hive-core/pr-budgets/reservations/{id}/commit",
                 "/api/products/hive-core/pr-budgets/reservations/{id}/release",
-                "/api/products/hive-core/pr-budgets/releases",
                 "/api/products/hive-core/work-items/findings",
                 "/api/products/hive-core/engagements/artifacts",
             ])
@@ -156,6 +154,7 @@ pub async fn init_runtime_with_configuration(configuration: RuntimeConfiguration
     let _ = RUNTIME_CONFIGURATION.set(configuration);
     state::load_product_registry()?;
     db::init_db()?;
+    pipeline::operations::after_restart()?;
     bootstrap_authority::initialize();
     let mut checks = startup::validate_config().await;
     checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
@@ -165,6 +164,7 @@ pub async fn init_runtime_with_configuration(configuration: RuntimeConfiguration
     pr_reconciliation::start_background_loop();
     conductor::start_background_loop();
     work_engine::start_background_loop();
+    pipeline::operations::start_background_loop();
     Ok(())
 }
 
@@ -390,10 +390,6 @@ pub fn router() -> Router {
         .route(
             "/pr-budgets/reservations/{id}/release",
             axum::routing::post(pipeline::release_pr_budget_reservation),
-        )
-        .route(
-            "/pr-budgets/releases",
-            axum::routing::post(pipeline::release_pr_budget_reservations_for_run),
         )
         .layer(middleware::from_fn(auth::auth_middleware))
         .layer(middleware::from_fn(rate_limit_middleware))

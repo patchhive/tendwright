@@ -39,7 +39,7 @@ export async function createWorld({ image, id, repos, ...settings }) {
     tryHive: (path, body) => ask(HIVE + path, { key, body, method: "POST" }),
     git: forge.git,
     /** Ask RepoReaper itself. */
-    reaper: path => ask(`/api/products/repo-reaper${path}`, { key: world.reaperKey }),
+    reaper: (path, body) => ask(`/api/products/repo-reaper${path}`, { key: world.reaperKey, body }),
     github: forge.github,
     /** Run SQL on the suite's database, for a state that no request can bring about. */
     sql: statement => docker("run", "--rm", "--user", "10001:10001", "--volume", `${id}-data:/data`, NODE_IMAGE, "node", "-e",

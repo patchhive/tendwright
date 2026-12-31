@@ -6,8 +6,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::agents::{agent_patch_retry, GeneratedPatchResponse};
+use crate::db::save;
 use crate::git_ops::{apply_patch, git_commit_push};
 use crate::github::{gh_default_branch, gh_post};
+use crate::recovery::{self, Publication};
 use crate::state::AgentConfig;
 
 use super::sse::alog;
@@ -121,6 +123,8 @@ pub async fn apply_patch_with_self_heal(
 }
 
 pub struct PullRequestPublishInput<'a> {
+    pub run_id: &'a str,
+    pub attempt_id: &'a str,
     pub issue: &'a Value,
     pub scope: &'a IssueScope,
     pub agents: &'a FixAgents,
@@ -170,6 +174,8 @@ pub async fn publish_pull_request(
     budget: PrBudget,
 ) -> AnyhowResult<PublishedPullRequest> {
     let PullRequestPublishInput {
+        run_id,
+        attempt_id,
         issue,
         scope,
         agents,
@@ -195,8 +201,25 @@ pub async fn publish_pull_request(
             ))
         }
     };
+    // Written down before anything reaches GitHub, for whoever has to look for it later.
+    let publication = Publication {
+        attempt_id: attempt_id.into(),
+        run_id: run_id.into(),
+        repo: scope.repo.clone(),
+        bot: bot_user.into(),
+        branch: scope.branch.clone(),
+        reservation_id: budget_guard
+            .as_ref()
+            .map(|guard| guard.reservation_id().to_string()),
+        started_at: chrono::Utc::now(),
+    };
+    let what = format!("the attempt to publish for {}", scope.repo);
+    save(&what, || recovery::begin(&publication)).await?;
     if let Some(guard) = budget_guard.as_mut() {
-        guard.begin_publication().await?;
+        if let Err(error) = guard.begin_publication().await {
+            let _ = save(&what, || recovery::settle(attempt_id)).await;
+            return Err(error);
+        }
     }
     let commit_msg = format!(
         "fix: {} (closes #{})",
@@ -224,6 +247,7 @@ pub async fn publish_pull_request(
                 tracing::warn!("could not release PR reservation: {release_error:#}");
             }
         }
+        let _ = save(&what, || recovery::settle(attempt_id)).await;
         return Err(error);
     }
 
@@ -288,20 +312,29 @@ pub async fn publish_pull_request(
     {
         Ok(pr) => pr,
         Err(error) => {
-            if let Some(guard) = budget_guard {
-                if let Err(release_error) = guard.release("GitHub PR creation failed.").await {
-                    tracing::warn!("could not release PR reservation: {release_error:#}");
+            match recovery::find_after_error(http, &publication, Some(bot_token), &error).await {
+                Ok(Some(pr)) => pr,
+                Ok(None) => {
+                    if let Some(guard) = budget_guard {
+                        if let Err(error) = guard.release("GitHub PR creation failed.").await {
+                            tracing::warn!("could not release PR reservation: {error:#}");
+                        }
+                    }
+                    recovery::discard_branch(http, &publication, Some(bot_token)).await;
+                    let _ = save(&what, || recovery::settle(attempt_id)).await;
+                    return Err(error);
+                }
+                Err(unknown) => {
+                    // The slot stays taken until it is known.
+                    let _ = save(&what, || recovery::lose(attempt_id)).await;
+                    return Err(unknown.into());
                 }
             }
-            return Err(error);
         }
     };
 
     let reservation_commit = if let Some(guard) = budget_guard {
-        let pr_url = pr["html_url"]
-            .as_str()
-            .filter(|url| !url.trim().is_empty())
-            .ok_or_else(|| anyhow::anyhow!("GitHub created a PR without returning its URL"))?;
+        let pr_url = &recovery::pull_url(&scope.repo, &pr);
         let reservation_id = guard.reservation_id().to_string();
         let pending_record =
             crate::db::record_pr_reservation_commit_pending(&reservation_id, pr_url);

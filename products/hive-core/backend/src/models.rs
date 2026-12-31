@@ -7,7 +7,7 @@ use patchhive_product_core::contract;
 pub use patchhive_product_core::hivecore_policy::{
     PrBudgetLimitingLayer, PrBudgetReservation, PrBudgetUsage, PrReservationCommitRequest,
     PrReservationDecision, PrReservationDenial, PrReservationExpiration,
-    PrReservationReleaseRequest, PrReservationRequest, PrReservationState, PrRunReleaseRequest,
+    PrReservationReleaseRequest, PrReservationRequest, PrReservationState,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

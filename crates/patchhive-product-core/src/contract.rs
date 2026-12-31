@@ -7,6 +7,12 @@ use serde_json::Value;
 
 pub const CONTRACT_SCHEMA_VERSION: &str = "patchhive.product.contract.v1";
 
+/// The caller's own id for the action it asks for. With it, the caller can find out what became
+/// of the action after it lost the answer, at `GET /runs/by-operation/{id}`.
+pub const OPERATION_ID_HEADER: &str = "X-PatchHive-Operation-Id";
+/// The `error` of a product that never started an action with that id.
+pub const UNKNOWN_OPERATION: &str = "unknown_operation";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProductCapabilities {
     pub schema_version: String,

@@ -6,7 +6,7 @@
 //   /forge/bot/<name>.git      PatchHive's fork of it, where branches are pushed
 // A fork reads its project's objects, as on GitHub, so updating it only moves a branch.
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const BOT = "bot";
@@ -14,7 +14,9 @@ const world = {
   repos: {}, // "acme/calc": [{ number, title, age }]
   best: null, // the issue number the AI scores highest
   fix: "TWO", // what the AI replaces the file's second line with. null: a patch for another file
-  onPull: "answer", // "lose": create the pull request, then fail the reply. "hang": never reply
+  // "lose": create the pull request, then fail the reply. "hang": create it and never reply.
+  // "fail" and "drop": the same without creating it.
+  onPull: "answer",
   aiDelay: 0,
   aiFails: false,
   closed: [], // the numbers of issues that someone has closed
@@ -74,6 +76,8 @@ function createPull(full, body) {
   if (pulls.some(pull => pull.repo === full && pull.head.ref === branch && pull.state === "open")) {
     return [422, { message: "A pull request already exists" }];
   }
+  if (world.onPull === "fail") return [502, { message: "Bad gateway" }];
+  if (world.onPull === "drop") return [];
   const number = 100 + pulls.length;
   const url = `https://github.com/${full}/pull/${number}`;
   const pull = {
@@ -112,6 +116,11 @@ function github(method, path, query, body) {
   if (method === "POST" && rest === "/forks") return [202, repository(`${BOT}/${full.split("/")[1]}`)];
   if (method === "POST" && rest === "/pulls") return createPull(full, body);
   if (method === "POST" && rest === "/merge-upstream") return mergeUpstream(full, body);
+  const branch = rest?.match(/^\/git\/refs\/heads\/(.+)$/)?.[1];
+  if (branch && method === "DELETE") {
+    rmSync(`/forge/${full}.git/refs/heads/${branch}`);
+    return [200, {}];
+  }
   if (method !== "GET") return [403, { message: "not a write this test expects" }];
   if (!rest) return [200, repository(full)];
   const open = (world.repos[full] ?? []).filter(item => !world.closed.includes(item.number));
@@ -122,7 +131,8 @@ function github(method, path, query, body) {
   if (rest === "/branches") return [200, branches(full).map(name => ({ name }))];
   if (rest === "/pulls") {
     const head = query.get("head")?.split(":")[1];
-    return [200, pulls.filter(pull => pull.repo === full && pull.state === "open" && (!head || pull.head.ref === head))];
+    const state = query.get("state") ?? "open";
+    return [200, pulls.filter(pull => pull.repo === full && (state === "all" || pull.state === state) && (!head || pull.head.ref === head))];
   }
   if (rest.startsWith("/compare/")) return [200, { status: "identical", ahead_by: 0, behind_by: 0, total_commits: 0, commits: [], files: [] }];
   if (/^\/issues\/\d+\/timeline$/.test(rest)) return [200, []];
@@ -211,7 +221,7 @@ createServer(async (request, response) => {
   }
   const [status, answer] = github(request.method, decodeURIComponent(url.pathname), url.searchParams, body);
   if (status === 404) missing.push(`${request.method} ${url.pathname}`);
-  if (world.onPull === "hang" && request.method === "POST" && url.pathname.endsWith("/pulls")) return;
+  if (["hang", "drop"].includes(world.onPull) && request.method === "POST" && url.pathname.endsWith("/pulls")) return;
   const past = Number(url.searchParams.get("page") ?? 1) > 1;
   send(status, past && Array.isArray(answer) ? [] : answer);
 }).listen(80);

@@ -3,23 +3,31 @@ import { Ban, Check, Clock3, Loader2, RotateCcw, ShieldCheck, Zap } from "lucide
 import { toast } from "sonner";
 
 import {
+  approvalBadge,
   denyApproval,
+  describeDispatch,
   dispatchApproved,
   fetchApprovals,
   grantApproval,
   revokeApproval,
   type ApprovalRecord,
+  type Tone,
 } from "@/lib/approvals";
 
 const stateTone: Record<string, string> = {
   pending: "border-[var(--warn)]/40 text-[var(--warn)]",
   granted: "border-[var(--ok)]/40 text-[var(--ok)]",
   consuming: "border-[var(--honey)]/40 text-[var(--honey)]",
-  consumed: "border-[var(--ok)]/40 text-[var(--ok)]",
   denied: "border-[var(--crit)]/40 text-[var(--crit)]",
   revoked: "border-[var(--crit)]/40 text-[var(--crit)]",
   expired: "border-border text-muted-foreground",
   unknown: "border-[var(--crit)]/40 text-[var(--crit)]",
+};
+
+const resultTone: Record<Tone, string> = {
+  ok: "border-[var(--ok)]/40 text-[var(--ok)]",
+  warn: "border-[var(--warn)]/40 text-[var(--warn)]",
+  crit: "border-[var(--crit)]/40 text-[var(--crit)]",
 };
 
 function effectLabel(approval: ApprovalRecord): string {
@@ -76,14 +84,13 @@ export function ApprovalInbox({ syncVersion = 0 }: { syncVersion?: number }) {
       if (action === "grant") await grantApproval(approval.id);
       if (action === "deny") await denyApproval(approval.id, reason);
       if (action === "revoke") await revokeApproval(approval.id, reason);
-      if (action === "dispatch") await dispatchApproved(approval.id);
-      const success = {
-        grant: "Approval granted once",
-        deny: "Approval denied",
-        revoke: "Approval revoked",
-        dispatch: "Approved action dispatched",
-      }[action];
-      toast.success(success);
+      if (action === "dispatch") {
+        const { tone, title, detail } = describeDispatch(await dispatchApproved(approval.id));
+        const show = { ok: toast.success, warn: toast.warning, crit: toast.error }[tone];
+        show(title, { description: detail });
+      } else {
+        toast.success({ grant: "Approval granted once", deny: "Approval denied", revoke: "Approval revoked" }[action]);
+      }
       await refresh();
     } catch (cause) {
       toast.error(`Could not ${action} approval`, {
@@ -122,6 +129,7 @@ export function ApprovalInbox({ syncVersion = 0 }: { syncVersion?: number }) {
         <div className="space-y-3">
           {approvals.map((approval) => {
             const state = approval.lifecycle.state;
+            const badge = approvalBadge(approval.lifecycle);
             const reason = reasons[approval.id] ?? "";
             const busy = busyId === approval.id;
             return (
@@ -131,7 +139,7 @@ export function ApprovalInbox({ syncVersion = 0 }: { syncVersion?: number }) {
                     <div className="font-display text-xs font-bold text-foreground">{approval.subject.product} · {approval.subject.action_label}</div>
                     <div className="mt-1 font-mono text-[9px] text-muted-foreground">{approval.id}</div>
                   </div>
-                  <span className={`rounded border px-2 py-1 font-display text-[9px] uppercase tracking-wider ${stateTone[state] ?? stateTone.unknown}`}>{state}</span>
+                  <span className={`rounded border px-2 py-1 font-display text-[9px] uppercase tracking-wider ${badge.tone ? resultTone[badge.tone] : stateTone[state] ?? stateTone.unknown}`}>{badge.label}</span>
                 </div>
 
                 <div className="mt-3 grid gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-4">

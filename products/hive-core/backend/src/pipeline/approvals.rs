@@ -71,10 +71,23 @@ pub(super) async fn revoke_approval(
     Ok(Json(ok(approval)))
 }
 
+/// Runs to its end even if the caller hangs up, because the approval is used either way.
 pub(super) async fn dispatch_approved(
     State(state): State<AppState>,
     id: String,
 ) -> ApiResult<DispatchActionResponse> {
+    tokio::spawn(dispatch_to_the_end(state, id))
+        .await
+        .unwrap_or_else(|error| {
+            Err(api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "approved_dispatch_stopped",
+                format!("The dispatch stopped unexpectedly, and its result is unknown: {error}"),
+            ))
+        })
+}
+
+async fn dispatch_to_the_end(state: AppState, id: String) -> ApiResult<DispatchActionResponse> {
     let approval = db::approval(&id)
         .map_err(|error| approval_store_error("read", error))?
         .ok_or_else(|| approval_not_found(&id))?;
@@ -215,8 +228,9 @@ pub(super) async fn dispatch_approved(
         (&work_item_id, &response)
     {
         let lifecycle = crate::verdict::lifecycle(&approval.subject.action_id, event);
-        db::settle_work_approval(
+        db::settle_work_action(
             &id,
+            &event.id,
             lifecycle,
             "approved_dispatch_settled",
             &serde_json::json!({"work_item_id": work_item_id, "event": event}),
@@ -232,8 +246,9 @@ pub(super) async fn dispatch_approved(
         },
     ) = (&work_item_id, &response)
     {
-        db::settle_work_approval(
+        db::settle_work_action(
             &id,
+            &event.id,
             crate::conductor::WorkLifecycle::Failed {
                 reason: event.error.clone(),
                 failed_at: now_rfc3339(),

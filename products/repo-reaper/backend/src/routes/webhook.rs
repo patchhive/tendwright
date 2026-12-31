@@ -567,6 +567,7 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         run_id: &run_id,
         config_json: &run_config_json,
         dry_run: false,
+        operation_id: None,
     };
     if save("a webhook run, so it did not start", || start_run(start))
         .await

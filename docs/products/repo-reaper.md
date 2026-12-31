@@ -152,7 +152,11 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `run_started` | `{"run_id":"..."}` | Start |
 | `done` | `{"status":"...","reason":"...","retry":false,"total_fixed":...,"total_attempted":...,"run_id":"...","cost":...}` | Always last |
 
-A stream that ends without `done` was cut off. HiveCore then records the result as uncertain.
+A stream that ends without `done` was cut off. A caller that sent its own id in the header
+`X-PatchHive-Operation-Id` can then ask for the end at `GET /runs/by-operation/{id}`. The answer
+is `{"run_id":"...","ending":{...}}`, where `ending` is the data of `done`, or null while it is not
+known. If no run ever started with that id, the answer is 404 with `{"error":"unknown_operation"}`.
+A second run with the same id does not start.
 
 | `status` in `done` | Meaning |
 |--------------------|---------|
@@ -160,12 +164,21 @@ A stream that ends without `done` was cut off. HiveCore then records the result 
 | `no_candidates` | No open issue matched |
 | `failed` | It tried and did not manage, or GitHub could not be read |
 | `skipped` | Rules stopped every attempt, for example the release review or a pull request limit |
+| `interrupted` | RepoReaper was stopped during the run, and no pull request came of it. Only `ending` has this status |
+| `uncertain` | GitHub did not say if it opened a pull request. RepoReaper keeps asking for 7 days, and then changes `ending` |
 | `held` | Issues matched, and none qualified. `reason` says why |
 | `stale` | The issue in `target_issue` is closed or gone |
 | `refused` | The run never started because something is missing. It has no `run_id` |
 | `busy` | Another run is going on. It has no `run_id` |
 
 `retry` is `true` when the same request may work later.
+
+### Lost pull requests
+
+RepoReaper saves which branch it is about to publish before it pushes. If GitHub's reply is lost, or
+RepoReaper is stopped, it looks for a pull request from that branch. If there is one, RepoReaper
+tracks it as if nothing had happened. If GitHub says twice that there is none, RepoReaper deletes the
+branch from its fork and frees the slot. Until GitHub answers, the slot stays taken.
 
 ---
 
@@ -703,6 +716,7 @@ On boot, `startup::validate_config` runs:
 |--------|------|-------------|
 | `GET` | `/history` | Run history |
 | `GET` | `/runs` | Detailed run list |
+| `GET` | `/runs/by-operation/{operation_id}` | How the run ended that a caller started with this id |
 | `GET` | `/diff/:run_id/:issue_number` | Patch diff for a specific attempt |
 | `GET` | `/leaderboard` | Agent performance leaderboard |
 | `GET` | `/rejected` | List rejected patches |

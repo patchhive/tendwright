@@ -188,12 +188,13 @@ Reservation lifecycle:
 6. Product opens the PR, durably records its exact URL as a pending commit, and
    commits the HiveCore reservation. An uncertain acknowledgement retains the
    publishing slot and is retried from the durable product record.
-7. If PR creation fails, the product releases the reservation or publishing lease.
+7. If PR creation fails, the product first asks GitHub whether the PR exists after
+   all. Only if it does not, it releases the reservation or publishing lease.
 8. Expired pre-publication reservations are reclaimed automatically. Publishing
    leases remain conservative until acknowledgement or their longer safety lease.
-9. RepoReaper's PR monitor remains a fast release path. HiveCore also sweeps all
-   committed reservations through GitHub and releases only an exact URL that is
-   positively observed merged or closed.
+9. HiveCore sweeps all committed reservations through GitHub and releases only an
+   exact URL that is positively observed merged or closed, together with its outcome.
+   No product releases the slot of a published PR.
 
 Products must fail closed on PR creation when HiveCore cannot grant a
 reservation. A UI-side counter is informative only; the backend reservation is

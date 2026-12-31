@@ -146,6 +146,7 @@ pub async fn run_follow_up(
             run_id: &run_id,
             config_json: &config.to_string(),
             dry_run: false,
+            operation_id: None,
         })
     })
     .await;

@@ -82,6 +82,7 @@ pub async fn save<T>(what: &str, work: impl Fn() -> Result<T>) -> Result<T> {
 pub fn init_db() -> Result<()> {
     let conn = get_conn()?;
     conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(crate::recovery::SCHEMA)?;
     scheduling::init_schema(&conn)?;
     // TrustGate's own tables, so that rules and reviews are still there in the suite.
     patchhive_trust_gate_engine::store::init(&conn)?;
@@ -106,6 +107,8 @@ fn add_missing_columns(conn: &rusqlite::Connection) -> Result<()> {
             "INTEGER DEFAULT 0",
         ),
         ("repo_reaper_issue_attempts", "failed_issue_version", "TEXT"),
+        ("repo_reaper_runs", "operation_id", "TEXT"),
+        ("repo_reaper_runs", "ending_json", "TEXT"),
     ] {
         let existing: i64 = conn.query_row(
             "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
@@ -119,6 +122,12 @@ fn add_missing_columns(conn: &rusqlite::Connection) -> Result<()> {
             )?;
         }
     }
+    // One operation is one run, however often it is sent.
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_repo_reaper_runs_operation
+         ON repo_reaper_runs(operation_id)",
+        [],
+    )?;
     Ok(())
 }
 
@@ -264,7 +273,8 @@ CREATE TABLE IF NOT EXISTS repo_reaper_runs (
     id TEXT PRIMARY KEY, started_at TEXT, finished_at TEXT,
     total_fixed INTEGER DEFAULT 0, total_attempted INTEGER DEFAULT 0,
     total_cost_usd REAL DEFAULT 0.0, status TEXT DEFAULT 'running',
-    config_json TEXT, dry_run INTEGER DEFAULT 0
+    config_json TEXT, dry_run INTEGER DEFAULT 0,
+    operation_id TEXT, ending_json TEXT
 );
 CREATE TABLE IF NOT EXISTS repo_reaper_issue_attempts (
     id TEXT PRIMARY KEY, run_id TEXT, repo TEXT, issue_number INTEGER,
@@ -360,6 +370,8 @@ pub enum PrReservationCommitState {
         pr_url: String,
         committed_at: String,
     },
+    /// HiveCore will never accept it, so nobody asks again.
+    Rejected { pr_url: String, reason: String },
     Unknown {
         raw_state: String,
         raw_evidence: Value,
@@ -371,6 +383,7 @@ impl PrReservationCommitState {
         match self {
             Self::Pending { .. } => "pending",
             Self::Committed { .. } => "committed",
+            Self::Rejected { .. } => "rejected",
             Self::Unknown { .. } => "unknown",
         }
     }
@@ -382,12 +395,15 @@ pub struct PendingPrReservationCommit {
     pub pr_url: String,
 }
 
+/// One try every 30 seconds, so a day.
+const MAX_COMMIT_TRIES: u32 = 2_880;
+
 fn save_pr_reservation_commit_state(
+    conn: &rusqlite::Connection,
     reservation_id: &str,
     state: &PrReservationCommitState,
 ) -> Result<()> {
     let state_json = serde_json::to_string(state)?;
-    let conn = get_conn()?;
     conn.execute(
         r#"
         INSERT INTO repo_reaper_pr_reservation_commits
@@ -409,7 +425,16 @@ fn save_pr_reservation_commit_state(
 }
 
 pub fn record_pr_reservation_commit_pending(reservation_id: &str, pr_url: &str) -> Result<()> {
+    record_pr_reservation_commit_pending_in(&*get_conn()?, reservation_id, pr_url)
+}
+
+pub fn record_pr_reservation_commit_pending_in(
+    conn: &rusqlite::Connection,
+    reservation_id: &str,
+    pr_url: &str,
+) -> Result<()> {
     save_pr_reservation_commit_state(
+        conn,
         reservation_id,
         &PrReservationCommitState::Pending {
             pr_url: pr_url.to_string(),
@@ -430,7 +455,11 @@ pub fn record_pr_reservation_commit_failure(
             _ => None,
         })
         .unwrap_or(1);
+    if attempts >= MAX_COMMIT_TRIES {
+        return record_pr_reservation_rejected(reservation_id, pr_url, error);
+    }
     save_pr_reservation_commit_state(
+        &*get_conn()?,
         reservation_id,
         &PrReservationCommitState::Pending {
             pr_url: pr_url.to_string(),
@@ -440,8 +469,28 @@ pub fn record_pr_reservation_commit_failure(
     )
 }
 
+/// Stop asking HiveCore to count a pull request that it does not accept.
+pub fn record_pr_reservation_rejected(
+    reservation_id: &str,
+    pr_url: &str,
+    reason: &str,
+) -> Result<()> {
+    tracing::error!(
+        reservation_id,
+        pr_url,
+        "HiveCore does not count this pull request: {reason}"
+    );
+    let (pr_url, reason) = (pr_url.to_string(), reason.to_string());
+    save_pr_reservation_commit_state(
+        &*get_conn()?,
+        reservation_id,
+        &PrReservationCommitState::Rejected { pr_url, reason },
+    )
+}
+
 pub fn record_pr_reservation_committed(reservation_id: &str, pr_url: &str) -> Result<()> {
     save_pr_reservation_commit_state(
+        &*get_conn()?,
         reservation_id,
         &PrReservationCommitState::Committed {
             pr_url: pr_url.to_string(),
@@ -713,6 +762,8 @@ pub struct RunStart<'a> {
     pub run_id: &'a str,
     pub config_json: &'a str,
     pub dry_run: bool,
+    /// The caller's own id for this run. A second run with the same id does not start.
+    pub operation_id: Option<&'a str>,
 }
 
 pub struct RunArtifactInput<'a> {
@@ -780,12 +831,13 @@ pub fn start_run(input: RunStart<'_>) -> Result<()> {
     let mut conn = get_conn()?;
     let conn = conn.transaction_with_behavior(Immediate)?;
     conn.execute(
-        "INSERT INTO repo_reaper_runs(id, started_at, status, config_json, dry_run) VALUES(?1,?2,'running',?3,?4)",
+        "INSERT INTO repo_reaper_runs(id, started_at, status, config_json, dry_run, operation_id) VALUES(?1,?2,'running',?3,?4,?5)",
         params![
             input.run_id,
             Utc::now().to_rfc3339(),
             input.config_json,
-            input.dry_run as i32
+            input.dry_run as i32,
+            input.operation_id
         ],
     )?;
     insert_run_artifact(
@@ -1256,27 +1308,6 @@ pub fn update_perf(
     Ok(conn.commit()?)
 }
 
-pub fn recover_orphaned_runs() -> Vec<String> {
-    let Ok(conn) = get_conn() else { return vec![] };
-    // Only mark as crashed if started >10 min ago — a freshly-started run
-    // that survived a brief restart shouldn't be killed.
-    let cutoff = (Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
-    let ids: Vec<String> = conn
-        .prepare("SELECT id FROM repo_reaper_runs WHERE status='running' AND started_at < ?1")
-        .and_then(|mut s| {
-            s.query_map(params![cutoff], |r| r.get(0))
-                .map(|rows| rows.flatten().collect())
-        })
-        .unwrap_or_default();
-    if !ids.is_empty() {
-        let _ = conn.execute(
-            "UPDATE repo_reaper_runs SET status='crashed', finished_at=?1 WHERE status='running' AND started_at < ?2",
-            params![Utc::now().to_rfc3339(), cutoff],
-        );
-    }
-    ids
-}
-
 pub fn get_setting(key: &str, default: &str) -> String {
     let Ok(conn) = get_conn() else {
         return default.to_string();
@@ -1382,6 +1413,7 @@ mod tests {
                 PRIMARY KEY(pr_number, repo)
             );
             CREATE TABLE repo_reaper_issue_attempts (id TEXT PRIMARY KEY, repo TEXT);
+            CREATE TABLE repo_reaper_runs (id TEXT PRIMARY KEY, status TEXT);
             INSERT INTO repo_reaper_issue_attempts(id) VALUES('attempt_a');",
         )
         .expect("legacy schema");

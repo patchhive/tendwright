@@ -428,11 +428,6 @@ description = "Release one exact pull-request reservation."
 
 [[routes]]
 method = "POST"
-path = "/api/products/hive-core/pr-budgets/releases"
-description = "Release eligible pre-publication reservations for one run."
-
-[[routes]]
-method = "POST"
 path = "/api/products/hive-core/products/{slug}/actions/{action_id}"
 description = "Dispatch one advertised product action through HiveCore policy."
 
