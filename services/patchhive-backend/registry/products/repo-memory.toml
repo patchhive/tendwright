@@ -148,6 +148,11 @@ description = "Record an operator's decision about a matched change."
 
 [[routes]]
 method = "POST"
+path = "/api/products/repo-memory/failguard/changes/checks"
+description = "Tell FailGuard what a commit did to the tests of its lessons."
+
+[[routes]]
+method = "POST"
 path = "/api/products/repo-memory/failguard/changes/result"
 description = "Tell FailGuard whether a pull request was merged, closed or reopened."
 

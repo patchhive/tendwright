@@ -5,7 +5,9 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use patchhive_product_core::repo_memory::{ChangeIdentity, ChangeResultRequest};
+use patchhive_product_core::repo_memory::{
+    ChangeIdentity, ChangeResultRequest, GuardResultsRequest,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -162,5 +164,22 @@ pub async fn report_change_result(Json(request): Json<ChangeResultRequest>) -> J
         return Err(bad_request("Name the change whose result this is."));
     }
     let records = db::end_change(&repo, change_ref, request.result).map_err(internal_error)?;
+    Ok(Json(json!({ "ok": true, "records": records })))
+}
+
+/// A service says what a commit did to the lessons' tests. It cannot name a state.
+pub async fn report_guard_results(Json(request): Json<GuardResultsRequest>) -> JsonResult<Value> {
+    let repo = checked_repo(&request.repo)?;
+    let change = ChangeIdentity {
+        change_ref: request.change.change_ref.trim().into(),
+        revision: request.change.revision.trim().into(),
+        title: String::new(),
+    };
+    if change.change_ref.is_empty() || change.revision.is_empty() {
+        return Err(bad_request(
+            "Name the change and the commit that was checked.",
+        ));
+    }
+    let records = db::judge_change(&repo, &change, &request.results).map_err(internal_error)?;
     Ok(Json(json!({ "ok": true, "records": records })))
 }

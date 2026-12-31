@@ -12,7 +12,7 @@ export function guardFrom(form) {
 
 export function GuardFields({ form, onChange }) {
   return <fieldset className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
-    <legend className={`text-[12px] leading-relaxed ${V3_TEXT.body}`}>Test that guards this lesson · optional. TrustGate lets a change through while this test stays as it is. Without a test, it warns about or blocks every change to the affected files.</legend>
+    <legend className={`text-[12px] leading-relaxed ${V3_TEXT.body}`}>Test that guards this lesson · optional. TrustGate lets a change through while this test stays as it is, and MergeKeeper holds it until the check below passes. Without a test, it warns about or blocks every change to the affected files.</legend>
     <Field label="Test file" onChange={(value) => onChange("guard_path", value)} placeholder="backend/tests/webhook.rs" value={form.guard_path} />
     <Field label="GitHub check that runs it" onChange={(value) => onChange("guard_check", value)} placeholder="Name as GitHub shows it" value={form.guard_check} />
     <Field full label="The whole test, copied from the file" onChange={(value) => onChange("guard_text", value)} placeholder="Include the lines right above it, such as #[test]" rows={6} value={form.guard_text} />

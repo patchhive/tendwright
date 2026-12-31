@@ -33,6 +33,25 @@ pub enum GuardState {
     Unread,
 }
 
+/// What GitHub says about the check that runs the test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckState {
+    Passed,
+    Failed,
+    Pending,
+    /// GitHub has no run of it that passed or failed, or the lesson names no check.
+    Missing,
+}
+
+/// What a commit did to a lesson's test, and how the test's check ended on that commit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuardResult {
+    pub guardrail_id: String,
+    pub guard: GuardState,
+    pub check: CheckState,
+}
+
 impl LessonGuard {
     /// Tidies what was typed in, or says what is wrong with it.
     pub fn checked(&self) -> Result<Self, &'static str> {

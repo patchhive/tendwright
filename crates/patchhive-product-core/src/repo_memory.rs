@@ -2,7 +2,7 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::lesson_guard::{GuardState, LessonGuard};
+use crate::lesson_guard::{GuardResult, GuardState, LessonGuard};
 use crate::peer_service::{peer_service, PeerProduct, PeerServiceAuth};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -50,6 +50,14 @@ pub struct ChangeResultRequest {
     pub repo: String,
     pub change_ref: String,
     pub result: ChangeResult,
+}
+
+/// Facts about one commit of a change. RepoMemory decides what they mean.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuardResultsRequest {
+    pub repo: String,
+    pub change: ChangeIdentity,
+    pub results: Vec<GuardResult>,
 }
 
 fn default_context_limit() -> u32 {
@@ -304,12 +312,23 @@ pub async fn report_change_result(
     client: &Client,
     request: &ChangeResultRequest,
 ) -> Result<Option<u64>> {
+    report(client, "failguard/changes/result", request).await
+}
+
+/// Tells FailGuard what became of the tests that guard its lessons. Answers like
+/// `report_change_result`.
+pub async fn report_guard_results(
+    client: &Client,
+    request: &GuardResultsRequest,
+) -> Result<Option<u64>> {
+    report(client, "failguard/changes/checks", request).await
+}
+
+async fn report(client: &Client, path: &str, request: &impl Serialize) -> Result<Option<u64>> {
     let Some(base_url) = repo_memory_url() else {
         return Ok(None);
     };
-    let mut http = client
-        .post(format!("{base_url}/failguard/changes/result"))
-        .json(request);
+    let mut http = client.post(format!("{base_url}/{path}")).json(request);
     if let Some(auth) = repo_memory_auth() {
         http = auth.apply(http);
     }

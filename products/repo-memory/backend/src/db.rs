@@ -24,7 +24,7 @@ pub use guardrails::{
     get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails, set_guard,
 };
 pub use outcomes::{
-    count_failguard_outcomes, decide_outcome, end_change, failguard_outcome,
+    count_failguard_outcomes, decide_outcome, end_change, failguard_outcome, judge_change,
     list_failguard_outcomes, observe_change, record_miss, FailGuardOutcome, Observation,
     OutcomeCounts, OutcomeState,
 };
