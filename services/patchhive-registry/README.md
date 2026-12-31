@@ -38,6 +38,8 @@ are our own, separated by commas; those are counted apart. `PATCHHIVE_REGISTRY_G
 optional and needs no permissions. Without it GitHub allows 60 questions an hour, which is
 enough until more than about 50 pull requests change in one hour.
 
+The pages' font is Inter, under the license in `assets/inter-LICENSE.txt`.
+
 To host it, with a certificate and a daily copy of the database, see
 [Hosting the registry](../../docs/registry-hosting.md).
 
