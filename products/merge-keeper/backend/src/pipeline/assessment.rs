@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use patchhive_product_core::repo_memory::RepoMemoryContextRequest;
+use patchhive_product_core::repo_memory::{ChangeIdentity, RepoMemoryContextRequest};
 use tokio::join;
 use uuid::Uuid;
 
@@ -289,6 +289,12 @@ pub async fn build_assessment(
         task_summary: task_summary.clone(),
         diff_summary: diff_summary.clone(),
         limit: 4,
+        // No revision, because deleted files are missing from `changed_paths`.
+        change: Some(ChangeIdentity {
+            change_ref: context.pr.html_url.clone(),
+            revision: String::new(),
+            title: format!("#{} {}", context.pr.number, context.pr.title),
+        }),
     };
 
     let (review_bee_result, trust_gate_result, repo_memory_result) = join!(

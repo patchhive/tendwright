@@ -55,6 +55,9 @@ mod guardrail_lifecycle_tests;
 mod guardrail_scope;
 mod helpers;
 mod memory_run;
+mod outcomes;
+#[cfg(test)]
+mod outcomes_tests;
 mod routes;
 mod simulation;
 mod utils;
@@ -72,6 +75,7 @@ pub use guardrail_lifecycle::{
 };
 pub use helpers::{build_entry, build_prompt_pack, build_summary, EntryDraft};
 pub use memory_run::truncate;
+pub use outcomes::{decide_failguard_outcome, failguard_outcomes, report_change_result};
 pub use routes::{
     auth_status, capabilities, context, curate_memory, gen_key, gen_service_token, health, history,
     history_detail, history_diff, ingest, known_repos, login, memories, overview, prompt_pack,

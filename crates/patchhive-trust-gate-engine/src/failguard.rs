@@ -4,7 +4,7 @@ use patchhive_product_core::repo_memory::{submit_failguard_candidate, FailGuardC
 use sha2::{Digest, Sha256};
 use tracing::warn;
 
-use crate::models::ReviewResult;
+use crate::models::{GitHubReviewContext, ReviewResult};
 
 use crate::diff::short_text;
 
@@ -31,10 +31,8 @@ pub async fn publish_failguard_candidate(client: &reqwest::Client, review: &Revi
     }
 }
 
-fn pr_url(review: &ReviewResult) -> Option<&str> {
-    review
-        .github
-        .as_ref()
+fn pr_url(github: Option<&GitHubReviewContext>) -> Option<&str> {
+    github
         .map(|github| github.pr_url.trim())
         .filter(|url| !url.is_empty())
 }
@@ -42,12 +40,14 @@ fn pr_url(review: &ReviewResult) -> Option<&str> {
 /// What counts as one change. Later pushes to a pull request are the same one, and so is
 /// the same pasted diff.
 pub fn incident_ref(review: &ReviewResult) -> String {
-    pr_url(review).map(String::from).unwrap_or_else(|| {
-        format!(
-            "diff:{}",
-            hex(&Sha256::digest(review.diff.trim().as_bytes()))
-        )
-    })
+    change_ref(&review.diff, review.github.as_ref())
+}
+
+/// [`incident_ref`], before there is a review.
+pub fn change_ref(diff: &str, github: Option<&GitHubReviewContext>) -> String {
+    pr_url(github)
+        .map(String::from)
+        .unwrap_or_else(|| format!("diff:{}", hex(&Sha256::digest(diff.trim().as_bytes()))))
 }
 
 fn build_failguard_candidate_from_review(
@@ -85,7 +85,9 @@ fn build_failguard_candidate_from_review(
         .first()
         .map(|f| f.label.as_str())
         .unwrap_or("review risk");
-    let source_ref = pr_url(review).unwrap_or(&review.id).to_string();
+    let source_ref = pr_url(review.github.as_ref())
+        .unwrap_or(&review.id)
+        .to_string();
     let incident_ref = incident_ref(review);
 
     let mut evidence = vec![

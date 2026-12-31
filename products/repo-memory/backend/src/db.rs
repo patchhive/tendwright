@@ -14,8 +14,16 @@ pub use candidates::{
     related_failguard_candidates, save_failguard_interpretation,
 };
 mod guardrails;
+mod outcomes;
+#[cfg(test)]
+pub use outcomes::DecidedBy;
 mod repo_names;
 pub use guardrails::{get_failguard_guardrail, memory_is_suppressed, repair_failguard_guardrails};
+pub use outcomes::{
+    count_failguard_outcomes, decide_outcome, end_change, failguard_outcome,
+    list_failguard_outcomes, observe_change, record_miss, FailGuardOutcome, Observation,
+    OutcomeCounts, OutcomeState,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailGuardAiAdmission {
@@ -219,6 +227,7 @@ pub fn init_db() -> rusqlite::Result<()> {
     )?;
     backfill_memory_refs(&conn)?;
     candidates::init_incidents(&conn)?;
+    outcomes::init_outcomes(&conn)?;
     repo_names::ignore_repo_case(&conn)?;
     conn.execute(
         r#"
@@ -1231,6 +1240,7 @@ fn decode_failguard_guardrail(row: &rusqlite::Row<'_>) -> rusqlite::Result<FailG
         last_matched_at: row.get(10)?,
         recurrence_count: row.get::<_, i64>(11)? as u32,
         last_recurred_at: row.get(12)?,
+        outcomes: Default::default(),
         created_at: row.get(13)?,
         updated_at: row.get(14)?,
     })

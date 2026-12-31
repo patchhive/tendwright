@@ -132,6 +132,21 @@ path = "/api/products/repo-memory/failguard/lessons"
 description = "Capture a curated FailGuard lesson."
 
 [[routes]]
+method = "GET"
+path = "/api/products/repo-memory/failguard/outcomes"
+description = "List what became of the changes that FailGuard lessons matched."
+
+[[routes]]
+method = "POST"
+path = "/api/products/repo-memory/failguard/outcomes/{id}"
+description = "Record an operator's decision about a matched change."
+
+[[routes]]
+method = "POST"
+path = "/api/products/repo-memory/failguard/changes/result"
+description = "Tell FailGuard whether a pull request was merged, closed or reopened."
+
+[[routes]]
 method = "POST"
 path = "/api/products/repo-memory/failguard/simulate"
 description = "Show which reviewed changes a FailGuard lesson would have applied to."

@@ -76,8 +76,12 @@ pub async fn failguard_guardrails(
     Query(query): Query<FailGuardGuardrailQuery>,
 ) -> JsonResult<FailGuardGuardrailListResponse> {
     let status = query.status.as_deref().unwrap_or("active");
-    let guardrails = db::list_failguard_guardrails(query.repo.as_deref(), Some(status))
+    let mut guardrails = db::list_failguard_guardrails(query.repo.as_deref(), Some(status))
         .map_err(internal_error)?;
+    let mut outcomes = db::count_failguard_outcomes(None).map_err(internal_error)?;
+    for guardrail in &mut guardrails {
+        guardrail.outcomes = outcomes.remove(&guardrail.id).unwrap_or_default();
+    }
     Ok(JsonResponse(FailGuardGuardrailListResponse { guardrails }))
 }
 
@@ -430,6 +434,7 @@ pub(crate) fn compile_failguard_guardrail(
         last_matched_at: String::new(),
         recurrence_count: 0,
         last_recurred_at: String::new(),
+        outcomes: Default::default(),
         created_at: now.clone(),
         updated_at: now,
     }
