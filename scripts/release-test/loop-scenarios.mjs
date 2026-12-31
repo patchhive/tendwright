@@ -250,15 +250,19 @@ export const SCENARIOS = [
       });
       await world.hive(`/approvals/${approval.id}/grant`, undefined, "POST");
       await world.hive(`/approvals/${approval.id}/dispatch`, undefined, "POST");
-      await world.github({ close: 100, merged: false });
+      // RepoReaper fixes both at the same time, so either can get the first pull request.
+      const { pulls } = await world.github();
+      const { number } = pulls.find(pull => pull.title.includes("closes #7"));
+      await world.github({ close: number, merged: false });
       await world.reaper("/pr-tracking/refresh", {});
       await world.until("the outcome", async () => (await world.items()).length === 1);
+      return number;
     },
-    today: {
+    today: number => ({
       pulls: ["acme/calc closes #7, closed", "acme/calc closes #8, open"],
-      work: ["acme/calc https://github.com/acme/calc/pull/100: closed_unmerged"],
+      work: [`acme/calc https://github.com/acme/calc/pull/${number}: closed_unmerged`],
       attempts: ["acme/calc #7: fixed", "acme/calc #8: fixed"], slots: ["committed", "released"], outcomes: ["closed_unmerged"],
-    },
+    }),
   },
   {
     name: "a crash between approval and dispatch",

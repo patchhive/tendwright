@@ -38,10 +38,11 @@ async function run({ name, issue, should, setup, act, today }, number) {
   let world;
   try {
     world = await createWorld({ image, id: `patchhive-loop-${process.pid}-${number}`, ...setup });
-    await act(world);
+    const acted = await act(world);
+    const expected = typeof today === "function" ? today(acted) : today; // Some details are chance.
     const seen = await facts(world);
-    if (!isDeepStrictEqual(seen, today)) {
-      throw new Error(`changed\n  recorded ${JSON.stringify(today)}\n  now      ${JSON.stringify(seen)}`
+    if (!isDeepStrictEqual(seen, expected)) {
+      throw new Error(`changed\n  recorded ${JSON.stringify(expected)}\n  now      ${JSON.stringify(seen)}`
         + (fault ? `\n  If this fixes ${fault}, update the scenario.` : ""));
     }
     const { missing } = await world.github();
