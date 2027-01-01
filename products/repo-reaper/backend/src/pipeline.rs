@@ -216,6 +216,12 @@ pub(crate) async fn load_filters() -> RepoScopePolicy {
     }
 }
 
+/// What a run was started with, for people who look at it later. Nothing that they change in
+/// the meantime has an effect on it.
+pub fn run_settings(config_json: &str) -> Value {
+    serde_json::from_str(config_json).unwrap_or(Value::Null)
+}
+
 /// Nothing can be saved about a run without its start, so it must not go on then.
 async fn begin_run(
     active: &ActiveRunGuard,
@@ -223,7 +229,7 @@ async fn begin_run(
     run: RunStart<'_>,
 ) -> Result<(), String> {
     let what = format!("run {}, so it did not start", run.run_id);
-    let started = json!({ "run_id": run.run_id });
+    let started = json!({ "run_id": run.run_id, "settings": run_settings(run.config_json) });
     let (run_id, dry_run) = (run.run_id, run.dry_run);
     let Err(error) = save(&what, || start_run(run)).await else {
         active.started(run_id, dry_run);
@@ -296,19 +302,13 @@ async fn score_discovered_issues(
     issues: &mut [Value],
     scout: &AgentConfig,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
-    run_cost: Option<&Arc<AtomicI64>>,
 ) -> bool {
     if issues.is_empty() {
         return true;
     }
 
     match agent_score_issues(http, issues, scout).await {
-        Ok(cost) => {
-            if let Some(run_cost) = run_cost {
-                run_cost.fetch_add((cost * 1_000_000.0) as i64, Ordering::Relaxed);
-            }
-            true
-        }
+        Ok(_) => true,
         Err(e) => {
             let _ = tx
                 .send(alog(scout, &format!("Scoring failed: {e}"), "warn"))
@@ -338,11 +338,7 @@ struct Targets {
 }
 
 /// Err when GitHub could not be asked, or the request names no usable target.
-async fn collect_targets(
-    search: Search<'_>,
-    run_cost: Option<&Arc<AtomicI64>>,
-    hunt: Option<&str>,
-) -> Result<Targets, NotFound> {
+async fn collect_targets(search: Search<'_>, hunt: Option<&str>) -> Result<Targets, NotFound> {
     let Search {
         http,
         req,
@@ -377,7 +373,7 @@ async fn collect_targets(
         }
         true
     } else {
-        score_discovered_issues(http, &mut issues, scout, tx, run_cost).await
+        score_discovered_issues(http, &mut issues, scout, tx).await
     };
     issues.extend(held);
     Ok(Targets {
@@ -993,7 +989,7 @@ pub async fn execute_dry_run(
     req: RunRequest,
     tx: mpsc::Sender<Result<Event, Infallible>>,
 ) -> Result<RunExecutionResult, String> {
-    let req = normalized_run_request(req);
+    let mut req = normalized_run_request(req);
     let active = claim_active_run(state.active_run.clone(), &tx).await?;
     let tx = active.keep(tx);
     let _working = patchhive_product_core::activity::begin("repo-reaper", None);
@@ -1005,6 +1001,12 @@ pub async fn execute_dry_run(
     let filters = load_filters().await;
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let run_cost = Arc::new(AtomicI64::new(0));
+    // What is saved about the run has the budget that holds.
+    req.cost_budget_usd = effective_cost_budget(
+        req.cost_budget_usd,
+        cfg("COST_BUDGET_USD").parse().unwrap_or(0.0),
+    );
+    let ai_budget = AiCostBudget::new(req.cost_budget_usd, run_cost.clone());
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
     begin_run(
         &active,
@@ -1032,19 +1034,15 @@ pub async fn execute_dry_run(
         ))
         .await;
 
-    let targets = collect_targets(
-        Search {
-            http: &state.http,
-            req: &req,
-            scout: &team.scout,
-            filters: &filters,
-            tx: &tx,
-            cancel: &active.cancel,
-        },
-        Some(&run_cost),
-        None,
-    )
-    .await;
+    let search = Search {
+        http: &state.http,
+        req: &req,
+        scout: &team.scout,
+        filters: &filters,
+        tx: &tx,
+        cancel: &active.cancel,
+    };
+    let targets = with_cost_budget(ai_budget.clone(), collect_targets(search, None)).await;
     let Targets {
         repos,
         mut issues,
@@ -1114,9 +1112,14 @@ pub async fn execute_dry_run(
             ))
             .await;
 
-        let (analysis_result, analysis_cost) =
-            agent_dry_run_analysis(&state.http, &scored, &repos, &team.scout).await;
-        run_cost.fetch_add((analysis_cost * 1_000_000.0) as i64, Ordering::Relaxed);
+        // The same issues, which now also say whether a mission may work on them.
+        let judged = issues
+            .iter()
+            .filter(|issue| scored.iter().any(|one| one["id"] == issue["id"]))
+            .cloned()
+            .collect::<Vec<_>>();
+        let analysis = agent_dry_run_analysis(&state.http, &judged, &repos, &team.scout);
+        let (analysis_result, _) = with_cost_budget(ai_budget, analysis).await;
         match analysis_result {
             Ok(next_report) => {
                 let next_report = serde_json::to_value(next_report).unwrap_or_else(|error| {
@@ -1229,7 +1232,7 @@ pub async fn execute_run(
     req: RunRequest,
     tx: mpsc::Sender<Result<Event, Infallible>>,
 ) -> Result<RunExecutionResult, String> {
-    let req = normalized_run_request(req);
+    let mut req = normalized_run_request(req);
     let http = state.http.clone();
     let agents_arc = state.agents.clone();
     let active = claim_active_run(state.active_run.clone(), &tx).await?;
@@ -1246,6 +1249,8 @@ pub async fn execute_run(
         req.cost_budget_usd,
         cfg("COST_BUDGET_USD").parse().unwrap_or(0.0),
     );
+    // What is saved about the run has the budget that holds.
+    req.cost_budget_usd = budget;
     let ai_budget = AiCostBudget::new(budget, run_cost.clone());
     let min_conf = cfg("MIN_REVIEW_CONFIDENCE").parse().unwrap_or(40i32);
 
@@ -1301,7 +1306,6 @@ pub async fn execute_run(
                 tx: &tx,
                 cancel: &active.cancel,
             },
-            None,
             Some(&run_id),
         ),
     )

@@ -11,6 +11,7 @@ import Mission from "./mission.jsx";
 import PullRequests from "./prs.jsx";
 import Squad from "./squad.jsx";
 import { DEFAULTS, DRY_DEFAULTS } from "./scope.js";
+import { progressLabel } from "./stream.js";
 import { useMissions } from "./use-missions.js";
 import { useReaper } from "./use-reaper.js";
 
@@ -99,7 +100,7 @@ export default function Page({ fetcher, onSignOut }) {
   const names = [...(history || []).flatMap((run) => [run.target_repo, ...(run.attempts || []).map((attempt) => attempt.repo)]), ...(prs || []).map((pr) => pr.repo)];
   const shared = { go, openRun, opened, reaper, repository, runs };
   const notice = historyNotice(reaper.historyRead);
-  const active = health?.active_run;
+  const dryRuns = missions.current(true).running;
 
   return (
     <AppFrame
@@ -107,7 +108,7 @@ export default function Page({ fetcher, onSignOut }) {
       failedRuns={failedRuns}
       header={<>
         <RepositoryPicker chosen={repository} names={names} onChoose={choose} onOther={() => { go("mission"); setEditing("mission"); }} />
-        <div className="comb-target">{missions.busy ? <button className="reaper-active" onClick={() => go(missions.current(true).running ? "dry" : "mission")} type="button">{active?.stopping ? "A run is stopping" : "A run is going on"}</button> : null}</div>
+        <div className="comb-target">{missions.busy ? <button aria-label={`${dryRuns ? "Dry Stalk" : "Mission"} active, ${progressLabel(missions.current(dryRuns), dryRuns)}`} className="reaper-active" onClick={() => go(dryRuns ? "dry" : "mission")} type="button"><i aria-hidden="true" /><span>{dryRuns ? "Dry Stalk" : "Mission"} active</span><b>{progressLabel(missions.current(dryRuns), dryRuns)}</b></button> : null}</div>
         <span className="comb-pill" data-tone={health?.github_ready ? "good" : "warn"}>{!health ? "GitHub unknown" : health.github_ready ? "GitHub verified" : health.github?.token_configured ? "GitHub unverified" : "Write token missing"}</span>
       </>}
       icon={icon}

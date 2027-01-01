@@ -141,7 +141,7 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `phase` | `{"phase":"scan"}` | Start |
 | `log` | `{"msg":"...","type":"info\|success\|warn\|error"}` | Any |
 | `agent_status` | `{"agent_id":"...","status":"idle\|working","task":"..."}` | Any |
-| `agent_log` | `{"agent_id":"...","agent":"...","role":"...","msg":"...","type":"...","ts":"..."}` | Any |
+| `agent_log` | `{"agent_id":"...","agent":"...","role":"...","msg":"...","type":"...","ts":"...","issue":{"id":"...","repo":"...","number":1}}`. `issue` is there once an agent works on one | Any |
 | `repos` | `{"repos":[{"id":...,"full_name":"...","stars":...,...}]}` | Scan |
 | `issues` | `{"issues":[...]}` | Scan/Triage |
 | `issue_assign` | `{"id":...,"score":...,"reaper":"...","judge":"...","smith":"...","gatekeeper":"..."}` | Fix |
@@ -149,7 +149,8 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `issue_result` | `{"id":...,"status":"fixed\|skipped\|rejected\|error","pr":{...}}` | Fix |
 | `cost_update` | `{"run_cost":...,"lifetime_cost":...}` | Fix |
 | `error` | `{"msg":"..."}` | Any |
-| `run_started` | `{"run_id":"..."}` | Start |
+| `run_started` | `{"run_id":"...","settings":{...}}`, the settings that the run keeps to its end | Start |
+| `failguard_lesson` | `{"issue":{...},"candidate_id":"...","title":"...","lesson":"...","status":"...","message":"..."}` | Smith rejection, with RepoMemory connected |
 | `done` | `{"status":"...","reason":"...","retry":false,"total_fixed":...,"total_attempted":...,"run_id":"...","cost":...}` | Always last |
 
 A stream that ends without `done` was cut off. A caller that sent its own id in the header
@@ -259,7 +260,7 @@ Run history keeps these modes visible:
 - **Sandboxed execution**: Docker sandbox with `--network none`, `--cap-drop ALL`, `--pids-limit 256`, `--memory 2g`, `--cpus 2`
 - **Host execution**: requires two env vars (`REAPER_ENABLE_UNTRUSTED_TESTS=true` + `REAPER_ALLOW_HOST_TESTS=true`)
 - **Test timeout**: configurable via `REAPER_TEST_TIMEOUT_SECONDS` (default: 600s)
-- **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work.
+- **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work. A Dry Stalk keeps to the same budget.
 - **Concurrency limiting**: Semaphore-based; configurable per run
 - **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
@@ -347,7 +348,7 @@ below. The sections are in the sidebar.
 
 | Section | What it holds |
 |---------|---------------|
-| **Mission control** | The five roles with who is working, the candidate queue with scores, the live log, cost against the budget, GitHub calls left, the scope, and **Stop mission**. A launch is reviewed in a dialog first, which names what may be written |
+| **Mission control** | The five roles with who is working, and on which issue, the candidate queue with scores, the live log, GitHub calls left, and **Stop mission**. Picking a candidate filters the log to its journey, from its score to its result. The settings and the spending of the run that goes on are apart from the settings of the next one. A run ends with a summary: what was fixed, the pull requests, the cost and the FailGuard lessons, which link to RepoMemory inside Tendwright. A launch is reviewed in a dialog first, which names what may be written |
 | **Dry Stalk** | The same page for a run that never writes, with the Scout report. It has a neutral color, dashed borders and no launch dialog, so that nobody takes it for a mission |
 | **History** | Runs with search, filters, order and saved views, each run's attempts, steps, patch and totals, rejected patches, and outcomes per agent |
 | **Pull requests** | Open, merged, closed and tracked pull requests, their review state, and a new look at one or all of them |
@@ -365,6 +366,13 @@ RepoReaper's Squad picker enables **Agent-ready only** by default. It uses
 provider capability metadata when available and remains independent from the
 optional **Free only** price filter. Manual model entry always remains usable
 as an explicit operator override.
+
+An issue has one score, which the Scout gives it before anything else and which
+alone decides whether a mission may work on it. The Scout report only names
+issues by repository and number. The server adds their titles and scores, leaves
+out issues that the run did not find, and turns advice to attempt an issue that
+is not eligible into `held`. The page shows reports from earlier versions, where
+the AI wrote a second score, with the scores of the queue.
 
 Dry Stalk validates Scout summaries against a typed report contract. A malformed
 or truncated response gets one bounded repair request; if that also fails, the
@@ -640,7 +648,7 @@ POST /dry-run               → text/event-stream
 GET  /runs/{run_id}/live    → text/event-stream
 ```
 
-The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` with a `KeepAlive` every 15s. The client receives real-time `agent_log`, `agent_status`, `repos`, `issues`, `issue_result`, `cost_update`, and `done` events.
+The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` with a `KeepAlive` every 15s. The client receives real-time `agent_log`, `agent_status`, `repos`, `issues`, `issue_result`, `failguard_lesson`, `cost_update`, and `done` events.
 
 ### Database (SQLite)
 

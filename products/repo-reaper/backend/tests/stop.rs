@@ -121,6 +121,36 @@ fn attempts(end: &Value) -> Vec<(String, Option<String>)> {
     rows.unwrap().map(Result::unwrap).collect()
 }
 
+/// The run says what it was started with, and each agent which issue it works on.
+fn a_page_can_tell_the_issues_apart(shown: &str) {
+    let events = shown.split("\n\n").filter_map(|event| {
+        let (name, data) = event.strip_prefix("event: ")?.split_once("\ndata: ")?;
+        Some((name, serde_json::from_str::<Value>(data).unwrap()))
+    });
+    let mut worked_on = std::collections::BTreeSet::new();
+    let mut started = 0;
+    for (name, data) in events {
+        match name {
+            "run_started" => {
+                started += 1;
+                assert_eq!(data["settings"]["target_repo"], "duo/pair");
+                assert_eq!(data["settings"]["concurrency"], 9);
+            }
+            "agent_log" if data["role"] == "scout" => assert!(data["issue"].is_null()),
+            "agent_log" => {
+                assert_eq!(data["issue"]["repo"], "duo/pair", "{data}");
+                worked_on.insert(data["issue"]["number"].as_i64().unwrap());
+            }
+            "agent_status" if data["agent_id"] != "scout" => {
+                assert!(data["issue"]["id"].is_i64() || data["issue"]["id"].is_string());
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(started, 1);
+    assert_eq!(Vec::from_iter(worked_on), [1, 2]);
+}
+
 /// One test, because the settings are read once per process.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stop() {
@@ -172,12 +202,23 @@ async fn stop() {
     assert!(found.contains("\"fixability_score\":90"), "{found}");
     drop(conn);
 
+    // A dry run keeps to its budget too. This one is too small for a single question.
+    let asked = night.world().asked.len();
+    let mut poor = request("direct", "duo/pair");
+    poor.cost_budget_usd = 0.000001;
+    let answer = pipeline::dry_run(State(night.state.clone()), Default::default(), Json(poor));
+    let shown = all_of(answer.await.into_response()).await;
+    assert!(shown.contains("AI cost budget exhausted"), "{shown}");
+    assert!(shown.contains("\"status\":\"partial\""), "{shown}");
+    assert_eq!(night.world().asked.len(), asked);
+
     // Nothing of it stays behind for the next run.
     forget_pushed_branches(&night);
     night.world().pulls.clear();
     let shown = night.press_run("direct", "duo/pair").await;
     assert!(shown.contains("\"status\":\"done\""), "{shown}");
     assert_eq!(night.world().pulls.len(), 2);
+    a_page_can_tell_the_issues_apart(&shown);
     assert_eq!(night.state.active_run.describe(), json!(null));
     std::fs::remove_dir_all(night.folder).unwrap();
 }
