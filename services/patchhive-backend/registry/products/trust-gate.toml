@@ -185,3 +185,8 @@ description = "Read a TrustGate decision detail."
 method = "POST"
 path = "/api/products/trust-gate/webhooks/github"
 description = "Receive signed GitHub PR webhooks for TrustGate review."
+
+[[routes]]
+method = "POST"
+path = "/api/products/trust-gate/emergency-stop"
+description = "Obey HiveCore's emergency stop or its end, and report what is still running."

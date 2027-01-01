@@ -4,6 +4,7 @@ pub mod approvals;
 pub mod auth;
 pub mod branding;
 pub mod contract;
+pub mod emergency_stop;
 pub mod environment;
 pub mod github_api;
 pub mod github_auth;

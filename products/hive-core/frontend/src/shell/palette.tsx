@@ -7,6 +7,7 @@ import { productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 import { startReadyFleet } from "@/lib/bootstrap";
 import { go } from "./address";
 import { flip } from "./display";
+import { STOP_ADDRESS } from "./emergency";
 import { tell } from "./notices";
 import { clearHabits, habits, used } from "./habits";
 import { remember } from "./session-log";
@@ -59,7 +60,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
       ...inUse.map((product): Command => ({ key: `product:${product.slug}`, group: "Specialists", label: suiteProduct(product.slug).name, hint: productWord(product), words: suiteProduct(product.slug).job, run: () => go(productAddress(product.slug)) })),
       { key: "action:ask", group: "Actions", label: "Ask the Hive", words: "question ai", run: shell.ask },
       { key: "action:dispatch", group: "Actions", label: "Dispatch an action", words: "send run specialist", run: shell.dispatch },
-      { key: "action:pause", group: "Actions", label: "Pause new work", words: "stop emergency halt suite", run: () => shell.pause({ scope: "suite" }) },
+      { key: "action:pause", group: "Actions", label: "Pause new work", words: "stop halt suite", run: () => shell.pause({ scope: "suite" }) },
+      shell.suite.home?.emergency_stop
+        ? { key: "action:emergency", group: "Actions", label: "Show the emergency stop", hint: "on", words: "end cancel halt", run: () => go(STOP_ADDRESS) }
+        : { key: "action:emergency", group: "Actions", label: "Emergency stop", hint: "asks first", words: "cancel halt kill abort suite", run: shell.emergency },
       { key: "action:bootstrap", group: "Actions", label: "Start every ready specialist", hint: "asks first", words: "bootstrap fleet launch", run: () => setConfirming(true) },
       { key: "action:repoll", group: "Actions", label: "Refresh now", words: "repoll read again", run: () => { shell.refresh(); tell("neutral", "Refreshing"); } },
       { key: "action:copy-registry", group: "Actions", label: "Copy the state of every specialist", hint: "JSON", words: "registry clipboard", run: () => void snapshot().then(() => tell("good", "Copied"), () => tell("bad", "The browser did not allow copying")) },

@@ -161,6 +161,7 @@ pub async fn init_runtime_with_configuration(configuration: RuntimeConfiguration
     let _ = RUNTIME_CONFIGURATION.set(configuration);
     state::load_product_registry()?;
     db::init_db()?;
+    patchhive_product_core::emergency_stop::restore(db::db_path().as_ref())?;
     pipeline::operations::after_restart()?;
     bootstrap_authority::initialize();
     let mut checks = startup::validate_config().await;
@@ -172,6 +173,7 @@ pub async fn init_runtime_with_configuration(configuration: RuntimeConfiguration
     conductor::start_background_loop();
     work_engine::start_background_loop();
     pipeline::operations::start_background_loop();
+    pipeline::emergency_stop::start_background_loop();
     Ok(())
 }
 
@@ -295,6 +297,14 @@ pub fn router() -> Router {
         )
         .route("/governance/pause", axum::routing::post(pipeline::pause))
         .route("/governance/resume", axum::routing::post(pipeline::resume))
+        .route(
+            "/governance/emergency-stop",
+            get(pipeline::emergency_stop_status).post(pipeline::engage_emergency_stop),
+        )
+        .route(
+            "/governance/emergency-stop/end",
+            axum::routing::post(pipeline::end_emergency_stop),
+        )
         .route(
             "/mandates",
             get(pipeline::list_mandates).post(pipeline::create_mandate),

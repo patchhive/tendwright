@@ -93,6 +93,21 @@ description = "Resume one exact paused scope."
 
 [[routes]]
 method = "GET"
+path = "/api/products/hive-core/governance/emergency-stop"
+description = "Read the newest emergency stop, which products confirmed it, and what is still running."
+
+[[routes]]
+method = "POST"
+path = "/api/products/hive-core/governance/emergency-stop"
+description = "Pause the suite, ask running work to cancel, and refuse new writes to GitHub."
+
+[[routes]]
+method = "POST"
+path = "/api/products/hive-core/governance/emergency-stop/end"
+description = "End one exact emergency stop. The suite stays paused."
+
+[[routes]]
+method = "GET"
 path = "/api/products/hive-core/work-items"
 description = "List durable deduplicated work items."
 

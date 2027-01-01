@@ -1,9 +1,12 @@
 //! The JSON examples in docs/product-api-contract-v1.md are what the shared types really read
 //! and write. An example that no type covers has to be named here as a target.
 
-use patchhive_product_core::contract::{
-    DispatchActionInput, ProductAction, ProductCapabilities, ProductRunEvent, ProductRunsResponse,
-    RetainedEvidencePage,
+use patchhive_product_core::{
+    contract::{
+        DispatchActionInput, ProductAction, ProductCapabilities, ProductRunEvent,
+        ProductRunsResponse, RetainedEvidencePage,
+    },
+    emergency_stop::StopOrder,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
@@ -62,6 +65,8 @@ fn judge(example: &Value) -> (&'static str, Result<(), String>) {
             "evidence page",
             check::<RetainedEvidencePage<Value>>(example),
         )
+    } else if has("revision") {
+        ("emergency stop", check::<StopOrder>(example))
     } else if has("effect") {
         ("action", check::<ProductAction>(example))
     } else {
@@ -93,6 +98,7 @@ fn examples_in_the_contract_doc_are_read_and_written_as_shown() {
         "action",
         "capabilities",
         "dispatch",
+        "emergency stop",
         "evidence page",
         "run event",
         "runs",

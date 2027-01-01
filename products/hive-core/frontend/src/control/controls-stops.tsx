@@ -51,7 +51,7 @@ function Seen<T>({ failed = "Could not be read", of, text }: { failed?: string; 
   return of.state === "observed" ? <>{text(of.value)}</> : <span className="comb-fine">{of.state === "not_applicable" ? "Does not apply" : of.state === "failed" ? failed : "Not known yet"}. {of.reason.replace(/ smoke_[\w-]+/g, "")}</span>;
 }
 
-export function Authority({ governance, onDone }: { governance: Read<GovernanceStatus>; onDone: () => void }) {
+export function Authority({ governance, held, onDone }: { governance: Read<GovernanceStatus>; /** The emergency stop is on, so the suite cannot be resumed. */ held: boolean; onDone: () => void }) {
   const data = governance.data;
   const stopped = pausesOf(data);
   return (
@@ -59,12 +59,12 @@ export function Authority({ governance, onDone }: { governance: Read<GovernanceS
       <Panel>
         <PanelHead note="A pause stops new dispatches and new pull request slots. It does not cancel work that is already running." title={!data ? "Pauses" : stopped.length ? "Active pauses" : "No active pauses"} />
         <ReadNote of="Pauses" read={governance} />
-        {stopped.length ? <div className="rows">{stopped.map((record) => <Row detail={record.lifecycle.state === "paused" ? `Since ${when(record.lifecycle.paused_at)}. ${record.lifecycle.reason}` : record.lifecycle.state === "unknown" ? `HiveCore does not know the state ${record.lifecycle.raw_state}, so it treats it as paused.` : ""} end={<button className="comb-button" data-small onClick={() => void resumeWork(record.target, onDone)} type="button"><Play aria-hidden="true" size={14} />Resume</button>} key={JSON.stringify(record.target)} title={record.target.scope === "suite" ? "The whole suite" : targetName(record.target)} />)}</div> : null}
+        {stopped.length ? <div className="rows">{stopped.map((record) => <Row detail={record.lifecycle.state === "paused" ? `Since ${when(record.lifecycle.paused_at)}. ${record.lifecycle.reason}` : record.lifecycle.state === "unknown" ? `HiveCore does not know the state ${record.lifecycle.raw_state}, so it treats it as paused.` : ""} end={held && record.target.scope === "suite" ? <State tone="bad">until the stop ends</State> : <button className="comb-button" data-small onClick={() => void resumeWork(record.target, onDone)} type="button"><Play aria-hidden="true" size={14} />Resume</button>} key={JSON.stringify(record.target)} title={record.target.scope === "suite" ? "The whole suite" : targetName(record.target)} />)}</div> : null}
         <div className="comb-after"><Stop onDone={onDone} paused={stopped} /></div>
       </Panel>
       {data ? <Panel>
         <PanelHead note="What may start without a person, based on the evidence below. This is separate from pauses." title="Automatic work"><State tone={MAY[data.earned_autonomy]?.[0]}>{MAY[data.earned_autonomy]?.[1] ?? "unknown"}</State></PanelHead>
-        <p className="stops-may">{MAY[data.earned_autonomy]?.[2]} {data.earned_autonomy === "act" ? null : <a className="link" href="/control/#setup">Open the smoke tests</a>}</p>
+        <p className="stops-may">{held ? "Nothing starts while the emergency stop is on. Once it has ended and new work is resumed, this applies: " : ""}{MAY[data.earned_autonomy]?.[2]} {data.earned_autonomy === "act" ? null : <a className="link" href="/control/#setup">Open the smoke tests</a>}</p>
         <div className="wide-facts"><Facts facts={[
           ["Deployment", TOPOLOGY[data.topology]],
           ...Object.entries(data.smoke_authority).map(([tier, evidence]) => [`Smoke test, ${words(tier)}`, <Seen failed="Not passed" key={tier} of={evidence} text={(value) => `Passed ${when(value.finished_at)}`} />] as [string, React.ReactNode]),

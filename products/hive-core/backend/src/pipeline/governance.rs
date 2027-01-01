@@ -298,16 +298,22 @@ pub async fn resume(
     Json(request): Json<PauseTargetRequest>,
 ) -> Result<Json<ApiEnvelope<PauseRecord>>, (StatusCode, Json<ApiEnvelope<Value>>)> {
     let target = validate_target(request.target).map_err(|error| *error)?;
-    db::resume_target(target)
-        .map(|record| Json(ok(record)))
-        .map_err(|error| {
-            tracing::error!(%error, "could not persist resumed authority");
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "resume_save_failed",
-                "HiveCore could not resume this scope.",
-            )
-        })
+    let record = db::resume_target(target).map_err(|error| {
+        tracing::error!(%error, "could not persist resumed authority");
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "resume_save_failed",
+            "HiveCore could not resume this scope.",
+        )
+    })?;
+    if record.lifecycle.blocks_new_work() {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "emergency_stop_on",
+            "The emergency stop is on, so the suite stays paused. End the emergency stop first.",
+        ));
+    }
+    Ok(Json(ok(record)))
 }
 
 fn validate_target(target: PauseTarget) -> Result<PauseTarget, BoxedApiError> {

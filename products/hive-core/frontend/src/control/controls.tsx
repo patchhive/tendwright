@@ -5,8 +5,10 @@ import { RotateCcw, Save } from "lucide-react";
 import { PanelTabs } from "@patchhivehq/ui";
 
 import { fetchGovernance, fetchPrBudgets, fetchRepositoryPolicies, fetchSettings, savePrBudgets, saveRepositoryPolicies, saveResourcePolicy, saveSettings, type PrBudgetStatus, type RepositoryPoliciesResponse, type ResourcePolicy, type SettingsResponse } from "@/lib/control-plane";
+import { fetchEmergencyStop } from "@/lib/emergency-stop";
 import { messageOf, tell } from "@/shell/notices";
 import { remember } from "@/shell/session-log";
+import { EmergencyPanel } from "./controls-emergency";
 import { Health } from "./controls-health";
 import { Budgets, Repositories } from "./controls-rules";
 import { ProductSettings, SuiteDefaults } from "./controls-suite";
@@ -43,6 +45,10 @@ const READY: Record<string, string> = {
 export function Controls() {
   const rules = useRead(readRules, 20_000);
   const governance = useRead(fetchGovernance, 15_000);
+  const [following, setFollowing] = useState(false);
+  const emergency = useRead(fetchEmergencyStop, following ? 3_000 : 15_000);
+  const held = Boolean(emergency.data?.on);
+  if (held !== following) setFollowing(held);
   const refresh = useRefresh();
   const [draft, setDraft] = useState<Draft>({});
   const [tab, setTab] = useState("stops");
@@ -85,14 +91,16 @@ export function Controls() {
     refresh();
   }
 
+  const afterStop = () => { void governance.refresh(); refresh(); };
   const all = stopped.find((record) => record.target.scope === "suite");
-  const title = !governance.data ? "Controls" : all ? "New work is paused for the whole suite" : stopped.length ? `${count(stopped.length, "pause is", "pauses are")} active` : READY[governance.data.earned_autonomy] ?? "No pause is active";
+  const title = held ? "The emergency stop is on" : !governance.data ? "Controls" : all ? "New work is paused for the whole suite" : stopped.length ? `${count(stopped.length, "pause is", "pauses are")} active` : READY[governance.data.earned_autonomy] ?? "No pause is active";
   return (
     <>
       <Head label="Controls" title={title}>Pauses, limits and repository rules. Changes apply when you save them.</Head>
       <ReadNote of="The rules" read={rules} />
+      {held ? <EmergencyPanel onDone={afterStop} read={emergency} /> : null}
       <div className="section-tabs"><PanelTabs active={tab} label="Controls" onChange={setTab} tabs={[{ id: "stops", label: "Pauses and limits", count: stopped.length || undefined }, { id: "repositories", label: "Repositories", count: policies?.length }, { id: "budgets", label: "Pull requests" }, { id: "suite", label: "Suite defaults" }, { id: "products", label: "Products" }, { id: "health", label: "Health" }]} /></div>
-      {tab === "stops" ? <><Authority governance={governance} onDone={() => { void governance.refresh(); refresh(); }} /><Limits draft={draft.resources} governance={governance.data} onChange={(resources) => change({ resources })} /></> : null}
+      {tab === "stops" ? <>{held ? null : <EmergencyPanel onDone={afterStop} read={emergency} />}<Authority governance={governance} held={held} onDone={() => { void governance.refresh(); refresh(); }} /><Limits draft={draft.resources} governance={governance.data} onChange={(resources) => change({ resources })} /></> : null}
       {tab === "repositories" && rules.data && policies ? <Repositories onChange={(next) => change({ policies: next })} policies={policies} sync={rules.data.policies.public_opt_out_sync} /> : null}
       {tab === "budgets" && budgets ? <Budgets budgets={budgets} onDone={() => void rules.refresh()} onLimit={(product, limit) => (product ? change({ limits: { ...draft.limits, [product]: limit } }) : change({ suiteLimit: limit }))} /> : null}
       {tab === "suite" && settings && policies ? <SuiteDefaults allowed={names(policies, "allowlisted")} excluded={names(policies, "operator_excluded")} onChange={(next) => change({ settings: next })} settings={settings} /> : null}

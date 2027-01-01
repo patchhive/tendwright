@@ -381,3 +381,8 @@ description = "Delete a repository's rules for the built-in patch review."
 method = "GET"
 path = "/api/products/repo-reaper/release-reviews/{id}"
 description = "Read one saved review of a patch."
+
+[[routes]]
+method = "POST"
+path = "/api/products/repo-reaper/emergency-stop"
+description = "Obey HiveCore's emergency stop or its end, and report what is still running."

@@ -247,6 +247,7 @@ pub async fn git_commit_push(
         ));
     }
     runcmd_ok(&["git", "commit", "-m", msg], Some(dest)).await?;
+    patchhive_product_core::emergency_stop::check()?;
     git_signed_in(&["push", "origin", branch], Some(dest), &user, &token).await?;
     Ok(())
 }

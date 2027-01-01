@@ -358,6 +358,9 @@ async fn refresh_pr(
         return Json(pr_state);
     }
     let merged = pr_state["merged"].as_bool().unwrap_or(false);
+    if merged && patchhive_product_core::emergency_stop::refusal().is_some() {
+        return Json(pr_state); // Its branch is deleted once the stop is over.
+    }
     let issue_number: Option<i64> = if let Ok(conn) = get_conn() {
         let issue_number = conn
             .query_row(

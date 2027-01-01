@@ -6,8 +6,10 @@ patchhive_product_core::define_api_key_auth_module! {
             .with_service_dispatch_paths([
                 "/assess/github/pr",
                 "/webhooks/github",
+                "/emergency-stop",
                 "/api/products/merge-keeper/assess/github/pr",
                 "/api/products/merge-keeper/webhooks/github",
+                "/api/products/merge-keeper/emergency-stop",
             ])
             .with_unauthorized_message("Unauthorized — provide X-API-Key or X-PatchHive-Service-Token.")
             .with_public_paths([
@@ -62,6 +64,7 @@ pub async fn recheck_settings() {
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
+    patchhive_product_core::emergency_stop::restore(db::db_path().as_ref())?;
     let mut checks = startup::validate_config(&reqwest::Client::new()).await;
     checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
@@ -87,6 +90,10 @@ pub fn router() -> Router {
     })
     .route("/assess/github/pr", post(pipeline::assess_github_pr))
     .route("/webhooks/github", post(pipeline::github_webhook))
+    .route(
+        "/emergency-stop",
+        patchhive_product_core::emergency_stop::route("merge-keeper", db::db_path()),
+    )
     .layer(middleware::from_fn(auth::auth_middleware))
     .layer(middleware::from_fn(rate_limit_middleware))
     .with_state(state::AppState::new())

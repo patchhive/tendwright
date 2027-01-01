@@ -318,6 +318,12 @@ Response: Full `ReviewResult` object (see [Outputs](#outputs) above).
 
 Validates that `repo` matches `owner/name` format and `pr_number > 0`. Returns 400 for invalid input, 502 if GitHub API calls fail.
 
+### Emergency stop
+
+#### `POST /emergency-stop`
+
+**Auth-required.** The suite's emergency stop, sent by HiveCore. While it is on, ReviewBee writes nothing to GitHub. Running jobs cannot be cancelled, and the answer lists them as such.
+
 ### History
 
 #### `GET /overview`
