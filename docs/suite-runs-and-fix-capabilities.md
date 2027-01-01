@@ -1,5 +1,7 @@
 # Suite Runs And Fix Capabilities
 
+**Status: partial.** Runs across products work. One queue of fixes from every product is proposed.
+
 Tendwright's long-term system shape is not just a set of dashboards. HiveCore should eventually coordinate the whole suite: scan broadly, combine product evidence, identify eligible fixes, and dispatch approved product-owned repair actions.
 
 The core model is:
@@ -311,6 +313,8 @@ Recommended action metadata:
   ]
 }
 ```
+
+`quality_gates` is proposed. The other fields are part of the contract.
 
 Fix actions should return a normal product run. The product owns the detailed evidence and state transitions, while HiveCore records the suite-level dispatch, approval, and result.
 

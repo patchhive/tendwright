@@ -30,6 +30,7 @@
     "new:product": "./scripts/new-product.sh",
     "refresh:product-lockfile": "./scripts/refresh-product-lockfile.sh",
     "check:suite-drift": "./scripts/check-suite-drift.sh",
+    "check:docs": "node ./scripts/check-docs.mjs",
     "release:suite": "./scripts/release-suite.sh",
     "smoke:frontend-deps": "./scripts/smoke-frontend-package-deps.sh",
     "start:ai-local": "npm --workspace @patchhive/ai-local run start",

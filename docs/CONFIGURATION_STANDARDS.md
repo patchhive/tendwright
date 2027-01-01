@@ -40,9 +40,9 @@ These are not product-prefixed. They appear across multiple products:
 | --- | --- |
 | `PATCHHIVE_ENV_FILE` | Optional explicit path to the canonical suite environment file. |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT used only by PatchHive GitHub read clients. Prefer `public_repo`; use `repo` only for intentional private-repository access. |
-| `MERGE_KEEPER_GITHUB_TOKEN_RW` | MergeKeeper-only classic PAT for explicit status/comment publishing. |
-| `REVIEW_BEE_GITHUB_TOKEN_RW` | ReviewBee-only classic PAT for explicit maintained-comment publishing. |
-| `TRUST_GATE_GITHUB_TOKEN_RW` | TrustGate-only classic PAT for explicit status/comment publishing. |
+| `MERGE_KEEPER_GITHUB_TOKEN_RW` | MergeKeeper-only classic PAT for statuses and comments. A run asks for them, and a webhook run always does. |
+| `REVIEW_BEE_GITHUB_TOKEN_RW` | ReviewBee-only classic PAT for its comment. A run asks for it, and a webhook run always does. |
+| `TRUST_GATE_GITHUB_TOKEN_RW` | TrustGate-only classic PAT for statuses and comments. A run asks for them, and a webhook run always does. |
 | `REPO_REAPER_GITHUB_TOKEN_RW` | RepoReaper-only classic PAT for branches, commits, and pull requests. |
 | `PATCHHIVE_ENV_FILE_CREATE` | Set `true` to create an empty, owner-only `PATCHHIVE_ENV_FILE` when it is missing. Set by the images from `docker/bake.hcl`. |
 | `PATCHHIVE_SETUP_CODE_IN_LOG` | Set `true` to log a setup code while a product has no key. Creating the first key with that code works from any address. Set by the same images. |

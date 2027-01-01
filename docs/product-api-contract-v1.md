@@ -1,5 +1,9 @@
 # PatchHive Product API Contract v1
 
+**Status: partial.** Products share the routes, capabilities, runs, run states and schedules below.
+The response envelope, the ID prefixes and the shared error shape are targets that no product
+fully follows yet ([#269](https://github.com/patchhive/tendwright/issues/269)).
+
 This is the first shared contract target for PatchHive product backends.
 
 It does not require immediate rewrites of existing products, but all new products should start here and existing products should move toward it over time.
@@ -320,14 +324,11 @@ Recommended fix action fields:
   ],
   "required_scopes": [
     "actions:dispatch"
-  ],
-  "quality_gates": [
-    "tests",
-    "trust-gate",
-    "repo-memory-context"
   ]
 }
 ```
+
+A list of the action's quality gates, such as tests and TrustGate, isn't part of the contract yet.
 
 HiveCore may use these actions during suite runs, but the product still owns validation, side effects, detailed evidence, and run history. See [Suite runs and fix capabilities](suite-runs-and-fix-capabilities.md).
 

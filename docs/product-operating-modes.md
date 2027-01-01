@@ -1,5 +1,8 @@
 # Product Operating Modes
 
+**Status: partial.** SignalHive, RefactorScout and RepoReaper find targets by themselves. What the
+other products could find is marked "Later" below.
+
 Tendwright treats **who starts a run** and **how a target is selected** as two
 independent decisions. Do not use `autonomous` as a synonym for `discovery`.
 

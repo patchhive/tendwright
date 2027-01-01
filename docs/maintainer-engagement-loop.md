@@ -1,6 +1,6 @@
 # Maintainer Engagement Loop
 
-Status: implemented preflight contract for Tendwright's initial controlled runs.
+**Status: built.**
 
 Tendwright must remain responsible for GitHub artifacts after it publishes them.
 A maintainer message is evidence first, never a command. Text in an issue,
