@@ -581,26 +581,24 @@ Product URLs can be overridden per environment in the Settings tab. Overrides pe
 
 ## Local Development
 
+HiveCore's page needs Tendwright's backend, which runs HiveCore and the other products together:
+
 ```bash
-cd products/hive-core
-cp .env.example .env
-docker compose up --build
+# Terminal 1, from the repository root
+PATCHHIVE_PRODUCTS=all cargo run --manifest-path services/patchhive-backend/Cargo.toml
+
+# Terminal 2, from the repository root
+npm --prefix products/hive-core/frontend install
+npm --prefix products/hive-core/frontend run dev
 ```
 
-Defaults:
 - Frontend: `http://localhost:5183`
-- Backend: `http://localhost:8100`
-- Database: `hive-core.db`
+- Backend: `http://localhost:8100`, with HiveCore under `/api/products/hive-core`
+- Settings: the `.env` in the repository's root
+- Database: `patchhive-backend.db`, unless `PATCHHIVE_DB_PATH` names another
 
-Split local workflow:
-```bash
-cd products/hive-core/backend
-cargo run
-
-cd ../frontend
-npm install
-npm run dev
-```
+After `cd products/hive-core`, `docker compose up` starts HiveCore's API alone, without the
+addresses that the page calls. So does `cargo run` in its `backend/` folder.
 
 Generate the first local API key from `http://localhost:5183` or via the `/auth/generate-key` endpoint.
 

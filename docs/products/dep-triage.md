@@ -204,10 +204,13 @@ mode, the canonical frontend talks to the unified backend route instead of a
 separate DepTriage backend service:
 
 ```bash
+# Terminal 1
 PATCHHIVE_PRODUCTS=dep-triage \
 PATCHHIVE_BIND_ADDR=127.0.0.1:8100 \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml
 
+# Terminal 2
+npm --prefix products/dep-triage/frontend install
 npm --prefix products/dep-triage/frontend run dev
 ```
 
@@ -642,21 +645,27 @@ DepTriage identifies the automation tool from PR content:
 
 ```bash
 cd products/dep-triage
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
 # Edit .env: set PATCHHIVE_GITHUB_TOKEN_RO and optionally configure auth
+../../scripts/set-suite-api-key.sh --products dep-triage --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 Split backend and frontend:
 
 ```bash
+# Terminal 1
 cd products/dep-triage/backend
-cp ../.env.example .env
+[ -e .env ] || cp ../.env.example .env
 cargo run
 
-cd ../frontend
+# Terminal 2
+cd products/dep-triage/frontend
 npm install
-npm run dev
+VITE_API_URL=http://127.0.0.1:8070 npm run dev
 ```
 
 | Layer | URL |

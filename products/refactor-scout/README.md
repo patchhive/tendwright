@@ -43,9 +43,15 @@ It is a read-only scouting product inside PatchHive: a product that looks for cl
 ### Docker
 
 ```bash
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products refactor-scout --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
+echo "REFACTOR_SCOUT_ALLOW_REMOTE_FS=true" >> .env   # without it, Docker's requests can't start a scan
 docker compose up --build
 ```
+
+[Running one product alone](../../docs/products/README.md#running-one-product-alone) explains the
+extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5182`
 Backend: `http://localhost:8090`
@@ -53,10 +59,15 @@ Backend: `http://localhost:8090`
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8090 npm run dev
 ```
 
 ## Configuration
@@ -86,6 +97,7 @@ When launching from the monorepo root, use the canonical suite database from
 the root `.env` instead of creating another product-local database:
 
 ```bash
+mkdir -p data
 PATCHHIVE_DB_PATH="$PWD/data/patchhive.db" \
 PATCHHIVE_PRODUCTS=refactor-scout \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml

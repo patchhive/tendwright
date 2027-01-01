@@ -91,15 +91,19 @@ Its value is the clear risk call and the evidence trail.
 
 ```bash
 cd products/trust-gate
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products trust-gate --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 | Mode | Frontend | Backend | Notes |
 |------|----------|---------|-------|
 | Docker Compose | `http://localhost:5175` | `http://localhost:8020` | External host ports |
-| Split local dev | `http://localhost:5175` | `http://localhost:8000` | `npm run dev` + `cargo run` |
-| Frontend preview | `http://localhost:4175` | `http://localhost:8000` | `npm run preview` + backend locally |
+| Split local dev | `http://localhost:5175` | `http://localhost:8020` | `npm run dev` + `cargo run` |
+| Frontend preview | `http://localhost:4175` | `http://localhost:8020` | `npm run preview` + backend locally |
 | Container internal | `http://frontend:8080` | `http://backend:8000` | Internal Docker ports |
 
 Backend: `http://localhost:8020`
@@ -116,18 +120,22 @@ and light/dark persistence are part of the canonical product surface.
 ### Split Backend and Frontend
 
 ```bash
-cd products/trust-gate
-cp .env.example .env
+# Terminal 1
+cd products/trust-gate/backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd products/trust-gate/frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8020 npm run dev
 ```
 
 ---
 
 ## Configuration
 
-All configuration is via environment variables. The backend reads `.env` automatically via `dotenvy`.
+All configuration is via environment variables. The backend reads the `.env` in the repository's root, then the one in the folder it starts in. The root's values win.
 
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|

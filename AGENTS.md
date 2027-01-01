@@ -1025,11 +1025,7 @@ cargo run
 # RepoReaper frontend
 cd products/repo-reaper/frontend
 npm install
-npm run dev
-
-# Docker
-cd products/repo-reaper
-docker-compose up --build
+VITE_API_URL=http://127.0.0.1:8000 npm run dev
 ```
 
 ## New Product Checklist

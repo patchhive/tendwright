@@ -79,10 +79,13 @@ mode, the canonical frontend talks to the unified backend route instead of a sep
 FlakeSting backend service:
 
 ```bash
+# Terminal 1
 PATCHHIVE_PRODUCTS=flake-sting \
 PATCHHIVE_BIND_ADDR=127.0.0.1:8100 \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml
 
+# Terminal 2
+npm --prefix products/flake-sting/frontend install
 npm --prefix products/flake-sting/frontend run dev
 ```
 
@@ -137,9 +140,13 @@ superseded source trees and Docker profiles were removed after this gate passed.
 
 ```bash
 cd products/flake-sting
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products flake-sting --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 | Service | URL |
 |---------|-----|
@@ -152,10 +159,15 @@ Frontend: `http://localhost:5179`
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd products/flake-sting/backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd products/flake-sting/frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8060 npm run dev
 ```
 
 ---

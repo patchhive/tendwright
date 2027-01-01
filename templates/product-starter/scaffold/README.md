@@ -18,7 +18,7 @@ __PRODUCT_TITLE__ starts from the shared PatchHive product starter. Replace this
 ### Docker
 
 ```bash
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
 docker compose up --build
 ```
 
@@ -28,10 +28,15 @@ Backend: `http://localhost:__BACKEND_PORT__`
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd frontend
+npm install
+npm run dev
 ```
 
 ## Local Notes

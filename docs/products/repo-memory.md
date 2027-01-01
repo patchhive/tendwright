@@ -56,9 +56,13 @@ RepoMemory is intentionally context-first. It does **not** open pull requests, m
 
 ```bash
 cd products/repo-memory
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products repo-memory --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 Defaults:
 - Frontend: `http://localhost:5176`
@@ -67,10 +71,15 @@ Defaults:
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd products/repo-memory/backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd products/repo-memory/frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8030 npm run dev
 ```
 
 Generate the first local API key from the UI at `http://localhost:5176`.
@@ -485,8 +494,11 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 ### Docker
 
 ```bash
-cp .env.example .env
+cd products/repo-memory
+[ -e .env ] || cp .env.example .env
 # Edit .env with your configuration
+../../scripts/set-suite-api-key.sh --products repo-memory --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
 
@@ -495,9 +507,8 @@ The `docker-compose.yml` (in `products/repo-memory/`) runs the Rust backend and 
 ### Standalone Binary
 
 ```bash
-cd backend
-cargo build --release
-./target/release/repo-memory-backend
+cargo build --release -p repo-memory   # from the repository root
+./target/release/repo-memory
 ```
 
 ## Troubleshooting

@@ -62,9 +62,13 @@ MergeKeeper does not merge code, bypass review, approve pull requests, or force 
 
 ```bash
 cd products/merge-keeper
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products merge-keeper --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 Defaults:
 - Frontend: `http://localhost:5178`
@@ -74,11 +78,15 @@ Defaults:
 
 Split local workflow:
 ```bash
+# Terminal 1
 cd products/merge-keeper/backend
+[ -e .env ] || cp ../.env.example .env
 cargo run
 
-cd ../frontend
-npm install && npm run dev
+# Terminal 2
+cd products/merge-keeper/frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8050 npm run dev
 ```
 
 ### Unified Backend Mode
@@ -88,10 +96,13 @@ MergeKeeper is the first product engine mounted in-process inside
 unified backend route instead of a separate MergeKeeper backend service:
 
 ```bash
+# Terminal 1
 PATCHHIVE_PRODUCTS=merge-keeper \
 PATCHHIVE_BIND_ADDR=127.0.0.1:8100 \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml
 
+# Terminal 2
+npm --prefix products/merge-keeper/frontend install
 npm --prefix products/merge-keeper/frontend run dev
 ```
 
@@ -426,8 +437,10 @@ Controlled by `RUST_LOG` environment variable (default: `info`). Structured logg
 
 ```bash
 cd products/merge-keeper
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
 # Edit .env with your GitHub token and optional configuration
+../../scripts/set-suite-api-key.sh --products merge-keeper --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
 
@@ -438,7 +451,7 @@ frontend on port 5178.
 
 ```bash
 cd products/merge-keeper/backend
-cp ../.env.example .env
+[ -e .env ] || cp ../.env.example .env
 # Set PATCHHIVE_GITHUB_TOKEN_RO at minimum
 cargo run --release
 ```
