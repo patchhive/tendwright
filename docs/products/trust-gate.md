@@ -31,8 +31,8 @@ FailGuard remains cross-cutting: TrustGate can suggest candidates, but RepoMemor
    - **Missing tests** — source code changes without accompanying test modifications.
    - **RepoMemory context** — testing expectations, hotspot history, failure patterns.
 5. Score and classify: any blocking finding → `block`; any warning finding → `warn`; otherwise → `safe`.
-6. Save the full review result to SQLite history.
-7. Publish back to GitHub (when configured): a maintained PR comment plus a status signal—a commit status for PATs or a native check run for GitHub App authentication. Both go to the repository that the PR is in, also for a PR from a fork. If only one of the two arrives, the report's state is `report_partial` and `delivered` is `false`. TrustGate only edits a comment that its own account wrote.
+6. Publish back to GitHub (when configured): a maintained PR comment plus a status signal—a commit status for PATs or a native check run for GitHub App authentication. Both go to the repository that the PR is in, also for a PR from a fork. If only one of the two arrives, the report's state is `report_partial` and `delivered` is `false`. TrustGate only edits a comment that its own account wrote.
+7. Save the full review result to SQLite history.
 8. Submit FailGuard candidates to RepoMemory for `warn` and `block` outcomes when RepoMemory is configured. A guardrail match or a RepoMemory that did not answer is not a new failure, so a review with no other finding submits nothing.
 
 GitHub review and signed-webhook actions publish their decision evidence
@@ -109,13 +109,13 @@ docker compose up --build
 Backend: `http://localhost:8020`
 Frontend: `http://localhost:5175`
 
-### Canonical specialist UI
+### Specialist UI
 
 The TrustGate engine is mounted directly by `patchhive-backend` at
-`/api/products/trust-gate`. Its canonical Lovable-derived frontend lives in
+`/api/products/trust-gate`. Its frontend lives in
 `frontend/`. Pasted-diff and live PR review, policy persistence, history and
 detail evidence, diagnostics, PAT publishing, saved views, responsive layout,
-and light/dark persistence are part of the canonical product surface.
+and light/dark persistence are part of the product.
 
 ### Split Backend and Frontend
 
@@ -135,7 +135,7 @@ VITE_API_URL=http://127.0.0.1:8020 npm run dev
 
 ## Configuration
 
-All configuration is via environment variables. The backend reads the `.env` in the repository's root, then the one in the folder it starts in. The root's values win.
+All configuration is via environment variables. The backend reads the `.env` in the repository's root, then the one in the folder it starts in. The root's values win. If `PATCHHIVE_ENV_FILE` names a file, the backend reads only that one.
 
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
@@ -146,12 +146,18 @@ All configuration is via environment variables. The backend reads the `.env` in 
 | `PATCHHIVE_REPO_MEMORY_URL` | No | — | RepoMemory API base URL for context enrichment and FailGuard candidate submission. |
 | `PATCHHIVE_REPO_MEMORY_SERVICE_TOKEN` | No | — | Preferred scoped RepoMemory machine credential in standalone-network mode. |
 | `PATCHHIVE_REPO_MEMORY_API_KEY` | No | — | Compatibility RepoMemory operator API key. |
-| `TRUST_API_KEY_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of the operator API key. If unset, generate the first key from `POST /auth/generate-key` (local-only). |
-| `TRUST_SERVICE_TOKEN_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of a service token for HiveCore or other PatchHive service callers. |
+| `TRUST_API_KEY_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of the operator API key. Needed with Docker Compose ([#103](https://github.com/patchhive/tendwright/issues/103)). Without Docker you can generate the first key on the page or with `POST /auth/generate-key`. |
+| `TRUST_SERVICE_TOKEN_HASH` | No | — | Service token record for HiveCore or other PatchHive service callers, written by `POST /auth/generate-service-token`. A plain SHA-256 hash, in hex, also works, but its token can only read runs, not start reviews ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `TRUST_DB_PATH` | No | `trust-gate.db` | SQLite database file path for rules, templates, and review history. |
 | `TRUSTGATE_PORT` | No | `8020` | Backend listen port. |
-| `TRUSTGATE_DB_POOL_SIZE` | No | — | SQLite connection pool size. |
+| `TRUSTGATE_DB_POOL_SIZE` | No | `PATCHHIVE_DB_POOL_SIZE`, or `4` | SQLite connection pool size. |
 | `RUST_LOG` | No | `info` | Rust / tracing log level. |
+
+Tendwright-wide settings, such as `PATCHHIVE_BIND_ADDR`, `PATCHHIVE_CORS_ORIGINS` and
+`PATCHHIVE_DB_PATH` (which wins over `TRUST_DB_PATH`), are in
+[CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md). When HiveCore is connected, TrustGate
+asks for its repository policy before each pull request review. Tendwright connects it by itself. A
+TrustGate that runs alone needs `PATCHHIVE_HIVECORE_URL` and `PATCHHIVE_HIVECORE_SERVICE_TOKEN`.
 
 ### Auth bootstrap
 
@@ -161,7 +167,9 @@ To reuse the same API key across SignalHive, TrustGate, RepoReaper, and HiveCore
 ./scripts/set-suite-api-key.sh --stack first
 ```
 
-from the monorepo root before starting the stack. Once the hash is pre-seeded in `TRUST_API_KEY_HASH`, TrustGate can be used through a subdomain without remote bootstrap.
+from the monorepo root before starting the stack. Once the hash is pre-seeded in `TRUST_API_KEY_HASH`, nobody has to create the first key from localhost.
+
+The page in the product's own Docker setup always calls `http://127.0.0.1:8020`, so it works only in a browser on the same computer. To use TrustGate through a domain, run [Tendwright](../image-distribution.md), which serves the page and the API from one address.
 
 To give HiveCore a dedicated machine credential instead of reusing the operator login secret, generate a service token from `POST /auth/generate-service-token` and save it in HiveCore Settings.
 
@@ -173,38 +181,43 @@ To give HiveCore a dedicated machine credential instead of reusing the operator 
 
 ```
 backend/src/
-├── main.rs              ─ Router, auth handlers, top-level CRUD for rules/templates
-├── models.rs            ─ All data types: RepoRuleSet, ReviewResult, ReviewRequest,
-│                           GitHubPrReviewRequest, GitHubReportOutcome, ReviewFinding,
-│                           FileAssessment, ReviewMetricSummary, GitHubReviewContext,
-│                           RulePack, TemplateVariableDoc, SavedRuleSet, etc.
-├── db.rs                ─ SQLite persistence (init, CRUD for rules/templates/reviews, health)
-├── github.rs            ─ GitHub API client wrappers (PR fetch, diff fetch, report publishing)
-├── startup.rs           ─ Config validation checks at startup
+├── lib.rs               ─ Router, auth handlers, health, overview, rules and templates
+├── main.rs              ─ Starts the router on its own port
+├── models.rs            ─ Request, template and history types; re-exports the engine's types
+├── db.rs                ─ SQLite: rules, templates, reviews, health
+├── github.rs            ─ GitHub reads and report publishing
+├── startup.rs           ─ Configuration checks at startup
 ├── state.rs             ─ AppState (reqwest::Client with timeouts)
+├── pipeline.rs          ─ Module hub
 └── pipeline/
-    ├── types.rs         ─ FilePatch, diff parser, path policy notes, generated/docs detection,
-    │                       matching patterns, score clamping, evidence helpers
-    ├── rules.rs         ─ Rule pack definitions (app, library, infra, agent-patch) and rule resolution
-    ├── review.rs        ─ Core diff review engine: parses diff, applies rules, scores, builds ReviewResult
-    ├── routes.rs        ─ HTTP route handlers for /review, /review/github/pr, /webhooks/github,
-    │                       /history, /capabilities, /runs, /rule-packs
-    ├── github.rs        ─ GitHub PR review orchestration (fetch PR, diff, review, publish)
-    └── failguard.rs     ─ FailGuard candidate building and submission to RepoMemory
+    ├── routes.rs        ─ Handlers for reviews, webhooks, history, runs, rule packs, capabilities
+    ├── github.rs        ─ Pull request review: policy, fetch, review, publish, save
+    ├── rules.rs         ─ Picks the saved or default rules for a repository
+    └── types.rs         ─ Error type and AI source names
+
+crates/patchhive-trust-gate-engine/src/
+├── review.rs            ─ Applies the rules, scores, builds the ReviewResult
+├── diff.rs              ─ Diff parser, path matching, generated and docs detection
+├── rules.rs             ─ Rule packs, and how inline rules tighten saved ones
+├── guard.rs             ─ Whether a change keeps the test that guards a lesson
+├── failguard.rs         ─ Builds and submits FailGuard candidates
+├── changes.rs           ─ Reviewed changes, for trying a lesson on them
+├── store.rs             ─ Rules and reviews in SQLite
+└── models.rs            ─ RepoRuleSet, ReviewResult, ReviewFinding and the rest
 ```
 
 ### Key Dependencies
 
 | Dependency | Purpose |
 |-----------|---------|
-| `axum` 0.7 | HTTP framework (routing, middleware, extractors) |
+| `axum` 0.8 | HTTP framework (routing, middleware, extractors) |
 | `tokio` | Async runtime |
 | `rusqlite` (bundled) | SQLite database |
 | `reqwest` (rustls-tls) | HTTP client for GitHub API and RepoMemory |
 | `serde` / `serde_json` | Serialization |
 | `uuid` | Review ID generation |
 | `chrono` | Timestamps |
-| `glob` | Path pattern matching (supports `*`, `?`, `[...]`) |
+| `patchhive-trust-gate-engine` | The review engine: diff parser, path patterns (`*`, `?`, `[...]`), rules, scoring and FailGuard candidates. RepoReaper and MergeKeeper use it too. |
 | `patchhive-product-core` | Shared PatchHive auth, rate-limit, startup, CORS, RepoMemory client, contract types |
 | `patchhive-github-pr` | GitHub PR client (diff fetch, check runs, commit statuses, managed comments) |
 | `tracing` / `tracing-subscriber` | Structured logging |
@@ -220,7 +233,7 @@ backend/src/
           │                         │                  │
           ▼                         ▼                  ▼
     ┌──────────────────────────────────────────────────────┐
-    │  Diff Parser (parse_diff in types.rs)                │
+    │  Diff Parser (parse_diff, engine: diff.rs)           │
     │  → Vec<FilePatch> with path, +/- counts, added lines │
     └───────────────────────┬──────────────────────────────┘
                             │
@@ -239,7 +252,7 @@ backend/src/
                             │
                             ▼
     ┌──────────────────────────────────────────────────────────────┐
-    │  Core Review Engine (review.rs)                               │
+    │  Core Review Engine (engine: review.rs)                       │
     │  Per file:                                                    │
     │  • Blocked/Warn path matching                                 │
     │  • Blocked/Suspicious term scanning (added lines only)        │
@@ -254,19 +267,24 @@ backend/src/
                             │
                             ▼
     ┌──────────────────────────────────────────────────────────────┐
+    │  GitHub Publishing (github.rs), pull requests only           │
+    │  1. Check run (pref)                                         │
+    │  2. Commit status                                            │
+    │  3. PR comment                                               │
+    └───────────────────────┬──────────────────────────────────────┘
+                            │
+                            ▼
+    ┌──────────────────────────────────────────────────────────────┐
     │  Persistence (db.rs)                                         │
     │  Save full ReviewResult to SQLite reviews table              │
     └───────────────────────┬──────────────────────────────────────┘
                             │
-                    ┌───────┴───────┐
-                    ▼               ▼
-    ┌──────────────────────┐  ┌──────────────────────────┐
-    │  GitHub Publishing    │  │  FailGuard Candidate     │
-    │  (github.rs)          │  │  (failguard.rs)          │
-    │  1. Check run (pref)  │  │  Build lesson from       │
-    │  2. Commit status     │  │  findings + evidence     │
-    │  3. PR comment        │  │  → Submit to RepoMemory  │
-    └──────────────────────┘  └──────────────────────────┘
+                            ▼
+    ┌──────────────────────────────────────────────────────────────┐
+    │  FailGuard Candidate (engine: failguard.rs)                  │
+    │  Build lesson from findings + evidence                       │
+    │  → Submit to RepoMemory                                      │
+    └──────────────────────────────────────────────────────────────┘
 ```
 
 ### Default Rule Pack Starter Kits
@@ -298,16 +316,15 @@ Four built-in rule packs are available via `GET /rule-packs`:
 
 ## API Endpoints
 
-All endpoints below are verified against `backend/src/main.rs`. Protected endpoints require `X-API-Key` or `X-PatchHive-Service-Token` header. Public endpoints are listed as such.
+All endpoints below are in `backend/src/lib.rs`. Protected endpoints require the `X-API-Key` header. A service token (`X-PatchHive-Service-Token`) works only for `GET /runs`, `GET /runs/:id` and the POST paths listed in `lib.rs`. Public endpoints are listed as such.
 
 ### Health & Status (all public)
 
 | Method | Path | Description | Response |
 |--------|------|-------------|----------|
-| `GET` | `/health` | Service health | `{ status, version, product, review_count, rules_count, template_count, repo_count, auth_enabled, config_errors, db_ok, db_path, mode, github: { token_configured, webhook_secret_configured, public_url_configured } }` |
-| `GET` | `/startup/checks` | Startup validation checks | `{ checks: [{ level, message }] }` |
-| `GET` | `/capabilities` | Advertised product capabilities (public) | `{ product, actions: [{ id, label, method, path, description, auth_required }], links: [{ rel, label, href }] }` |
-| `GET` | `/runs` | Recent review runs | Contract-based response from `ProductRunsResponse` |
+| `GET` | `/health` | Service health | `{ status, version, product, review_count, rules_count, template_count, repo_count, auth_enabled, config_errors, db_ok, db_path, mode, github_ready, github: { token_configured, token_verified, webhook_secret_configured, public_url_configured, report_publish_configured } }` |
+| `GET` | `/startup/checks` | Startup validation checks | `{ checks: [{ level, msg, code?, status? }] }` |
+| `GET` | `/capabilities` | Advertised product capabilities (public) | `{ schema_version, product_slug, display_name, version, standalone, hivecore, routes, operating_modes, actions, links: [{ id, label, path }] }`. Each action has `id`, `label`, `method`, `path`, `description`, `starts_run`, `effect`, `approval` and more. See the [product API contract](../product-api-contract-v1.md). |
 
 ### Authentication (all public)
 
@@ -315,18 +332,18 @@ All endpoints below are verified against `backend/src/main.rs`. Protected endpoi
 |--------|------|-------------|------------------|
 | `GET` | `/auth/status` | Current auth status | `{ auth_configured, auth_enabled, service_auth_enabled, ... }` |
 | `POST` | `/auth/login` | Verify API key | Body: `{ api_key }`. Returns `{ ok, auth_enabled, auth_configured }` or `503`/`401`. |
-| `POST` | `/auth/generate-key` | Bootstrap first API key | Localhost-only. Fails with `400` if auth already enabled. Returns `{ api_key, message }`. |
-| `POST` | `/auth/generate-service-token` | Create a service token for machine-to-machine calls | Localhost-only. Fails with `400` if service auth already enabled. Returns `{ service_token, message }`. |
-| `POST` | `/auth/rotate-service-token` | Rotate existing service token | Requires service auth enabled. Localhost-only. Returns `{ service_token, message }`. |
+| `POST` | `/auth/generate-key` | Bootstrap first API key | Localhost-only. Fails with `403` if auth is already enabled. Returns `{ api_key, message }`. |
+| `POST` | `/auth/generate-service-token` | Create a service token for machine-to-machine calls | Needs a valid `X-API-Key`, or a request from localhost while there is no API key. Fails with `403` if service auth is already enabled. Returns `{ service_token, message }`. |
+| `POST` | `/auth/rotate-service-token` | Rotate existing service token | Needs a valid `X-API-Key`, or a request from localhost while there is no API key. Fails with `409` if there is no service token yet. Returns `{ service_token, message }`. |
 
 ### Review
 
 | Method | Path | Auth | Description | Request Body | Response |
 |--------|------|------|-------------|-------------|----------|
 | `POST` | `/review` | Required (service dispatch) | Review a pasted unified diff | `{ repo (owner/repo), diff (unified diff text), ai_source (optional), rules (optional RepoRuleSet), dry_run (default: false) }` | `ReviewResult` — full review with findings, files, metrics. With `dry_run`, the review is not saved and RepoMemory is not told. RepoReaper uses it to check that a review is possible before it spends anything on AI. `400` on invalid repo/diff. |
-| `POST` | `/review/github/pr` | Required (service dispatch) | Fetch and review a GitHub pull request diff | `{ repo, pr_number, ai_source (optional), rules (optional), publish_status (default: true) }` | `ReviewResult`. `400` on invalid repo/PR number. `502` on GitHub fetch failure. |
+| `POST` | `/review/github/pr` | Required (service dispatch) | Fetch and review a GitHub pull request diff | `{ repo, pr_number, ai_source (optional), rules (optional), publish_status (default: true) }` | `ReviewResult`. `400` on invalid repo/PR number. `403` if a repository policy or an opt-out blocks the repository. `502` if GitHub or HiveCore's policy can't be read. |
 | `POST` | `/reviews/changes` | Required (service dispatch) | List the changes reviewed in a repository, one entry per pull request or pasted diff, with their files. Reads the newest 500 reviews | `{ repo, guard (optional) }` | `{ changes, older_left_out, unreadable }`. With a `guard`, each change has a `guard_state`. `400` on an invalid repo. |
-| `POST` | `/webhooks/github` | Public (HMAC-verified) | Receive a signed GitHub pull_request webhook | Raw GitHub webhook payload | `{ triggered, event, action, recommendation, review }` on success. `403` if webhook secret not configured. `401` on signature mismatch. A `closed` or `reopened` event also tells RepoMemory how the pull request ended; `502` if RepoMemory is connected and did not record it. | |
+| `POST` | `/webhooks/github` | Public (HMAC-verified) | Receive a signed GitHub pull_request webhook | Raw GitHub webhook payload | `{ triggered, event, action, recommendation, review }` on success. `403` if webhook secret not configured. `401` on signature mismatch. A `closed` or `reopened` event also tells RepoMemory how the pull request ended. For `closed`, `502` if RepoMemory is connected and did not record it. |
 
 **Webhook actions supported:** `opened`, `reopened`, `synchronize`, `ready_for_review`. Other actions return `{ triggered: false }`.
 
@@ -338,7 +355,7 @@ All endpoints below are verified against `backend/src/main.rs`. Protected endpoi
 | `POST` | `/rules` | Required | Save or update a rule set for a repo | Body: `RepoRuleSet`. Returns `{ ok, repo }`. `400` on invalid repo name. |
 | `DELETE` | `/rules/*repo` | Required | Delete rule set for a repo | Path: repo (owner/repo). Returns `{ ok }`. `400` on invalid name. |
 | `GET` | `/templates` | Required | List report templates with defaults and variables | `{ templates: [SavedReportTemplateSet], defaults: ReportTemplateSet, variables: [{ key, description }] }` |
-| `POST` | `/templates` | Required | Save or update report templates for a repo | Body: `ReportTemplateSet`. Returns `{ ok, repo }`. `400` if any template field is empty or repo invalid. |
+| `POST` | `/templates` | Required | Save or update report templates for a repo | Body: `ReportTemplateSet`. Returns `{ ok, repo }`. `400` if the check title, check summary or comment template is empty, or the repo is invalid. |
 | `DELETE` | `/templates/*repo` | Required | Delete templates for a repo | Path: repo (owner/repo). Returns `{ ok }`. `400` on invalid name. |
 | `GET` | `/rule-packs` | Required | List built-in starter rule packs | `{ packs: [RulePack] }` — see Default Rule Packs above. |
 
@@ -346,14 +363,16 @@ All endpoints below are verified against `backend/src/main.rs`. Protected endpoi
 
 | Method | Path | Auth | Description | Response |
 |--------|------|------|-------------|----------|
+| `GET` | `/overview` | Required | Counts for the page | `{ counts: { reviews, repos, safe, warn, block, rules, templates } }` |
 | `GET` | `/history` | Required | List all reviews (newest first) | `{ reviews: [ReviewHistoryItem] }` |
 | `GET` | `/history/:id` | Required | Get full review detail by UUID | Full `ReviewResult`. `404` if not found. |
+| `GET` | `/runs` | Required | Recent review runs | Contract-based response from `ProductRunsResponse` |
 | `GET` | `/runs/:id` | Required | Same as `/history/:id` (alias) | Full `ReviewResult`. `404` if not found. |
 | `POST` | `/emergency-stop` | Required | The suite's emergency stop, sent by HiveCore. While it is on, nothing is written to GitHub | The order, and the running jobs, which cannot be cancelled. |
 
 ### Error Responses
 
-All endpoints return errors as JSON with a single `error` string field:
+`/auth/login` and the routes that save or delete rules and templates answer errors with the status code alone ([#269](https://github.com/patchhive/tendwright/issues/269)). Most other errors are JSON with an `error` text, sometimes with more fields such as `code`:
 
 ```json
 { "error": "TrustGate expects repos in owner/repo format." }
@@ -362,9 +381,12 @@ All endpoints return errors as JSON with a single `error` string field:
 | HTTP Status | Typical Cause |
 |-------------|---------------|
 | `400` | Invalid repo name, empty diff, missing template fields, invalid PR number |
-| `401` / `403` | Missing/invalid API key, webhook signature failure, webhook secret not configured |
+| `401` / `403` | Missing/invalid API key, webhook signature failure, webhook secret not configured, a repository that policy blocks |
 | `404` | Review ID not found |
-| `502` | GitHub API request failed (fetch PR, fetch diff) |
+| `409` | No service token to rotate |
+| `429` | Too many requests |
+| `502` | GitHub API request failed (fetch PR, fetch diff), or HiveCore or RepoMemory did not answer |
+| `503` | No API key or service token set up yet, or history can't be read |
 | `500` | Database error, internal serialization failure |
 
 ---
@@ -387,10 +409,13 @@ All endpoints return errors as JSON with a single `error` string field:
   "db_ok": true,
   "db_path": "trust-gate.db",
   "mode": "review-first",
+  "github_ready": true,
   "github": {
     "token_configured": true,
+    "token_verified": true,
     "webhook_secret_configured": false,
-    "public_url_configured": true
+    "public_url_configured": true,
+    "report_publish_configured": true
   }
 }
 ```
@@ -413,30 +438,10 @@ Configured via `RUST_LOG` environment variable (default: `info`). Uses `tracing`
 
 ### Docker Compose
 
-```yaml
-# From products/trust-gate/docker-compose.yml
-services:
-  backend:
-    build: ./backend
-    ports: ["8020:8020"]
-    environment:
-      - TRUST_DB_PATH=/data/trust-gate.db
-      - PATCHHIVE_GITHUB_TOKEN_RO=${PATCHHIVE_GITHUB_TOKEN_RO}
-      - TRUST_GATE_GITHUB_TOKEN_RW=${TRUST_GATE_GITHUB_TOKEN_RW}
-      - TRUSTGATE_PUBLIC_URL=${TRUSTGATE_PUBLIC_URL}
-      - RUST_LOG=info
-    volumes:
-      - trustgate-data:/data
-
-  frontend:
-    build: ./frontend
-    ports: ["5175:5175"]
-    depends_on:
-      - backend
-
-volumes:
-  trustgate-data:
-```
+Use [`products/trust-gate/docker-compose.yml`](../../products/trust-gate/docker-compose.yml). It builds
+from the repository root, publishes the backend on port 8020 and the page on port 5175, reads the
+`.env` beside it, and keeps the database in `./data`. [Local Development](#local-development) has the
+steps for the first start.
 
 ### Resource Requirements
 
@@ -448,7 +453,7 @@ volumes:
 
 ### HiveCore Fit
 
-HiveCore can surface TrustGate health, capabilities, run history, and contract support. TrustGate remains independently runnable and keeps its own rules, templates, decisions, and GitHub publishing behavior. HiveCore uses TrustGate as the explicit safety gate before RepoReaper actions.
+HiveCore can surface TrustGate health, capabilities, run history, and contract support. TrustGate remains independently runnable and keeps its own rules, templates, decisions, and GitHub publishing behavior. RepoReaper has every patch reviewed by TrustGate before it publishes, and stops unless the answer is `safe`. Without TrustGate it uses the same engine built in.
 
 ---
 
@@ -456,7 +461,7 @@ HiveCore can surface TrustGate health, capabilities, run history, and contract s
 
 | Symptom | Likely Cause | Check / Fix |
 |---------|-------------|-------------|
-| `POST /review/github/pr` returns `502` | GitHub token missing or lacks permissions | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is set and has Metadata:read + Pull requests:read scopes |
+| `POST /review/github/pr` returns `502` | GitHub token missing or lacks permissions | Verify that `PATCHHIVE_GITHUB_TOKEN_RO` is a valid classic PAT with `public_repo`, or `repo` for private repositories |
 | `POST /webhooks/github` returns `403` | Webhook secret not configured | Set `TRUST_GITHUB_WEBHOOK_SECRET` and match it in GitHub webhook settings |
 | `POST /webhooks/github` returns `401` | HMAC signature mismatch | Verify the webhook secret in `.env` matches the one configured in GitHub |
 | GitHub status or comment not appearing with a PAT | Missing write access or token not set | Give the PatchHive bot collaborator access and use a classic `public_repo` token for public repositories or `repo` for private repositories |
@@ -490,7 +495,7 @@ Available for use in `{{mustache}}`-style templates:
 | `{{base_ref}}` | Base branch name |
 | `{{head_ref}}` | Head branch name |
 | `{{ai_source}}` | Reported AI source (e.g. Codex, Copilot) |
-| `{{source_kind}}` | Review source kind (manual, github_pr, github_webhook) |
+| `{{source_kind}}` | Review source kind (`manual` or `github_pr`) |
 | `{{emoji}}` | Recommendation emoji (🟢, 🟡, 🔴) |
 | `{{recommendation}}` | Recommendation in lowercase |
 | `{{recommendation_upper}}` | Recommendation in uppercase |
@@ -517,9 +522,10 @@ Available for use in `{{mustache}}`-style templates:
 | Product | Relationship |
 |---------|-------------|
 | **RepoMemory** | Repository-level knowledge base. TrustGate fetches context (testing expectations, hotspots, failure patterns) and submits FailGuard candidates for `warn`/`block` outcomes. |
-| **HiveCore** | Suite orchestrator. Can surface TrustGate health, capabilities, run history, and use TrustGate as the explicit safety gate before downstream actions. |
+| **HiveCore** | Suite orchestrator. Shows TrustGate's health, capabilities and run history, and can start reviews. |
 | **SignalHive** | Signal analysis and alerting. Shares the same auth bootstrap flow. |
-| **RepoReaper** | Autonomous remediation. HiveCore gates RepoReaper actions through TrustGate recommendations. |
+| **RepoReaper** | Autonomous remediation. Asks TrustGate to review each patch and publishes only one that is `safe`. |
+| **MergeKeeper** | Merge readiness. Asks TrustGate to review the pull request, without publishing, and uses the verdict. |
 
 ---
 

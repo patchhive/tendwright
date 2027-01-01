@@ -1,6 +1,6 @@
 # MergeKeeper by PatchHive
 
-MergeKeeper turns pull request merge pressure into a clear readiness call. The canonical Lovable-derived specialist frontend lives in `frontend/` and targets the in-process unified-backend route at `/api/products/merge-keeper`.
+MergeKeeper turns pull request merge pressure into a clear readiness call. The frontend lives in `frontend/` and targets the in-process unified-backend route at `/api/products/merge-keeper`.
 
 It reads a pull request the way a strong reviewer or engineering lead would: what is still blocked, what is risky, what is merely waiting, and what is actually ready? Then it returns a simple state such as `ready`, `hold`, or `blocked` with the reasons behind that decision.
 
@@ -64,7 +64,7 @@ npm install
 VITE_API_URL=http://127.0.0.1:8050 npm run dev
 ```
 
-The canonical specialist UI lives in `frontend/`.
+The UI lives in `frontend/`.
 
 ## Configuration
 
@@ -74,13 +74,13 @@ The canonical specialist UI lives in `frontend/`.
 | `MERGE_KEEPER_GITHUB_TOKEN_RW` | Dedicated classic PAT for the commit status and the maintained comment. With it, webhook runs publish without asking, and other runs publish when asked. Native check runs require a GitHub App. |
 | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for refreshes. |
 | `MERGE_KEEPER_PUBLIC_URL` | Optional public URL for links from GitHub artifacts back to saved runs. |
-| `MERGE_KEEPER_REQUIRE_APPROVAL` | Optional default approval policy. Defaults to `true`; set `false` for repos where a clean/check-passing PR can be ready without review approval. Manual runs can override this per assessment. |
+| `MERGE_KEEPER_REQUIRE_APPROVAL` | Optional default approval policy. Defaults to `true`; set `false` for repos where a clean/check-passing PR can be ready without review approval. API runs can override it, and the page always sends its own choice. |
 | `MERGE_KEEPER_REQUIRE_CHECKS` | Hold a pull request on which no status or check run has reported, because one may still be on its way. Set `false` for repositories that have no checks. Defaults to `true`. |
 | `PATCHHIVE_REVIEW_BEE_URL` / `PATCHHIVE_REVIEW_BEE_API_KEY` | Optional ReviewBee context. |
 | `PATCHHIVE_TRUST_GATE_URL` / `PATCHHIVE_TRUST_GATE_API_KEY` | Optional TrustGate context. |
 | `PATCHHIVE_REPO_MEMORY_URL` / `PATCHHIVE_REPO_MEMORY_API_KEY` | Optional RepoMemory merge expectations. |
-| `MERGE_KEEPER_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `MERGE_KEEPER_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `MERGE_KEEPER_API_KEY_HASH` | Pre-seeded app auth hash. Needed with Docker Compose ([#103](https://github.com/patchhive/tendwright/issues/103)). Without Docker you can generate the first key on the page. |
+| `MERGE_KEEPER_SERVICE_TOKEN_HASH` | Service token record for HiveCore or other PatchHive product callers, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but its token can only read runs, not start checks ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `MERGE_KEEPER_DB_PATH` | SQLite path for readiness history. |
 | `MERGE_KEEPER_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
@@ -95,7 +95,7 @@ MergeKeeper is stronger when the rest of PatchHive is available, but it still wo
 - `PATCHHIVE_TRUST_GATE_URL` adds safety and policy pressure.
 - `PATCHHIVE_REPO_MEMORY_URL` adds repo-specific merge expectations.
 
-If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic. A ReviewBee or TrustGate that is configured but does not answer holds the pull request.
+If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic. A ReviewBee, TrustGate or RepoMemory that is configured but does not answer holds the pull request.
 
 ## Safety Boundary
 
@@ -103,7 +103,7 @@ MergeKeeper is merge-readiness-first. It does not merge code, bypass review, app
 
 ## HiveCore Fit
 
-HiveCore can use MergeKeeper as a suite-level readiness signal once product handoffs mature. MergeKeeper should keep owning its GitHub reads and readiness decision while HiveCore surfaces the result next to ReviewBee, TrustGate, RepoMemory, and CI context.
+HiveCore shows MergeKeeper's checks on the home page and can start one. MergeKeeper keeps owning its GitHub reads and readiness decision.
 
 ## Standalone Repository
 

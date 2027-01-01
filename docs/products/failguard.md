@@ -54,6 +54,10 @@ exact predicate:
 - recommend the narrowest repository, owner, path, product, or suite scope; and
 - determine whether a promoted lesson appears relevant to new work.
 
+Built today: the classification, the explanation, and the proposed lesson, prevention and
+scope (the repository or the affected paths). Correlation across repositories, wider scopes
+and relevance by AI are goals.
+
 AI output is a proposal with provenance, confidence, and an explicit
 interpretation state. Model timeout, malformed output, unavailable providers,
 or insufficient evidence remain `failed`, `not_observed`, or `unknown` as
@@ -92,9 +96,9 @@ that can distinguish at least:
 - policy or safety rejection; and
 - unknown or insufficient evidence.
 
-Only supported classifications may propose a lesson, and the original outcome
-evidence remains attached. Unknown must stay unknown instead of being coerced
-into a failure lesson.
+Every interpretation proposes a lesson and a prevention, also when the classification
+is unknown. An unknown classification is shown as unknown, and the original outcome
+evidence remains attached.
 
 ### Untrusted-input boundary
 
@@ -134,7 +138,7 @@ final blocking authority.
 ## Ownership and data flow
 
 ```text
-TrustGate / RepoReaper / future producers
+TrustGate / RepoReaper / HiveCore
                   |
                   | POST /failguard/candidates
                   v
@@ -166,6 +170,12 @@ TrustGate submits a candidate for a `warn` or `block` review. A guardrail match 
 a RepoMemory that did not answer is not a new failure, so it is left out, and a review
 with no other finding submits nothing. When
 no single file is marked, as with missing tests, the candidate names the changed files.
+RepoReaper does the same when it uses its built-in review instead of TrustGate.
+
+## What HiveCore submits
+
+HiveCore submits a candidate when a PatchHive pull request is closed without a merge. It
+names no files, so its promotion has to add paths or set `"whole_repo": true`.
 
 ## Candidate correlation
 
@@ -279,7 +289,8 @@ MergeKeeper also reads the GitHub check named in `check` and records the result:
 - MergeKeeper looks for the test in the branch even when the change leaves its file alone.
   A branch from before the test does not have it, so a passing check there proves nothing.
 - `check` is the exact name that GitHub shows. When several checks share it, all of them
-  have to pass. A lesson without a check name never gets a result this way.
+  have to pass. A lesson without a check name gets a result only when a change removes
+  its test.
 - The check can fail because of another test. A person can overrule the result, and the
   test does not change it back.
 
@@ -380,8 +391,9 @@ the candidate list or refresh the list after a mutation.
 
 ## Producer configuration
 
-TrustGate and RepoReaper use the shared RepoMemory client from
-`patchhive-product-core`. Automatic submissions and context consumption require:
+TrustGate, RepoReaper, HiveCore, MergeKeeper and ReleaseSentry use the shared RepoMemory
+client from `patchhive-product-core`. Tendwright connects them by itself. A product that runs
+alone needs:
 
 ```text
 PATCHHIVE_REPO_MEMORY_URL=http://127.0.0.1:8100/api/products/repo-memory

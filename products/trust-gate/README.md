@@ -32,27 +32,29 @@ Every review returns one of those three recommendations plus the evidence behind
 - flag risky paths, suspicious patterns, missing tests, and oversized change sets
 - publish the result back into GitHub through a status signal and maintained pull request comment
 - submit FailGuard candidates to RepoMemory for `warn` and `block` results when RepoMemory is configured
-- save decision history and expose a print-friendly decision view
+- save decision history, and save a decision as a page to share or print
 
 ## Port Reference
 
 | Mode | Frontend | Backend | Notes |
 | --- | --- | --- | --- |
-| Docker Compose | `http://localhost:5175` | `http://localhost:8020` | External host ports from `docker compose.yml` |
+| Docker Compose | `http://localhost:5175` | `http://localhost:8020` | External host ports from `docker-compose.yml` |
 | Split local dev | `http://localhost:5175` | `http://localhost:8020` | `npm run dev` plus `cargo run` |
 | Frontend preview | `http://localhost:4175` | `http://localhost:8020` | `npm run preview` plus backend running locally |
 | Container internal | `http://frontend:8080` | `http://backend:8000` | Internal service ports inside Docker |
 
-### Canonical specialist UI
+### Specialist UI
 
-TrustGate's canonical Lovable-derived UI lives in `frontend/`. It preserves
+TrustGate's UI lives in `frontend/`. It has
 pasted-diff review, GitHub PR review and publishing, decision evidence,
 filterable history and saved views, rule packs, saved repo rules, report
-templates, startup diagnostics, Markdown copy, and print-friendly HTML export.
+templates, startup diagnostics, Markdown copy, and saving a decision as an HTML page.
 
 ```bash
 cd frontend && npm install && npm run dev
 ```
+
+Started this way, the page calls Tendwright's backend on port 8100.
 
 ## Quick Start
 
@@ -96,13 +98,15 @@ For split local runs, the backend listens on `8020` by default and the frontend 
 | `TRUST_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for pull request refreshes. |
 | `TRUSTGATE_PUBLIC_URL` | Optional public URL for links from GitHub artifacts back to saved decisions. |
 | `PATCHHIVE_REPO_MEMORY_URL` / `PATCHHIVE_REPO_MEMORY_API_KEY` | Optional RepoMemory context and FailGuard candidate destination. |
-| `TRUST_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `TRUST_SERVICE_TOKEN_HASH` | Optional service-token hash for HiveCore or other PatchHive service callers. |
+| `TRUST_API_KEY_HASH` | Pre-seeded app auth hash. Needed with Docker Compose ([#103](https://github.com/patchhive/tendwright/issues/103)). Without Docker you can generate the first key on the page. |
+| `TRUST_SERVICE_TOKEN_HASH` | Service token record for HiveCore or other PatchHive service callers, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but its token can only read runs, not start reviews ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `TRUST_DB_PATH` | SQLite path for rules, templates, and review history. |
 | `TRUSTGATE_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
 
-To reuse the same password across SignalHive, TrustGate, RepoReaper, and HiveCore, run `./scripts/set-suite-api-key.sh --stack first` from the monorepo root before starting the stack. For every PatchHive product, run `./scripts/set-suite-api-key.sh`. Once the hash is pre-seeded, TrustGate can be used through a subdomain without remote bootstrap.
+To reuse the same password across SignalHive, TrustGate, RepoReaper, and HiveCore, run `./scripts/set-suite-api-key.sh --stack first` from the monorepo root before starting the stack. For every PatchHive product, run `./scripts/set-suite-api-key.sh`. Once the hash is pre-seeded, nobody has to create the first key from localhost.
+
+The page in this folder's Docker setup always calls `http://127.0.0.1:8020`, so it works only in a browser on the same computer. To use TrustGate through a domain, run [Tendwright](../../docs/image-distribution.md), which serves the page and the API from one address.
 
 To give HiveCore a dedicated machine credential instead of reusing the operator login secret, generate a service token from `POST /auth/generate-service-token` and save that token in HiveCore Settings.
 
@@ -114,7 +118,7 @@ TrustGate is intentionally review-first. It does not rewrite code, approve code,
 
 ## HiveCore Fit
 
-HiveCore can surface TrustGate health, capabilities, run history, and contract support, then eventually use TrustGate as the explicit safety gate before RepoReaper actions. TrustGate remains independently runnable and keeps its own rules, templates, decisions, and GitHub publishing behavior.
+HiveCore can surface TrustGate health, capabilities, run history, and contract support. RepoReaper publishes only patches that TrustGate, or its built-in copy of the engine, calls `safe`. TrustGate remains independently runnable and keeps its own rules, templates, decisions, and GitHub publishing behavior.
 
 ## Standalone Repository
 

@@ -54,9 +54,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 true,
                 contract::ActionSafety::automatic(contract::ActionEffect::WritesExternalState),
             )
-            // Publishes a decision report as a GitHub check run — external state.
-            // Distinct from review_diff above, which writes nothing outside PatchHive
-            // and is correctly read-only.
+            // Publishes a decision report on GitHub, which is external state.
+            // Distinct from review_diff above, which writes only inside PatchHive.
             .scheduleable(true)
             .credential_requirements(["github:pull_requests:read", "github:checks:write"]),
             contract::action(
@@ -68,7 +67,7 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 true,
                 contract::ActionSafety::automatic(contract::ActionEffect::WritesExternalState),
             )
-            // Same check-run write, driven by a webhook.
+            // Same write, driven by a webhook.
             .trigger_modes([contract::RunTriggerMode::Webhook])
             .credential_requirements(["github:pull_requests:read", "github:checks:write"]),
         ],
