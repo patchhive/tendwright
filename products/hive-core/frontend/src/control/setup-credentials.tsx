@@ -24,9 +24,9 @@ export function Credentials({ onSaved, product }: { onSaved: () => void; product
     setBusy(key);
     const { data, message } = await validateGitHubToken(values[key].trim(), values.BOT_GITHUB_USER ?? "");
     setBusy("");
-    if (data?.ok && data.user_matches) tell("good", `GitHub knows this token${data.login ? ` as ${data.login}` : ""}`, data.message);
+    if (data?.ok && data.user_matches) tell("good", `GitHub accepted this token${data.login ? ` as ${data.login}` : ""}`, data.message);
     else if (data?.ok) tell("warn", "The token belongs to someone else", data.message);
-    else tell("bad", "GitHub did not take the token", data?.message ?? message);
+    else tell("bad", "GitHub rejected the token", data?.message ?? message);
   }
   async function save() {
     setBusy("save");
@@ -34,7 +34,7 @@ export function Credentials({ onSaved, product }: { onSaved: () => void; product
     setBusy("");
     if (message) return tell("bad", `${title} was not changed`, message);
     setValues({});
-    tell("good", `${title} has its credentials`, "It was started again with them.");
+    tell("good", `${title} has its credentials`, "It was restarted with them.");
     remember({ kind: "action", title: "Saved credentials", detail: `${title}: ${filled.map(([key]) => key).join(", ")}` });
     onSaved();
   }
@@ -48,12 +48,12 @@ export function Credentials({ onSaved, product }: { onSaved: () => void; product
           const typed = Boolean(values[item.key]?.trim());
           return (
             <div className="credential" key={item.key}>
-              <label className="comb-field"><span>{item.label}{item.required ? "" : " (optional)"}</span><input autoComplete="off" className="comb-input" onChange={(event) => set(item.key, event.target.value)} placeholder={item.configured ? "It has one. Write here only to replace it" : item.placeholder ? "Only an example value so far" : ""} type={item.redact || github ? "password" : item.kind === "email" ? "email" : "text"} value={values[item.key] ?? ""} />{item.description || item.message ? <small className="comb-fine">{item.description || item.message}</small> : null}</label>
-              {github ? <button className="comb-button" data-small disabled={!typed || Boolean(busy)} onClick={() => void check(item)} type="button"><ShieldCheck aria-hidden="true" size={14} />{busy === item.key ? "Asking GitHub…" : "Check it"}</button> : item.kind === "generated_secret" ? <button className="comb-button" data-small onClick={() => generate(item)} type="button"><KeyRound aria-hidden="true" size={14} />Make one</button> : null}
+              <label className="comb-field"><span>{item.label}{item.required ? "" : " (optional)"}</span><input autoComplete="off" className="comb-input" onChange={(event) => set(item.key, event.target.value)} placeholder={item.configured ? "Configured. Enter a new one to replace it" : item.placeholder ? "Still the example value" : ""} type={item.redact || github ? "password" : item.kind === "email" ? "email" : "text"} value={values[item.key] ?? ""} />{item.description || item.message ? <small className="comb-fine">{item.description || item.message}</small> : null}</label>
+              {github ? <button className="comb-button" data-small disabled={!typed || Boolean(busy)} onClick={() => void check(item)} type="button"><ShieldCheck aria-hidden="true" size={14} />{busy === item.key ? "Checking…" : "Verify"}</button> : item.kind === "generated_secret" ? <button className="comb-button" data-small onClick={() => generate(item)} type="button"><KeyRound aria-hidden="true" size={14} />Generate</button> : null}
             </div>
           );
         })}
-        <div className="comb-actions"><button className="comb-button" data-main data-small disabled={!filled.length || Boolean(busy)} type="submit"><Save aria-hidden="true" size={14} />{busy === "save" ? "Saving…" : "Save and start it again"}</button></div>
+        <div className="comb-actions"><button className="comb-button" data-main data-small disabled={!filled.length || Boolean(busy)} type="submit"><Save aria-hidden="true" size={14} />{busy === "save" ? "Saving…" : "Save and restart"}</button></div>
       </form>
     </details>
   );

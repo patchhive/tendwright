@@ -183,6 +183,8 @@ export interface PauseRecord {
 export interface GovernanceStatus {
   topology: "unified_in_process" | "gateway_compatibility" | "unknown";
   pauses: PauseRecord[];
+  /** The most that work without a person may do right now, whatever a mandate asks for. */
+  earned_autonomy: "observe" | "propose" | "act_with_approval" | "act";
   smoke_authority: Record<string, KernelEvidence<{ run_id: string; finished_at: string }>>;
   resource_policy: KernelEvidence<ResourcePolicy>;
   github_rate: KernelEvidence<{ limit: number; remaining: number; reset_at: string }>;

@@ -68,8 +68,10 @@ FlakeSting  DepTriage   VulnTriage RefactorScout  ReleaseSentry
 Tendwright opens on HiveCore's front page, a honeycomb with one cell for each product that
 is switched on. Before there is a key it shows first-run setup, and before someone has
 signed in it shows the sign-in. See [One sign-in](../decisions/0002-one-sign-in.md). The
-page also lists what needs a decision, recent activity and every product, and it pauses or
-resumes all work. A cell moves only while its product has a job running in this server. The
+page also lists what needs attention, recent activity and every product, and it pauses or
+resumes new work. The badge, the "Needs attention" number and the list count the same
+things: approvals, messages, products that are down, and products with failed runs in the
+last 24 hours. Repeated failures of one product are one entry that opens to each run. A cell moves only while its product has a job running in this server. The
 repository selector narrows the numbers and lists to one repository. HiveCore keeps the
 newest six runs of each product, so such a number has a plus sign when there may be more.
 
@@ -80,17 +82,17 @@ Each has its own address, and links from before the rebuild still open the right
 
 | Section | Address | What it shows |
 |---|---|---|
-| Approvals | `#approvals` | Each action that waits for a yes, with its exact input. A yes works once |
+| Approvals | `#approvals` | Each action that awaits approval, with its target, effect, expiry and exact input. An approval works once |
 | Runs | `#runs`, `#heatmap` | The newest runs of every product, and at what hours runs start |
 | Suite runs | `#suite-runs` | A composer for several steps, a TOML field, and past suite runs |
-| Mandates | `#mandates` | Standing wishes, their limits, and what the conductor decided in each round |
-| Work ledger | `#ledger` | Each piece of work at its stop on the way from a finding to a fix |
+| Mandates | `#mandates` | Standing orders, their limits, AI spending today against the budget, and what the conductor decided in each run |
+| Work ledger | `#ledger` | The lifecycle state of each work item. `?find=` starts a search |
 | Engagements | `#engagements` | What people wrote back, and the possible answers |
 | Incidents | `#incidents`, `#runbook-history` | Products whose newest run failed, and past checks |
-| Fleet | `#registry`, `#wiring`, `#capabilities`, `#drift`, `#tokens` | Health and speed, who needs whom, actions, contract drift and service tokens |
+| Fleet | `#registry`, `#wiring`, `#capabilities`, `#drift`, `#tokens` | Availability and latency, the dependency map, actions, contract drift and service tokens |
 | Controls | `#controls` | Pauses, shared limits, repository rules, pull request limits and health |
 | Setup | `#setup` | Five steps from nothing to a tested suite |
-| Change log | `#audit` | What the suite wrote down, every action sent, and what you did in this tab |
+| Change log | `#audit` | Recorded suite events, every dispatched action, and your own actions in this tab |
 
 `?run=<id>` opens one run and `?filter=` narrows the list. An address that the page does not
 understand is named on the page and is otherwise left out.
@@ -188,7 +190,8 @@ Operator / Frontend
 - **Mandates are standing intent, not runs:** canonical SQLite records preserve requested autonomy, bounded discovery scope, budgets, politeness, lifecycle, and revision. Durable smoke tiers automatically demote requested autonomy to the highest earned level.
 - **Conductor ticks are durable, single-writer, and capacity-aware:** operator and background ticks claim a SQLite lease, consider a bounded active-mandate set, dispatch admitted SignalHive discovery, ingest concrete receipts, and feed RepoReaper work to the leased executor. PR headroom, GitHub rate, spend, sandbox, owner-politeness, pause, and reputation evidence defer or fail closed when unavailable or exhausted.
 - **Release handoff is enforced:** RepoReaper requires an explicit safe TrustGate review in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
-- **Emergency pause is durable:** suite, product, mandate, and repository targets block new matching work immediately while in-flight work reports a drain state.
+- **Pausing new work is durable, and is not an emergency stop:** suite, product, mandate, and repository targets block new dispatches and new pull request slots immediately, while in-flight work reports a drain state. A pause does not cancel a running job, does not stop a run that someone starts on a specialist's own page, and does not undo anything already published.
+- **The dependency map is declared, and handoffs are observed:** the map in `frontend/src/lib/hive-extra.ts` says what each product needs, and what happens when the other does not answer or is not connected. Change it together with the code it describes. Observed handoffs come from the work ledger alone: delivered, failed and active work, with the last delivery.
 - **Service-token scoping:** dispatch checks that the saved service token's scopes cover the action's `required_scopes`. Legacy tokens limited to `runs:read` are rejected for action dispatch.
 - **Self-actions blocked:** HiveCore refuses to dispatch actions to itself — native HiveCore routes handle HiveCore operations.
 - **Disabled products are skipped:** HiveCore does not poll, fetch runs, or dispatch actions for disabled products.
@@ -238,7 +241,7 @@ canonical policy store; see
 | `POST` | `/approvals/:id/deny` | Operator API key | Deny a pending dispatch with a reason |
 | `POST` | `/approvals/:id/revoke` | Operator API key | Revoke a pending or granted dispatch with a reason |
 | `POST` | `/approvals/:id/dispatch` | Operator API key | Atomically claim and dispatch the stored exact input once |
-| `GET` / `POST` | `/mandates` | Operator API key | List or create durable standing intent |
+| `GET` / `POST` | `/mandates` | Operator API key | List durable standing intent with its AI spending today (UTC), or create it |
 | `GET` / `PUT` | `/mandates/:id` | Operator API key | Read or revision-check an exact mandate update |
 | `POST` | `/mandates/:id/activate` | Operator API key | Reactivate a paused mandate |
 | `POST` | `/mandates/:id/pause` | Operator API key | Pause an active mandate with a reason |
@@ -254,10 +257,10 @@ canonical policy store; see
 | `GET` | `/engagements/:id` | Operator API key | Read one engagement and its audit events |
 | `POST` | `/engagements/:id/decision` | Operator API key | Record no-response/pause/resolution or propose an exact reply/follow-up |
 | `POST` | `/webhooks/github/engagements` | Public, signed | Ingest supported GitHub maintainer-message deliveries |
-| `GET` | `/home` | Operator API key | One small answer for the front page and the sidebar: product status, counts, the jobs that run at that moment, waiting approvals, recent runs and the suite pause. A part that could not be read is null |
+| `GET` | `/home` | Operator API key | One small answer for the front page and the sidebar: product status, counts, the jobs that run at that moment, waiting approvals, recent runs and the suite pause. A dispatch whose run is known is left out, so that work is counted once. A part that could not be read is null |
 | `GET` | `/events` | Operator API key | Read the unified durable work, dispatch, and outcome ledger |
-| `GET` | `/blast-radius/:slug` | Operator API key | Read work-ledger-derived impact counts for one product |
-| `GET` | `/governance` | Operator API key | Read topology, pause, smoke, resource, rate, and reputation evidence |
+| `GET` | `/blast-radius/:slug` | Operator API key | Read the handoffs of one product from the work ledger: work items, delivered, failed, active and the last delivery |
+| `GET` | `/governance` | Operator API key | Read topology, pause, smoke, resource, rate, and reputation evidence, and the most that automatic work may do right now (`earned_autonomy`) |
 | `PUT` | `/governance/resources` | Operator API key | Save suite resource admission limits |
 | `POST` | `/governance/pause` | Operator API key | Create or update durable suite/product/mandate/repository pause authority |
 | `POST` | `/governance/resume` | Operator API key | Resume one exact paused target |

@@ -39,12 +39,13 @@ pub struct MergeMetrics {
     pub pending_checks: u32,
     #[serde(default)]
     pub failing_checks: u32,
+    /// None when GitHub did not say how big the change is.
     #[serde(default)]
-    pub changed_files: u32,
+    pub changed_files: Option<u32>,
     #[serde(default)]
-    pub additions: u32,
+    pub additions: Option<u32>,
     #[serde(default)]
-    pub deletions: u32,
+    pub deletions: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

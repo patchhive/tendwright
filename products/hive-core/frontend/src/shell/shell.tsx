@@ -124,7 +124,7 @@ export function ShellBar() {
 
   const items: [string, typeof Bell, () => void, string?, boolean?][] = [
     ["Ask the Hive", Sparkles, shell.ask],
-    ["Send one action", Zap, shell.dispatch],
+    ["Dispatch an action", Zap, shell.dispatch],
     [display.accent === "amber" ? "Cyan instead of amber" : "Amber instead of cyan", Palette, () => flip("accent"), "t"],
     ["Scanline", ScanLine, () => flip("scanline"), "s", display.scanline],
     ["Alarm when one goes down", display.alarm ? Bell : BellOff, () => flip("alarm"), "m", display.alarm],
@@ -141,8 +141,8 @@ export function ShellBar() {
           {items.map(([label, Icon, run, key, on]) => <button aria-pressed={on} key={label} onClick={choose(run)} type="button"><Icon aria-hidden="true" size={16} /><span>{label}</span>{on === undefined ? null : <small>{on ? "on" : "off"}</small>}{key ? <kbd>{key}</kbd> : null}</button>)}
         </div>
       </details>
-      {paused ? <button aria-label="Resume all work" className="comb-button" data-small onClick={() => void resumeWork({ scope: "suite" }, shell.refresh)} type="button"><Play aria-hidden="true" size={16} /><span className="shell-words">Resume all work</span></button>
-        : paused === "" ? <button aria-label="Pause all work" className="comb-button" data-danger data-small onClick={() => shell.pause({ scope: "suite" })} type="button"><OctagonPause aria-hidden="true" size={16} /><span className="shell-words">Pause all work</span></button> : null}
+      {paused ? <button aria-label="Resume new work" className="comb-button" data-small onClick={() => void resumeWork({ scope: "suite" }, shell.refresh)} type="button"><Play aria-hidden="true" size={16} /><span className="shell-words">Resume new work</span></button>
+        : paused === "" ? <button aria-label="Pause new work" className="comb-button" data-danger data-small onClick={() => shell.pause({ scope: "suite" })} type="button"><OctagonPause aria-hidden="true" size={16} /><span className="shell-words">Pause new work</span></button> : null}
     </div>
   );
 }

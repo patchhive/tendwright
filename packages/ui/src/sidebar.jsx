@@ -4,7 +4,7 @@ import bee from "./brand/tendwright.webp";
 import { ProductIcon } from "./honeycomb.jsx";
 import { inSidebarOrder, movePin, readPins, savePins, togglePin } from "./sidebar-store.js";
 import { SUITE_PRODUCTS, productAddress, suiteProduct } from "./suite-products.js";
-import { waitingCount } from "./suite-home.js";
+import { attentionOf, isFailing } from "./suite-home.js";
 import { usePatchHiveTheme } from "./theme.jsx";
 
 /** Unknown is never drawn as healthy, and the words are always there for a screen reader. */
@@ -14,13 +14,19 @@ export function statusWord(status) {
   return STATUS_WORDS[status] || "unknown";
 }
 
-export function StatusDot({ status }) {
-  return <span className="comb-dot" data-status={statusWord(status)}><span className="sr-only">{statusWord(status)}</span></span>;
+/** The status of a product in use. One that answers, but fails again and again, is not healthy. */
+export function productWord(product) {
+  const word = statusWord(product.status);
+  return word === "healthy" && isFailing(product) ? "failing" : word;
 }
 
-export function Badge({ count, label }) {
+export function StatusDot({ status, word = statusWord(status) }) {
+  return <span className="comb-dot" data-status={word}><span className="sr-only">{word}</span></span>;
+}
+
+export function Badge({ count, label, title }) {
   if (!count) return null;
-  return <span className="comb-badge">{count > 99 ? "99+" : count}<span className="sr-only"> {label}</span></span>;
+  return <span className="comb-badge" title={title}>{count > 99 ? "99+" : count}<span className="sr-only"> {label}</span></span>;
 }
 
 /** Follow a link without loading a page, unless the person wants a new tab. */
@@ -66,7 +72,8 @@ function Sections({ activeSection, onSection, sections, tip }) {
 }
 
 function Specialist({ children, current, onDrop, onMove, onPin, pinned, product, tip }) {
-  const { counts, name, slug, status } = product;
+  const { counts, name, slug } = product;
+  const failures = `${counts?.failed === 1 ? "failed run" : "failed runs"} in 24 hours`;
   const [over, setOver] = useState(false);
   const drag = pinned ? {
     draggable: true,
@@ -78,11 +85,11 @@ function Specialist({ children, current, onDrop, onMove, onPin, pinned, product,
   return (
     <li data-product={slug}>
       <div className="comb-entry" data-over={over || undefined} {...drag}>
-        <a aria-current={current ? "true" : undefined} className="comb-link" href={productAddress(slug)} {...tip(`${name}, ${statusWord(status)}`)}>
+        <a aria-current={current ? "true" : undefined} className="comb-link" href={productAddress(slug)} {...tip(`${name}, ${productWord(product)}`)}>
           <ProductIcon product={product} size={19} />
           <span className="comb-text">{name}</span>
-          <Badge count={counts?.failed} label={counts?.failed === 1 ? "failed run" : "failed runs"} />
-          <StatusDot status={status} />
+          <Badge count={counts?.failed} label={failures} title={`${counts?.failed} ${failures}`} />
+          <StatusDot word={productWord(product)} />
         </a>
         <span className="comb-tools">
           {pinned ? (
@@ -115,7 +122,7 @@ function SuiteList({ productKey, sectionList, suite, tip }) {
   );
   const shownPins = specialists.filter((product) => pins.includes(product.slug)).map((product) => product.slug);
   const core = suiteProduct("hive-core");
-  const waiting = waitingCount(suite.home);
+  const attention = attentionOf(suite.home);
 
   const change = (next) => setPins(savePins(next));
   function step(slug, by) {
@@ -129,16 +136,16 @@ function SuiteList({ productKey, sectionList, suite, tip }) {
     <>
       <ul>
         <li data-product="hive-core">
-          <a aria-current={productKey === "hive-core" ? "true" : undefined} className="comb-link" href="/#home" {...tip("HiveCore")}>
+          <a aria-current={productKey === "hive-core" ? "true" : undefined} className="comb-link" href="/#home" {...tip(attention.total ? `HiveCore. Needs attention: ${attention.words}` : "HiveCore")}>
             <ProductIcon product={core} size={19} />
             <span className="comb-text">{core.name}</span>
-            <Badge count={waiting} label="waiting or failed" />
+            <Badge count={attention.total} label={`need attention: ${attention.words}`} title={`Needs attention: ${attention.words}`} />
           </a>
           {productKey === "hive-core" ? sectionList : null}
         </li>
       </ul>
       <p className="comb-label comb-text">Specialists <span>{specialists.length || ""}</span></p>
-      {suite.failed ? <p className="comb-note comb-text" role="status">HiveCore does not answer, so each status is unknown.</p> : null}
+      {suite.failed ? <p className="comb-note comb-text" role="status">HiveCore is not reachable, so each status is unknown.</p> : null}
       <ul>
         {specialists.map((product) => {
           const current = product.slug === productKey;

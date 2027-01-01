@@ -93,7 +93,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
       <div className="comb-split">
         <div className="comb-stack">{runs.length > 1 ? <Countdown app={app} result={result} runs={runs} total={all.length} /> : null}<Changes app={app} before={before} failed={Boolean(earlier && failed)} list={changes(result, before)} /></div>
         <Panel>
-          <PanelHead title="Everything counted" />
+          <PanelHead title="Metrics" />
           <Facts facts={[["Stations", metrics.checks], ["Go", metrics.passed], ["Look", metrics.warned], ["No go", metrics.blocked], ["Workflow runs", metrics.workflow_runs], ["Passed", metrics.workflow_successes], ["Failed", metrics.workflow_failures], ["Still running", metrics.workflow_pending], ["Skipped or neutral", workflowNeutral(metrics)], ["Open blockers", metrics.release_blockers], ["Tags seen", metrics.tags_seen], ["Releases seen", metrics.releases_seen], ["Version", result.target_version || "Not set"], ["Tag", result.target_tag || "Not set"]]} />
           <p className="comb-fine comb-after">ReleaseSentry only checks. You publish the release yourself.</p>
         </Panel>

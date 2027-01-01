@@ -23,19 +23,19 @@ const WRITING = ["concurrency", "retry_count"];
 export function scopeFields(scope, dry) {
   const direct = scope.target_mode === "direct";
   return [
-    { key: "target_mode", label: "Where to look", type: "select", options: MODES },
+    { key: "target_mode", label: "Scope", type: "select", options: MODES },
     direct
       ? { key: "target_repo", label: "Repository", placeholder: "owner/repository", primary: true }
       : { key: "search_query", label: "Search", placeholder: "topic:rust is:public", help: "Empty searches by language and stars. Otherwise your search replaces them." },
     { key: "language", label: "Language" },
     { key: "labels", label: "Issue labels", help: "Separate them with commas." },
     { key: "min_stars", label: "Minimum stars", type: "number", min: 0 },
-    { key: "max_repos", label: "Repositories at most", type: "number", min: 1, max: 100 },
-    { key: "max_issues", label: "Issues at most", type: "number", min: 1, max: 100 },
+    { key: "max_repos", label: "Maximum repositories", type: "number", min: 1, max: 100 },
+    { key: "max_issues", label: "Maximum issues", type: "number", min: 1, max: 100 },
     { key: "min_fixability_score", label: "Minimum fixability", type: "number", min: 0, max: 100, help: dry ? "Issues below it are shown as held." : "Only issues with at least this score are worked on." },
-    { key: "concurrency", label: "Fixes at the same time", type: "number", min: 1, max: 32 },
-    { key: "retry_count", label: "Retries for each fix", type: "number", min: 0, max: 10 },
-    { key: "cost_budget_usd", label: "AI budget in USD", type: "number", min: 0, step: "0.01", help: "The server's own limit applies too, whichever is lower." },
+    { key: "concurrency", label: "Concurrent fixes", type: "number", min: 1, max: 32 },
+    { key: "retry_count", label: "Retries per fix", type: "number", min: 0, max: 10 },
+    { key: "cost_budget_usd", label: "AI budget (USD)", type: "number", min: 0, step: "0.01", help: "The server's own limit applies too, whichever is lower." },
   ].filter((field) => !dry || !WRITING.includes(field.key));
 }
 

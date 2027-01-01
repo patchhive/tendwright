@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::time::{sleep, Duration};
 
 use crate::models::{GitHubAssessmentContext, GitHubReportOutcome, MergeAssessment};
+use crate::pipeline::assessment::known;
 
 const STATUS_CONTEXT: &str = "mergekeeper/readiness";
 pub const CHECK_RUN_NAME: &str = "MergeKeeper";
@@ -371,9 +372,9 @@ fn render_comment_markdown(assessment: &MergeAssessment) -> String {
         failing_checks = assessment.metrics.failing_checks,
         pending_checks = assessment.metrics.pending_checks,
         open_threads = assessment.metrics.actionable_open_threads,
-        changed_files = assessment.metrics.changed_files,
-        additions = assessment.metrics.additions,
-        deletions = assessment.metrics.deletions,
+        changed_files = known(assessment.metrics.changed_files),
+        additions = known(assessment.metrics.additions),
+        deletions = known(assessment.metrics.deletions),
         trigger = github
             .map(|value| value.trigger.as_str())
             .filter(|value| !value.trim().is_empty())
@@ -665,6 +666,10 @@ mod tests {
     fn report_ends_with_linked_patchhive_signature() {
         let markdown = render_comment_markdown(&MergeAssessment::default());
         assert!(markdown.ends_with("*MergeKeeper by [PatchHive](https://github.com/patchhive)*"));
+        assert!(
+            markdown.contains("- Changed files: **unknown**"),
+            "{markdown}"
+        );
     }
 
     #[test]

@@ -22,12 +22,12 @@ function Targets({ index, onChange, targets }: { index: number; onChange: (targe
   const shape = TARGET_PRESETS.findIndex((preset) => preset.path === targets.path && preset.field === targets.field);
   return (
     <div className="comb-form">
-      <label className="comb-field"><span>Take them from</span><select className="comb-input" onChange={(event) => change({ from_step: Number(event.target.value) })} value={targets.from_step}>{Array.from({ length: index }, (_, at) => <option key={at} value={at + 1}>Step {at + 1}</option>)}</select></label>
-      <label className="comb-field"><span>What its answer looks like</span><select className="comb-input" onChange={(event) => { const { path, field, assign_to } = TARGET_PRESETS[Number(event.target.value)]; change({ path, field, assign_to }); }} value={shape}>{shape < 0 ? <option disabled value={-1}>As written below</option> : null}{TARGET_PRESETS.map((preset, at) => <option key={preset.label} value={at}>{preset.label}</option>)}</select></label>
-      <label className="comb-field"><span>Where the list is</span><input className="comb-input" onChange={(event) => change({ path: event.target.value })} value={targets.path} /></label>
+      <label className="comb-field"><span>Source step</span><select className="comb-input" onChange={(event) => change({ from_step: Number(event.target.value) })} value={targets.from_step}>{Array.from({ length: index }, (_, at) => <option key={at} value={at + 1}>Step {at + 1}</option>)}</select></label>
+      <label className="comb-field"><span>Response format</span><select className="comb-input" onChange={(event) => { const { path, field, assign_to } = TARGET_PRESETS[Number(event.target.value)]; change({ path, field, assign_to }); }} value={shape}>{shape < 0 ? <option disabled value={-1}>As written below</option> : null}{TARGET_PRESETS.map((preset, at) => <option key={preset.label} value={at}>{preset.label}</option>)}</select></label>
+      <label className="comb-field"><span>Path to the list</span><input className="comb-input" onChange={(event) => change({ path: event.target.value })} value={targets.path} /></label>
       <label className="comb-field"><span>Field of each item</span><input className="comb-input" onChange={(event) => change({ field: event.target.value })} placeholder="The item itself" value={targets.field} /></label>
       <label className="comb-field"><span>Input field to fill</span><input className="comb-input" onChange={(event) => change({ assign_to: event.target.value })} value={targets.assign_to} /></label>
-      <label className="comb-field"><span>At most, up to {MAX_TARGETS_PER_STEP}</span><input className="comb-input" max={MAX_TARGETS_PER_STEP} min={1} onChange={(event) => change({ max_targets: Math.max(1, Math.min(MAX_TARGETS_PER_STEP, Number(event.target.value) || 1)) })} type="number" value={targets.max_targets} /></label>
+      <label className="comb-field"><span>Maximum items, up to {MAX_TARGETS_PER_STEP}</span><input className="comb-input" max={MAX_TARGETS_PER_STEP} min={1} onChange={(event) => change({ max_targets: Math.max(1, Math.min(MAX_TARGETS_PER_STEP, Number(event.target.value) || 1)) })} type="number" value={targets.max_targets} /></label>
     </div>
   );
 }
@@ -38,11 +38,11 @@ function Step({ catalog, index, onChange, onRemove, step }: { catalog: ProductAc
   const { path, field, assign_to } = TARGET_PRESETS[0];
   return (
     <li className="step" data-product={step.product}>
-      <header><b className="step-number">{index + 1}</b><span className="comb-row-mark"><ProductMark slug={step.product} /></span><div><h3>{action?.label ?? step.action}</h3><p>{nameOf(step.product)}{action ? `. ${effectWords(action)}${action.approval === "operator_required" ? ", and waits for your approval" : ""}` : ""}</p></div><button aria-label={`Remove step ${index + 1}`} className="comb-icon-button" onClick={onRemove} type="button"><X aria-hidden="true" size={16} /></button></header>
+      <header><b className="step-number">{index + 1}</b><span className="comb-row-mark"><ProductMark slug={step.product} /></span><div><h3>{action?.label ?? step.action}</h3><p>{nameOf(step.product)}{action ? `. ${effectWords(action)}${action.approval === "operator_required" ? ", and requires approval" : ""}` : ""}</p></div><button aria-label={`Remove step ${index + 1}`} className="comb-icon-button" onClick={onRemove} type="button"><X aria-hidden="true" size={16} /></button></header>
       {step.targets ? <p className="comb-fine">Runs once for each {step.targets.assign_to || "item"} that step {step.targets.from_step} finds, {step.targets.max_targets} at most.</p> : null}
-      <details className="comb-more-checks" open={problem ? true : undefined}><summary>{step.raw.trim() ? "Its input" : "Give it an input"}</summary>
+      <details className="comb-more-checks" open={problem ? true : undefined}><summary>{step.raw.trim() ? "Input" : "Add an input"}</summary>
         <label className="comb-field"><span>Input (JSON)</span><textarea aria-invalid={Boolean(problem)} className="comb-input" onChange={(event) => onChange({ raw: event.target.value })} placeholder="{ }" rows={4} spellCheck={false} value={step.raw} /><small className="comb-fine" role="status">{problem || "Leave it empty for the specialist's own defaults."}</small></label>
-        {index ? <label className="comb-check"><input checked={Boolean(step.targets)} onChange={(event) => onChange({ targets: event.target.checked ? { from_step: index, path, field, assign_to, max_targets: 5 } : undefined })} type="checkbox" /> Once for each thing an earlier step finds</label> : null}
+        {index ? <label className="comb-check"><input checked={Boolean(step.targets)} onChange={(event) => onChange({ targets: event.target.checked ? { from_step: index, path, field, assign_to, max_targets: 5 } : undefined })} type="checkbox" /> Run once for each item that an earlier step finds</label> : null}
         {step.targets ? <Targets index={index} onChange={(targets) => onChange({ targets })} targets={step.targets} /> : null}
       </details>
     </li>
@@ -84,15 +84,15 @@ function Compose({ onRan }: { onRan: () => void }) {
 
   return (
     <Panel>
-      <PanelHead note="They run from the top, and stop at the first failure" title="Put one together" />
+      <PanelHead note="Steps run in order and stop at the first failure" title="Build a suite run" />
       <form className="comb-stack" onSubmit={(event) => { event.preventDefault(); if (steps.length && !blocked) void run(() => startSuiteRun(name.trim(), toSend(steps), further), () => { setSteps([]); setName(""); }); }}>
         {steps.length ? <ol className="steps">{steps.map((step, index) => <Step catalog={offered} index={index} key={step.key} onChange={(patch) => setSteps((now) => now.map((item) => (item.key === step.key ? { ...item, ...patch } : item)))} onRemove={() => setSteps((now) => withoutStep(now, index))} step={step} />)}</ol> : null}
         {offered.length ? <label className="comb-field"><span><Plus aria-hidden="true" size={14} /> {steps.length ? "Add another step" : "Add the first step"}</span>
           <select className="comb-input" onChange={(event) => { const [product, action] = event.target.value.split("/"); setSteps((now) => [...now, { key: next.current++, product, action, raw: "" }]); }} value=""><option value="">Choose an action</option>{offered.map((row) => <optgroup key={row.productKey} label={row.productName}>{row.actions.map((action) => <option key={action.id} value={`${row.productKey}/${action.id}`}>{action.label}</option>)}</optgroup>)}</select>
-        </label> : catalog ? <EmptyNote>No specialist offers an action that HiveCore may send. A specialist without a service token cannot be asked for anything. <a href="/control/#tokens">See the tokens</a></EmptyNote> : problem ? null : <p className="comb-fine" role="status">Asking the specialists what they offer…</p>}
+        </label> : catalog ? <EmptyNote>No specialist has an action that HiveCore can dispatch. A specialist without a service token cannot receive any. <a href="/control/#tokens">See the tokens</a></EmptyNote> : problem ? null : <p className="comb-fine" role="status">Loading available actions…</p>}
         {steps.length ? <>
-          <label className="comb-field"><span>Name, if you like</span><input className="comb-input" onChange={(event) => setName(event.target.value)} value={name} /></label>
-          <label className="comb-check"><input checked={further} onChange={(event) => setFurther(event.target.checked)} type="checkbox" /> Go on after a step fails</label>
+          <label className="comb-field"><span>Name (optional)</span><input className="comb-input" onChange={(event) => setName(event.target.value)} value={name} /></label>
+          <label className="comb-check"><input checked={further} onChange={(event) => setFurther(event.target.checked)} type="checkbox" /> Continue after a step fails</label>
           <div className="comb-actions"><button className="comb-button" data-main disabled={busy || blocked} type="submit"><Play aria-hidden="true" size={15} />{busy ? "Running…" : `Run ${count(steps.length, "step")}`}</button></div>
         </> : null}
       </form>
@@ -100,7 +100,7 @@ function Compose({ onRan }: { onRan: () => void }) {
       <details className="comb-more-checks"><summary>Write it as TOML instead</summary>
         <p className="comb-fine">Stages run in order. A gate is a condition on an earlier answer, and the run stops when it is not met. Approvals, pauses and limits apply as they do above.</p>
         <label className="comb-field"><span>Pipeline</span><textarea className="comb-input" onChange={(event) => setToml(event.target.value)} placeholder={EXAMPLE} rows={9} spellCheck={false} value={toml} /></label>
-        <div className="comb-actions"><button className="comb-button" data-small disabled={busy || !toml.trim()} onClick={() => void run(() => executePipelineToml(toml), () => setToml(""))} type="button"><Play aria-hidden="true" size={14} />Run it</button><button className="comb-button" data-small disabled={Boolean(toml.trim())} onClick={() => setToml(EXAMPLE)} type="button">Start from an example</button></div>
+        <div className="comb-actions"><button className="comb-button" data-small disabled={busy || !toml.trim()} onClick={() => void run(() => executePipelineToml(toml), () => setToml(""))} type="button"><Play aria-hidden="true" size={14} />Run pipeline</button><button className="comb-button" data-small disabled={Boolean(toml.trim())} onClick={() => setToml(EXAMPLE)} type="button">Start from an example</button></div>
       </details>
     </Panel>
   );
@@ -121,13 +121,13 @@ export function SuiteRuns() {
   const runs = read.data ?? [];
   const waiting = runs.filter((run) => run.status === "awaiting_approval").length;
   const running = runs.filter((run) => run.status === "running").length;
-  const title = !read.data ? "Suite runs" : running ? `${count(running, "suite run is", "suite runs are")} going on now` : waiting ? `${count(waiting, "suite run waits", "suite runs wait")} for your yes` : runs.length ? "Chain the specialists together" : "Chain your first specialists together";
+  const title = !read.data ? "Suite runs" : running ? `${count(running, "suite run is", "suite runs are")} in progress` : waiting ? `${count(waiting, "suite run is", "suite runs are")} awaiting approval` : runs.length ? "Chain the specialists together" : "Chain your first specialists together";
   return (
     <>
-      <Head label="Suite runs" title={title}>Scan with one specialist, then hand what it found to the next. Every step keeps its own limits and approvals.</Head>
+      <Head label="Suite runs" title={title}>Scan with one specialist, then pass its findings to the next. Every step keeps its own limits and approvals.</Head>
       <div className="comb-split">
         <Compose onRan={() => { void read.refresh(); refresh(); }} />
-        <Panel><PanelHead note={read.data ? `${runs.length} recorded` : ""} title="Past suite runs" /><ReadNote of="Suite runs" read={read} />{read.data ? <MoreList empty="None has run yet." first={8} items={runs} noun="suite runs" renderItem={(run: SuiteRun) => <Past key={run.id} run={run} />} /> : null}</Panel>
+        <Panel><PanelHead note={read.data ? `${runs.length} recorded` : ""} title="Past suite runs" /><ReadNote of="Suite runs" read={read} />{read.data ? <MoreList empty="No suite run yet." first={8} items={runs} noun="suite runs" renderItem={(run: SuiteRun) => <Past key={run.id} run={run} />} /> : null}</Panel>
       </div>
     </>
   );

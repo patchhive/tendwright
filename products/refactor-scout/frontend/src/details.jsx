@@ -6,7 +6,7 @@ function Folders({ health }) {
   const folders = health.allowed_roots;
   return (
     <Panel>
-      <PanelHead note="A local scan stays inside these" title="Folders it may read" />
+      <PanelHead note="A local scan stays inside these" title="Allowed folders" />
       {folders?.length ? <ul className="comb-evidence">{folders.map((folder) => <li className="comb-path" key={folder}>{folder}</li>)}</ul> : <p className="comb-empty">{folders ? "None. Local scans stay blocked until REFACTOR_SCOUT_ALLOWED_ROOTS is set. Public GitHub repositories still work." : "Unknown"}</p>}
       {health.remote_fs_enabled ? <p className="comb-notice" data-tone="warn">Other computers may ask for local scans too. Be sure that you want this before the server can be reached from outside.</p> : null}
     </Panel>

@@ -41,6 +41,8 @@ export interface MandateRecord {
   revision: number;
   created_at: string;
   updated_at: string;
+  /** What it spent on AI today. Only the list has it. */
+  ai_today?: { spent_cents: number; reserved_cents: number };
 }
 
 export interface CapacityLayer {

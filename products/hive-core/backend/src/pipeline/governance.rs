@@ -1,7 +1,8 @@
 use axum::{extract::State, http::StatusCode, Json};
 use patchhive_product_core::hivecore_kernel::{
-    AdmissionEvidence, AiSpendEvidence, DeploymentTopology, Evidence, GithubRateEvidence,
-    PauseRecord, PauseTarget, ReputationSummary, ResourcePolicy, SandboxEvidence, SmokeAuthority,
+    AdmissionEvidence, AiSpendEvidence, AutonomyLevel, DeploymentTopology, Evidence,
+    GithubRateEvidence, PauseRecord, PauseTarget, ReputationSummary, ResourcePolicy,
+    SandboxEvidence, SmokeAuthority,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,6 +22,8 @@ pub struct GovernanceStatus {
     pub topology: DeploymentTopology,
     pub pauses: Vec<PauseRecord>,
     pub smoke_authority: SmokeAuthority,
+    /// The most that work without a person may do right now, whatever a mandate asks for.
+    pub earned_autonomy: AutonomyLevel,
     pub resource_policy: Evidence<ResourcePolicy>,
     pub github_rate: Evidence<GithubRateEvidence>,
     pub ai_spend: Evidence<AiSpendEvidence>,
@@ -120,10 +123,18 @@ pub async fn governance_status(
             reason: format!("Could not read outcome reputation evidence: {error}"),
         },
     };
+    let smoke_authority = db::smoke_authority();
+    // The same two rules that the work engine applies before it starts anything.
+    let slowed = matches!(&reputation, Evidence::Observed { value, .. } if value.slowdown_active);
+    let earned_autonomy = match smoke_authority.earned_autonomy() {
+        earned if slowed => earned.min(AutonomyLevel::Propose),
+        earned => earned,
+    };
     Ok(Json(ok(GovernanceStatus {
         topology: crate::runtime_topology(),
         pauses,
-        smoke_authority: db::smoke_authority(),
+        earned_autonomy,
+        smoke_authority,
         resource_policy,
         github_rate,
         ai_spend,

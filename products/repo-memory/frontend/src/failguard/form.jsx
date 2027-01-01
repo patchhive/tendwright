@@ -15,7 +15,7 @@ const GUARD = [
   area("guard_text", "The whole test, copied from the file", 5, "", "With the lines right above it, such as #[test]"),
 ];
 const WHOLE = { key: "whole_repo", label: "No files are named. Apply this lesson to every change in the repository", type: "checkbox" };
-const STANDING = [{ key: "disposition", label: "How strict", type: "select", options: [{ value: "policy", label: "A rule" }, { value: "signal", label: "A hint" }] }, { key: "pinned", label: "Pin it, so that it always comes first", type: "checkbox" }];
+const STANDING = [{ key: "disposition", label: "Strictness", type: "select", options: [{ value: "policy", label: "A rule" }, { value: "signal", label: "A hint" }] }, { key: "pinned", label: "Pin it, so that it always comes first", type: "checkbox" }];
 
 export function Fields({ fields, form, setForm }) {
   return <div className="comb-form">{fields.map((field) => <RunField field={field} form={form} key={field.key} setForm={setForm} />)}</div>;

@@ -40,7 +40,8 @@ export function deriveIncidents(runs: RunEvent[], products: Product[]): Incident
   // Seed rows carry no ISO timestamp and cannot be ordered, so they cannot
   // establish that a failure preceded a recovery. Excluded rather than assumed.
   const dated = runs
-    .filter((run) => run.startedAt)
+    // A dispatch that became a run is the same job, and the run belongs to the other product.
+    .filter((run) => run.startedAt && !run.madeRun)
     .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
 
   const byProduct = new Map<string, RunEvent[]>();
@@ -105,98 +106,121 @@ function close(
   };
 }
 
-export function mttrMinutes(productId: string, incidents: Incident[]): number | null {
-  const closed = incidents.filter((i) => i.productId === productId && i.to);
-  if (closed.length === 0) return null;
-  const total = closed.reduce(
-    (acc, i) => acc + (Date.parse(i.to as string) - Date.parse(i.from)) / 60_000,
-    0,
-  );
-  return Math.round(total / closed.length);
+/** So few recoveries are single observations. An average of them would promise too much. */
+const ENOUGH_RECOVERIES = 5;
+
+/** How long the incidents that ended took, and what may be said about it. */
+export function recoveryWords(incidents: Incident[], words: (minutes: number) => string): string {
+  const took = incidents.filter((incident) => incident.to).map((incident) => Math.round((Date.parse(incident.to as string) - Date.parse(incident.from)) / 60_000)).sort((left, right) => left - right);
+  if (!took.length) return "";
+  if (took.length === 1) return `One incident has ended. It took ${words(took[0])}, which is one observation and no estimate.`;
+  if (took.length < ENOUGH_RECOVERIES) return `${took.length} incidents have ended, after ${words(took[0])} to ${words(took[took.length - 1])}. That is too few for an estimate.`;
+  return `Median recovery time: ${words(took[Math.floor(took.length / 2)])}, from ${took.length} incidents.`;
 }
 
-// Safety-gating edges — who a product depends on before it may act.
-//
-// These are NOT RPC calls: PatchHive products do not sit in each other's request
-// paths. The real coupling is authority and evidence, which is what makes "blast
-// radius" a safety question rather than a topology diagram. Sourced from AGENTS.md,
-// docs/hivecore-architecture.md, and the FailGuard notes.
-export type EdgeKind = "authority" | "gate" | "context" | "handoff";
+// What one product needs from another. Each line was read in the code of the product that asks,
+// and describes three cases: the other one answers, it is connected but does not answer, and it
+// is not connected at all because the product runs on its own. They are declared facts. What
+// really passed between two products comes from the work ledger.
+export type DependencyKind = "authority" | "gate" | "context" | "work";
 
-export interface SafetyEdge {
-  /** The product that cannot proceed if `to` is unavailable. */
+export interface Dependency {
+  /** The product that asks. */
   from: string;
+  /** The product that answers. */
   to: string;
-  kind: EdgeKind;
-  /** What actually stops. */
-  effect: string;
-  /** false = documented intent, not yet wired. */
-  live: boolean;
+  kind: DependencyKind;
+  /** Required: without an answer `from` refuses to go on. Optional: it goes on with less. */
+  need: "required" | "optional" | "planned";
+  /** What `from` asks for, with `from` as the subject. */
+  asks: string;
+  /** Connected, but no answer. */
+  unavailable: string;
+  /** Not connected. */
+  standalone: string;
 }
 
-export const DEPENDENCIES: SafetyEdge[] = [
-  {
-    from: "reporeaper",
-    to: "hivecore",
-    kind: "authority",
-    effect: "Repository policy check and PR slot reservation fail closed; no pull request opens.",
-    live: true,
-  },
-  {
-    from: "reporeaper",
-    to: "trustgate",
-    kind: "gate",
-    effect: "Generated patches lose their risk review before write actions proceed.",
-    live: true,
-  },
-  {
-    from: "reporeaper",
-    to: "repomemory",
-    kind: "context",
-    effect: "Smith rejections stop becoming FailGuard lesson candidates.",
-    live: true,
-  },
-  {
-    from: "trustgate",
-    to: "repomemory",
-    kind: "context",
-    effect: "warn/block reviews stop submitting FailGuard candidates.",
-    live: true,
-  },
-  {
-    from: "signalhive",
-    to: "reporeaper",
-    kind: "handoff",
-    effect: "Discovered maintenance pressure has nowhere to be acted on.",
-    live: true,
-  },
-  {
-    from: "mergekeeper",
-    to: "hivecore",
-    kind: "authority",
-    effect: "Status and comment writes lose suite policy enforcement.",
-    live: false,
-  },
-  {
-    from: "reviewbee",
-    to: "hivecore",
-    kind: "authority",
-    effect: "Maintained-comment publishing loses suite policy enforcement.",
-    live: false,
-  },
-  {
-    from: "trustgate",
-    to: "hivecore",
-    kind: "authority",
-    effect: "Check writes lose suite policy enforcement.",
-    live: false,
-  },
-];
+const OWN_SETTINGS = "It publishes by its own settings.";
 
-// Schemas for capability inputs/outputs, surfaced in the run drawer.
-// CAPABILITY_SCHEMAS lived here: hand-written input/output schemas per capability,
-// rendered in the run drawer as though the contract carried them. It does not. The
-// drawer now shows the product's own run record or says there is none.
+export const DEPENDENCIES: Dependency[] = [
+  {
+    from: "repo-reaper", to: "hive-core", kind: "authority", need: "required",
+    asks: "Checks the repository policy and reserves a pull request slot before it publishes.",
+    unavailable: "It fails closed. No pull request is opened.",
+    standalone: "It uses its own repository policy and its own limit on open pull requests for each owner.",
+  },
+  {
+    from: "repo-reaper", to: "trust-gate", kind: "gate", need: "required",
+    asks: "Requests a risk review of the generated patch, and publishes only after a safe verdict.",
+    unavailable: "It fails closed. The hunt is refused before any AI is used, and no patch is published.",
+    standalone: "It reviews the patch with the same engine, built in, and the same safe verdict is required.",
+  },
+  {
+    from: "repo-reaper", to: "repo-memory", kind: "context", need: "required",
+    asks: "Reads lessons before it writes and reviews a patch, and submits rejected patches as lesson candidates.",
+    unavailable: "Patches can still be written, but each review ends in a warning instead of safe, so nothing is published.",
+    standalone: "It works without lessons and can still publish.",
+  },
+  {
+    from: "trust-gate", to: "repo-memory", kind: "context", need: "optional",
+    asks: "Reads lessons for its verdicts, and submits lesson candidates.",
+    unavailable: "Reviews still run, but every verdict is at least a warning. RepoReaper then publishes nothing.",
+    standalone: "It reviews with its own rules only.",
+  },
+  {
+    from: "merge-keeper", to: "trust-gate", kind: "context", need: "optional",
+    asks: "Reads the risk verdict of the pull request.",
+    unavailable: "The pull request is held with a warning.",
+    standalone: "It decides without a risk verdict.",
+  },
+  {
+    from: "merge-keeper", to: "review-bee", kind: "context", need: "optional",
+    asks: "Reads which review comments are still open.",
+    unavailable: "The pull request is held with a warning.",
+    standalone: "It counts the review threads on GitHub itself.",
+  },
+  {
+    from: "merge-keeper", to: "repo-memory", kind: "context", need: "optional",
+    asks: "Reads lessons about the files that changed.",
+    unavailable: "The pull request is held with a warning.",
+    standalone: "It decides without lessons.",
+  },
+  {
+    from: "release-sentry", to: "repo-memory", kind: "context", need: "optional",
+    asks: "Reads lessons about the repository for its release checks.",
+    unavailable: "That check counts as a warning, and the others still run.",
+    standalone: "It checks the release without lessons.",
+  },
+  {
+    from: "refactor-scout", to: "hive-core", kind: "authority", need: "required",
+    asks: "Checks the repository policy before it scans.",
+    unavailable: "It fails closed. The repository is not scanned.",
+    standalone: "It uses its own repository policy.",
+  },
+  {
+    from: "repo-memory", to: "trust-gate", kind: "context", need: "optional",
+    asks: "Reads reviewed changes, to simulate a lesson against them.",
+    unavailable: "A lesson cannot be simulated. Everything else works.",
+    standalone: "A lesson cannot be simulated. Everything else works.",
+  },
+  {
+    from: "hive-core", to: "signal-hive", kind: "work", need: "optional",
+    asks: "Starts a search for each active mandate, and turns the findings into work.",
+    unavailable: "Mandates find no new work. Work that is already in the ledger goes on.",
+    standalone: "SignalHive still searches from its own page.",
+  },
+  {
+    from: "hive-core", to: "repo-reaper", kind: "work", need: "optional",
+    asks: "Dispatches approved work from the ledger.",
+    unavailable: "Work for RepoReaper cannot be dispatched and stays in the ledger.",
+    standalone: "RepoReaper still hunts from its own page.",
+  },
+  ...["merge-keeper", "review-bee", "trust-gate"].map((from): Dependency => ({
+    from, to: "hive-core", kind: "authority", need: "planned",
+    asks: "Will check the repository policy before it writes to GitHub.",
+    unavailable: OWN_SETTINGS, standalone: OWN_SETTINGS,
+  })),
+];
 
 /** Says for how many products the run feed is missing or incomplete, or "" when it is whole. */
 export function runEvidenceGap(products: Pick<Product, "runs24h">[]): string {

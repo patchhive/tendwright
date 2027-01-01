@@ -32,7 +32,7 @@ function Guardrail({ busy, focused, matches, post, rail }) {
     <article className="guardrail" data-focused={focused || undefined} data-retired={active ? undefined : ""} ref={(node) => { if (node && focused) node.scrollIntoView({ block: "center" }); }}>
       <header><div><h3>{plainText(rail.title)}</h3><small>{rail.repo}</small></div><State tone={active ? "good" : "neutral"}>{active ? "Active" : "Retired"}</State></header>
       <p className="prompt-line">{rail.prevention}</p>
-      <div className="guard-scope"><span><b>Where</b>{rail.affected_paths?.length ? rail.affected_paths.map((path) => <code key={path}>{path}</code>) : "The whole repository"}</span>{strict ? <span><b>Then</b>{strict === "block" ? "Block the change" : "Warn"}</span> : null}{products.length ? <span><b>Told to</b>{products.map(productName).join(", ")}</span> : null}</div>
+      <div className="guard-scope"><span><b>Where</b>{rail.affected_paths?.length ? rail.affected_paths.map((path) => <code key={path}>{path}</code>) : "The whole repository"}</span>{strict ? <span><b>Then</b>{strict === "block" ? "Block the change" : "Warn"}</span> : null}{products.length ? <span><b>Delivered to</b>{products.map(productName).join(", ")}</span> : null}</div>
       <p>{outcomeSummary(rail.outcomes)}{rail.outcomes?.missed ? ` It missed ${plural(rail.outcomes.missed, "repeat")}.` : ""} <span className="comb-fine">Looked at in {plural(rail.match_count, "check")}.</span></p>
       <Guard busy={busy} guard={rail.guard} onSave={(guard) => post(`${at}/guard`, { guard })} />
       <Matches matches={matches} />
@@ -46,7 +46,7 @@ export function Guardrails({ busy, focus, guardrails, matches, post }) {
   const list = [...guardrails].sort((left, right) => (right.id === focus) - (left.id === focus) || (right.status === "active") - (left.status === "active"));
   return (
     <Panel>
-      <PanelHead note={`${active.length} active, ${guardrails.length - active.length} retired. ${matches ? "" : "The list of matches could not be read."}`} title="Lessons that stand guard" />
+      <PanelHead note={`${active.length} active, ${guardrails.length - active.length} retired. ${matches ? "" : "The list of matches could not be read."}`} title="Active guardrails" />
       {list.length ? <div className="guardrails"><MoreList first={6} items={list} noun="guardrails" renderItem={(rail) => <Guardrail busy={busy} focused={rail.id === focus} key={rail.id} matches={(matches || []).filter((match) => match.guardrail_id === rail.id)} post={post} rail={rail} />} /></div> : <EmptyNote>Promote a failure, and it stands guard here.</EmptyNote>}
     </Panel>
   );

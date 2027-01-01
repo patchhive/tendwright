@@ -8,7 +8,7 @@ import { SCHEDULE_CADENCES, describeScheduleExecution } from "./workspace.jsx";
 
 const FIELDS = [
   { key: "name", label: "Name", placeholder: "nightly" },
-  { key: "cadence", label: "How often", type: "select", options: SCHEDULE_CADENCES },
+  { key: "cadence", label: "Frequency", type: "select", options: SCHEDULE_CADENCES },
 ];
 const TONES = { failed: "bad", completed: "good", cancelled: "warn" };
 
@@ -103,7 +103,7 @@ export function SchedulePanel({ apiBase, fetcher, note, onChanged, onError, onRa
           <form className="comb-stack" onSubmit={save}>
             <div className="comb-form">
               {FIELDS.map((field) => <RunField field={field} form={draft} key={field.key} setForm={setDraft} />)}
-              <RunField field={{ key: "enabled", label: "Turned on", type: "checkbox", help: "A paused schedule keeps its settings and runs only when you start it." }} form={draft} setForm={setDraft} />
+              <RunField field={{ key: "enabled", label: "Enabled", type: "checkbox", help: "A paused schedule keeps its settings and runs only when you start it." }} form={draft} setForm={setDraft} />
               <Fields settings={draft.settings} setSettings={(change) => setDraft((current) => ({ ...current, settings: change(current.settings) }))} />
             </div>
             {problem ? <p className="comb-fine" role="status">{problem}</p> : null}

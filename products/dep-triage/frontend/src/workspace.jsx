@@ -48,7 +48,7 @@ function Impact({ app, item, items }) {
       {item.alerts?.map((alert) => <p className="comb-notice" data-tone="bad" key={alert.number}><b>Severity: {alert.severity || "unknown"}.</b> {alert.summary}. {alert.first_patched_version ? `Safe from ${alert.first_patched_version}.` : "No safe version is known."}</p>)}
       <ul className="comb-evidence">{(item.reasons || []).map((reason) => <li key={reason}>{reason}</li>)}</ul>
       {others.length ? <p className="comb-fine comb-after">It changes the same files as {others.map(nameOf).join(", ")}. After one is merged, the others probably need to catch up.</p> : null}
-      <div className="comb-actions comb-after">{itemLinks(item).map((link) => <OutsideLink href={link.url} key={link.url}>{link.label}</OutsideLink>)}{entry ? <button className="comb-button" data-small onClick={() => app.open(entry)} type="button">All the evidence</button> : null}</div>
+      <div className="comb-actions comb-after">{itemLinks(item).map((link) => <OutsideLink href={link.url} key={link.url}>{link.label}</OutsideLink>)}{entry ? <button className="comb-button" data-small onClick={() => app.open(entry)} type="button">Show all evidence</button> : null}</div>
     </Panel>
   );
 }

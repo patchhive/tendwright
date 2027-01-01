@@ -43,7 +43,7 @@ function TwoAnswers({ app, signal }) {
   return (
     <Panel>
       <PanelHead note={placeOf(signal)} title={nameOf(signal)}><State tone={status.tone}>{status.label}</State></PanelHead>
-      <p className="answers-lead">The same code, two answers</p>
+      <p className="answers-lead">Same code, different results</p>
       <div className="answers">
         {[[false, "failed", signal.failure_count, "bad"], [true, "passed", signal.success_count, "good"]].map(([passed, word, count, tone]) => (
           <div data-tone={tone} key={word}>
@@ -55,7 +55,7 @@ function TwoAnswers({ app, signal }) {
       </div>
       {signal.environment_hints?.length ? <ul className="comb-evidence">{signal.environment_hints.map((hint) => <li key={hint}>{hint}</li>)}</ul> : null}
       <p className="comb-fine comb-after">{answers.length < total ? `${answers.length} of ${total} answers are shown as examples. ` : ""}{signal.rerun_hits ? `${plural(signal.rerun_hits, "answer")} came from running it again.` : ""}</p>
-      {entry ? <div className="comb-actions comb-after"><button className="comb-button" data-small onClick={() => app.open(entry)} type="button">All the evidence</button></div> : null}
+      {entry ? <div className="comb-actions comb-after"><button className="comb-button" data-small onClick={() => app.open(entry)} type="button">Show all evidence</button></div> : null}
     </Panel>
   );
 }
@@ -101,7 +101,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
       <div className="comb-split">
         <div className="comb-stack">{picked ? <TwoAnswers app={app} signal={picked.signal} /> : null}{result.trend ? <Change app={app} trend={result.trend} /> : null}</div>
         <Panel>
-          <PanelHead note={`Read ${age(result.created_at)}`} title="This scan"><CopyButton content={scanMarkdown(result)} label="Copy it" onError={app.setError} /></PanelHead>
+          <PanelHead note={`Read ${age(result.created_at)}`} title="This scan"><CopyButton content={scanMarkdown(result)} label="Copy the report" onError={app.setError} /></PanelHead>
           <Facts facts={[["Runs", metrics.workflow_runs], ["Finished", metrics.completed_runs], ["Passed", metrics.successful_runs], ["Failed", metrics.failed_runs], ["Repeated", metrics.rerun_like_runs], ["Flaky signals", metrics.flaky_signals], ["Quarantine candidates", metrics.quarantine_candidates]]} />
           <div className="comb-actions comb-after"><OutsideLink href={`https://github.com/${result.repo}/actions`}>Actions on GitHub</OutsideLink></div>
         </Panel>

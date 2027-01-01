@@ -37,7 +37,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
   return (
     <>
       <Panel>
-        <PanelHead note={`What ${result.repo} taught, where each lesson comes from, and what it touches. Read ${age(result.created_at)}.`} title="The lesson and its roots" />
+        <PanelHead note={`What ${result.repo} taught, where each lesson comes from, and what it touches. Read ${age(result.created_at)}.`} title="Lesson and sources" />
         {result.entries?.length ? (
           <div className="roots">
             <div>

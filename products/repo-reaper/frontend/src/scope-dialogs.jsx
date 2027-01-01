@@ -32,10 +32,10 @@ export function LaunchDialog({ blocked, budget, onClose, onEdit, onLaunch, probl
         direct ? null : ["Search", request.search_query || `${request.language}, at least ${request.min_stars} stars`],
         ["Language", request.language],
         ["Issue labels", request.labels.join(", ")],
-        direct ? null : ["Repositories at most", request.max_repos],
-        ["Issues at most", request.max_issues],
+        direct ? null : ["Maximum repositories", request.max_repos],
+        ["Maximum issues", request.max_issues],
         ["Minimum fixability", `${request.min_fixability_score} / 100`],
-        ["Fixes at the same time", request.concurrency],
+        ["Concurrent fixes", request.concurrency],
         ["Retries", request.retry_count],
         ["AI budget", budget ? `$${budget.toFixed(2)}` : "No limit"],
       ]} />

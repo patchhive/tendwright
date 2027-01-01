@@ -11,18 +11,18 @@ const found = (value, one, tone = "warn") => ({ label: count(value, one), tone: 
  * product whose runs are about one pull request.
  */
 export const NEIGHBORS = [
-  { slug: "trust-gate", items: (data) => data.reviews, pull: true, state: (entry) => said({ block: { label: "Blocked", tone: "bad" }, warn: { label: "Needs a look", tone: "warn" }, safe: { label: "Within the rules", tone: "good" } }, entry, "recommendation") },
+  { slug: "trust-gate", items: (data) => data.reviews, pull: true, state: (entry) => said({ block: { label: "Blocked", tone: "bad" }, warn: { label: "Needs review", tone: "warn" }, safe: { label: "Within the rules", tone: "good" } }, entry, "recommendation") },
   { slug: "review-bee", pull: true, state: (entry) => found(entry.open_items, "open item") },
   { slug: "merge-keeper", pull: true, state: (entry) => said({ blocked: { label: "Blocked", tone: "bad" }, hold: { label: "On hold", tone: "warn" }, ready: { label: "Ready", tone: "good" } }, entry, "readiness") },
   {
     slug: "repo-memory", name: "FailGuard", path: "failguard/candidates?status=all", items: (data) => data.candidates, pull: true,
     subject: (entry) => pullOf(entry.source_ref), when: (entry) => entry.last_seen_at || entry.updated_at, address: (entry) => `tab=failguard&candidate=${encodeURIComponent(entry.id)}`,
-    state: (entry) => said({ open: { label: "Waits for your review", tone: "warn" }, promoted: { label: "Already a guardrail", tone: "good" }, dismissed: { label: "Dismissed", tone: "neutral" } }, entry, "status"),
+    state: (entry) => said({ open: { label: "Awaiting your review", tone: "warn" }, promoted: { label: "Already a guardrail", tone: "good" }, dismissed: { label: "Dismissed", tone: "neutral" } }, entry, "status"),
   },
   {
     slug: "repo-reaper", path: "pr-tracking", pull: true, items: (data) => data.prs?.map((entry) => ({ ...entry, id: `${entry.run_id}-${entry.pr_number}` })),
     when: (entry) => entry.opened_at, address: (entry) => `run=${encodeURIComponent(entry.run_id)}`,
-    state: (entry) => (entry.merged ? { label: "Wrote it, merged", tone: "good" } : entry.state === "closed" ? { label: "Wrote it, closed", tone: "neutral" } : { label: "Wrote it, open", tone: "warn" }),
+    state: (entry) => (entry.merged ? { label: "Author, merged", tone: "good" } : entry.state === "closed" ? { label: "Author, closed", tone: "neutral" } : { label: "Author, open", tone: "warn" }),
   },
   { slug: "release-sentry", state: (entry) => said({ hold: { label: "No go", tone: "bad" }, watch: { label: "Wait", tone: "warn" }, ready: { label: "Go", tone: "good" } }, entry, "decision") },
   { slug: "flake-sting", state: (entry) => found(entry.flaky_signals, "flaky signal") },

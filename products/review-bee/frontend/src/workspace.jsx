@@ -59,7 +59,7 @@ function Fix({ app, item }) {
       <div className="comb-actions"><CopyButton content={item.prompt_hint} label="Copy for your coding tool" onError={app.setError} /></div>
       {item.summary && item.prompt_hint ? <p className="comb-fine">{item.summary}</p> : null}
       <Facts facts={[["Kind", item.category], ["Open threads", item.open_threads], ["Resolved", item.resolved_threads], ["Outdated", item.outdated_threads], ["Comments", item.comment_count], ["Asked by", item.commenter_logins?.length ? item.commenter_logins.map((login) => `@${login}`).join(", ") : null]]} />
-      <div className="comb-actions">{links.slice(0, 3).map((link, index) => <OutsideLink href={link.url} key={link.url}>{links.length > 1 ? `Comment ${index + 1}` : "Open the comment"}</OutsideLink>)}<button className="comb-button" data-small onClick={() => app.open(entry)} type="button">Everything about it</button></div>
+      <div className="comb-actions">{links.slice(0, 3).map((link, index) => <OutsideLink href={link.url} key={link.url}>{links.length > 1 ? `Comment ${index + 1}` : "Open the comment"}</OutsideLink>)}<button className="comb-button" data-small onClick={() => app.open(entry)} type="button">Show all details</button></div>
     </div>
   );
 }
@@ -106,7 +106,7 @@ function Reviews({ result }) {
   const branch = github?.head_ref ? `${github.head_ref} into ${github.base_ref || "an unknown branch"}` : null;
   return (
     <Panel>
-      <PanelHead note={result.reviewers?.length ? `By ${result.reviewers.map((reviewer) => `@${reviewer}`).join(", ")}` : "Nobody has reviewed it yet"} title="The reviews" />
+      <PanelHead note={result.reviewers?.length ? `By ${result.reviewers.map((reviewer) => `@${reviewer}`).join(", ")}` : "Nobody has reviewed it yet"} title="Reviews" />
       <Facts facts={[["Reviews", metrics.review_count], ["Asked for changes", metrics.requested_changes_reviews], ["Approved", metrics.approval_reviews], ["Only commented", metrics.comment_reviews], ["Threads", metrics.thread_count], ["Threads to act on", metrics.actionable_threads], ["Branch", branch], ["Started by", github?.trigger === "manual_pr_lookup" ? "A person, on this page" : [github?.trigger, github?.event, github?.action].filter(Boolean).map(inWords).join(", ") || null]]} />
     </Panel>
   );

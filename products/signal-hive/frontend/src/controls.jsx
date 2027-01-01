@@ -6,7 +6,7 @@ function ScopeFields({ settings, setSettings }) {
   const direct = settings.mode === "direct";
   const shown = FIELDS.filter((field) => (direct ? !field.discovery : field.key !== "target_repo"));
   return <>
-    <RunField field={{ key: "mode", label: "Where to look", type: "select", options: [{ value: "direct", label: "One repository" }, { value: "discovery", label: "Search GitHub" }] }} form={settings} setForm={setSettings} />
+    <RunField field={{ key: "mode", label: "Scope", type: "select", options: [{ value: "direct", label: "One repository" }, { value: "discovery", label: "Search GitHub" }] }} form={settings} setForm={setSettings} />
     {shown.map((field) => <RunField field={field} form={settings} key={field.key} setForm={setSettings} />)}
   </>;
 }

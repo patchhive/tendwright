@@ -82,13 +82,13 @@ function KeyGate({ children }: Children) {
       {made ? <>
         <p>It is shown only once, and you need it again after a reload.</p>
         <code className="comb-pre">{made}</code>
-        <div className="comb-actions"><CopyText label="Copy the key" value={made} /><button className="comb-button" data-main onClick={() => setState("in")} type="button">I kept it</button></div>
+        <div className="comb-actions"><CopyText label="Copy the key" value={made} /><button className="comb-button" data-main onClick={() => setState("in")} type="button">I saved it</button></div>
       </> : (
         <form className="comb-stack" onSubmit={submit}>
           {fresh ? <p>{needsCode ? "The server's log shows a setup code. Copy it from there." : "HiveCore refuses everything until there is a key. This works once, and only on the computer it runs on."}</p> : null}
           {fresh && !needsCode ? null : <label className="comb-field"><span>{fresh ? "Setup code" : "Suite key"}</span><input autoComplete={fresh ? "off" : "current-password"} autoFocus className="comb-input" onChange={(event) => setText(event.target.value)} placeholder={fresh ? "" : "ph-suite-…"} type={fresh ? "text" : "password"} value={text} /></label>}
           {problem ? <p className="comb-notice" data-tone="bad" role="alert">{problem}</p> : null}
-          <button className="comb-button" data-main disabled={busy || ((!fresh || needsCode) && !text.trim())} type="submit">{busy ? "One moment…" : fresh ? "Make the key" : "Sign in"}</button>
+          <button className="comb-button" data-main disabled={busy || ((!fresh || needsCode) && !text.trim())} type="submit">{busy ? "One moment…" : fresh ? "Generate key" : "Sign in"}</button>
         </form>
       )}
       <p className="comb-fine">The key stays in this page's memory and goes to {API || window.location.origin} only. It is never stored in the browser.</p>

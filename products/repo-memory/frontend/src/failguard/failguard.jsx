@@ -85,7 +85,7 @@ export function FailGuard({ apiBase, app, fetcher }) {
   const counts = data.outcomes?.counts;
   const stops = [
     { id: "failures", label: "Failures", count: failures(candidates).length, note: "reported" },
-    { id: "review", label: "Review", count: open, note: open === 1 ? "waits for you" : "wait for you" },
+    { id: "review", label: "Review", count: open, note: open === 1 ? "awaiting review" : "awaiting review" },
     { id: "guardrails", label: "Guardrails", count: active, note: `active, ${guardrails.length - active} retired` },
     { id: "results", label: "Results", count: counts ? matchedChanges(counts) : "?", note: counts ? `matched, ${knownResults(counts)} with a known result` : "could not be read" },
   ];

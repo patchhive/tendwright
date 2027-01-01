@@ -14,7 +14,7 @@ export const bandOf = (finding) => BANDS.find((band) => band.id === finding?.rec
 export const ROOMS = [
   { id: "outside", title: "Open to the outside", reach: ["public surface"] },
   { id: "running", title: "Runs in the product", reach: ["runtime path", "runtime dependency"] },
-  { id: "unknown", title: "Place not known", reach: ["unknown"] },
+  { id: "unknown", title: "Location unknown", reach: ["unknown"] },
   { id: "tools", title: "Build and tools", reach: ["tooling", "ci-only"] },
   { id: "tests", title: "Tests only", reach: ["test-only"] },
 ];

@@ -34,6 +34,12 @@ export function withLimits(budgets: PrBudgetStatus, draft: Draft): PrBudgetStatu
 const names = (policies: RepositoryPoliciesResponse["policies"], field: "allowlisted" | "operator_excluded") => policies.filter((policy) => policy[field]).map((policy) => policy.repository).join(", ");
 const PARTS = { settings: "suite and product settings", policies: "repository rules", budgets: "pull request limits", resources: "limits on shared resources" };
 
+/** No pause is only a permission. What may really start without a person depends on the smoke tests. */
+const READY: Record<string, string> = {
+  observe: "No pause is active, but automatic work is blocked", propose: "No pause is active. Automatic work can only be proposed",
+  act_with_approval: "No pause is active. Automatic work needs your approval", act: "No pause is active. Automatic work may run within your limits",
+};
+
 export function Controls() {
   const rules = useRead(readRules, 20_000);
   const governance = useRead(fetchGovernance, 15_000);
@@ -80,10 +86,10 @@ export function Controls() {
   }
 
   const all = stopped.find((record) => record.target.scope === "suite");
-  const title = !governance.data ? "Controls" : all ? "All work is paused" : stopped.length ? `${count(stopped.length, "pause is", "pauses are")} on` : "Everything may run, within your limits";
+  const title = !governance.data ? "Controls" : all ? "New work is paused for the whole suite" : stopped.length ? `${count(stopped.length, "pause is", "pauses are")} active` : READY[governance.data.earned_autonomy] ?? "No pause is active";
   return (
     <>
-      <Head label="Controls" title={title}>What may run, where, and how much of it. What you change here waits until you save it.</Head>
+      <Head label="Controls" title={title}>Pauses, limits and repository rules. Changes apply when you save them.</Head>
       <ReadNote of="The rules" read={rules} />
       <div className="section-tabs"><PanelTabs active={tab} label="Controls" onChange={setTab} tabs={[{ id: "stops", label: "Pauses and limits", count: stopped.length || undefined }, { id: "repositories", label: "Repositories", count: policies?.length }, { id: "budgets", label: "Pull requests" }, { id: "suite", label: "Suite defaults" }, { id: "products", label: "Products" }, { id: "health", label: "Health" }]} /></div>
       {tab === "stops" ? <><Authority governance={governance} onDone={() => { void governance.refresh(); refresh(); }} /><Limits draft={draft.resources} governance={governance.data} onChange={(resources) => change({ resources })} /></> : null}
@@ -94,7 +100,7 @@ export function Controls() {
       {tab === "health" ? <Health /> : null}
       {changed.length ? (
         <div className="save-bar" role="status">
-          <span><b>Not saved yet</b><small>{problem || changed.map((part) => PARTS[part]).join(", ")}</small></span>
+          <span><b>Unsaved changes</b><small>{problem || changed.map((part) => PARTS[part]).join(", ")}</small></span>
           <button className="comb-button" data-small disabled={busy} onClick={() => { setDraft({}); setProblem(""); void rules.refresh(); void governance.refresh(); }} type="button"><RotateCcw aria-hidden="true" size={15} />Undo</button>
           <button className="comb-button" data-main data-small disabled={busy || !rules.data} onClick={save} type="button"><Save aria-hidden="true" size={15} />{busy ? "Saving…" : "Save"}</button>
         </div>

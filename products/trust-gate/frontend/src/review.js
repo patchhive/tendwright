@@ -3,7 +3,7 @@ export const plural = (count, one, many = `${one}s`) => `${Number(count || 0)} $
 
 export const VERDICTS = {
   block: { label: "Blocked", tone: "bad", gate: "closed", title: "The gate is closed" },
-  warn: { label: "Needs a look", tone: "warn", gate: "half", title: "Look before you let it in" },
+  warn: { label: "Needs review", tone: "warn", gate: "half", title: "Review before merging" },
   safe: { label: "Within the rules", tone: "good", gate: "open", title: "The gate is open" },
 };
 export const verdictOf = (result) => VERDICTS[result?.recommendation] || { label: result?.recommendation || "Unknown", tone: "neutral", gate: "half", title: "No clear verdict" };

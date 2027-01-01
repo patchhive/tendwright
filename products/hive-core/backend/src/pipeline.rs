@@ -69,40 +69,57 @@ pub use work_ledger::{
     propose_work, work_item_detail,
 };
 
+/// How many of its own dispatch records HiveCore reads for its run history.
+const LISTED_DISPATCHES: u32 = 100;
+
+/// HiveCore's own history is what it asked the products to do. `made_run` names the run that
+/// came of it, which the product lists and counts itself.
 fn hive_core_action_run_values(limit: u32) -> HistoryResult<Rows<Value>> {
     let events = crate::db::recent_action_events(limit)?;
-    let items = events
-        .items
-        .into_iter()
-        .map(|event| {
-            let summary = if event.error.is_empty() {
-                format!(
-                    "{} {} returned {}",
-                    event.method,
-                    event.path,
-                    event
-                        .remote_status
-                        .map(|status| status.to_string())
-                        .unwrap_or_else(|| "no remote status".into())
-                )
-            } else {
-                event.error.clone()
-            };
-            json!({
-                "id": event.id.clone(),
-                "status": event.status.clone(),
-                "title": format!("{} · {}", event.product_slug, event.action_label),
-                "summary": summary,
-                "created_at": event.created_at.clone(),
-                "updated_at": event.created_at.clone(),
-                "raw": event,
-            })
-        })
-        .collect();
+    let items = events.items.into_iter().map(dispatch_as_run).collect();
     Ok(Rows {
         items,
         unreadable: events.unreadable,
     })
+}
+
+fn dispatch_as_run(event: crate::models::ProductActionEvent) -> Value {
+    let product = crate::state::product_catalog()
+        .iter()
+        .find(|product| product.slug == event.product_slug)
+        .map_or(event.product_slug.as_str(), |product| &product.title);
+    let status = crate::verdict::dispatch_status(&event);
+    let summary = match (event.error.as_str(), event.remote_status) {
+        ("", Some(code)) if status == "completed" => {
+            format!("{product} finished it and answered with HTTP {code}.")
+        }
+        ("", Some(code)) => format!("{product} accepted the request with HTTP {code}."),
+        ("", None) => format!("{product} has not answered yet."),
+        (error, _) => error.to_string(),
+    };
+    json!({
+        "id": event.id,
+        "status": status,
+        "title": format!("{}: {}", product, event.action_label),
+        "summary": summary,
+        "repository": dispatched_repository(&event),
+        "created_at": event.created_at,
+        "updated_at": event.created_at,
+        "made_run": crate::verdict::run_made_by(&event),
+        "product_slug": event.product_slug,
+        "raw": event,
+    })
+}
+
+fn dispatched_repository(event: &crate::models::ProductActionEvent) -> Option<&str> {
+    let sent = &event.request_json;
+    [sent, &sent["payload"], &sent["body"]]
+        .iter()
+        .find_map(|input| {
+            ["repo", "repository", "target_repo"]
+                .iter()
+                .find_map(|key| input.get(key)?.as_str())
+        })
 }
 
 #[cfg(test)]

@@ -4,10 +4,10 @@ import { Panel, PanelHead, RunField } from "@patchhivehq/ui";
 const PLAIN = [
   { key: "BOT_GITHUB_USER", label: "GitHub user of the bot" },
   { key: "BOT_GITHUB_EMAIL", label: "Email in its commits" },
-  { key: "COST_BUDGET_USD", label: "AI budget for each run in USD", type: "number", min: 0, step: "0.01" },
+  { key: "COST_BUDGET_USD", label: "AI budget per run (USD)", type: "number", min: 0, step: "0.01" },
   { key: "MIN_REVIEW_CONFIDENCE", label: "Minimum review confidence", type: "number", min: 0, max: 100, help: "A patch below it is not published." },
-  { key: "PATCHHIVE_AI_URL", label: "Address of PatchHive Local AI" },
-  { key: "OLLAMA_BASE_URL", label: "Address of Ollama" },
+  { key: "PATCHHIVE_AI_URL", label: "PatchHive Local AI URL" },
+  { key: "OLLAMA_BASE_URL", label: "Ollama URL" },
 ];
 const SECRET = [
   { key: "REPO_REAPER_GITHUB_TOKEN_RW", label: "GitHub write token" },

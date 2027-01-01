@@ -38,7 +38,7 @@ export function proposalText(interpretation) {
 }
 export const proposalKind = (interpretation) => (interpretation?.status === "observed" ? words(interpretation.classification).replace("patch hive", "PatchHive") : "");
 
-export const CANDIDATE_STATES = { open: { label: "Waiting for you", tone: "warn" }, promoted: { label: "Promoted", tone: "good" }, dismissed: { label: "Dismissed", tone: "neutral" } };
+export const CANDIDATE_STATES = { open: { label: "Awaiting review", tone: "warn" }, promoted: { label: "Promoted", tone: "good" }, dismissed: { label: "Dismissed", tone: "neutral" } };
 export const candidateState = (candidate) => CANDIDATE_STATES[candidate.status] || { label: words(candidate.status), tone: "neutral" };
 
 const PRODUCTS = { "trust-gate": "TrustGate", "repo-reaper": "RepoReaper", "merge-keeper": "MergeKeeper", "release-sentry": "ReleaseSentry", "review-bee": "ReviewBee", reviewbee: "ReviewBee", trustgate: "TrustGate" };
@@ -82,13 +82,13 @@ export function failures(candidates) {
 
 export const STATES = {
   matched: { label: "No result yet", tone: "neutral" },
-  compliant: { label: "Already followed it", tone: "good" },
+  compliant: { label: "Already compliant", tone: "good" },
   corrected: { label: "Fixed", tone: "good" },
   intervention: { label: "Needs a fix", tone: "warn" },
-  overridden: { label: "Let through anyway", tone: "bad" },
-  abandoned: { label: "Dropped", tone: "neutral" },
-  false_positive: { label: "Lesson did not belong", tone: "bad" },
-  missed: { label: "Missed by the lesson", tone: "bad" },
+  overridden: { label: "Overridden", tone: "bad" },
+  abandoned: { label: "Abandoned", tone: "neutral" },
+  false_positive: { label: "False positive", tone: "bad" },
+  missed: { label: "Missed repeat", tone: "bad" },
 };
 export const DECISIONS = Object.keys(STATES).filter((state) => state !== "missed").map((state) => ({ value: state, label: STATES[state].label }));
 export const DECIDED_BY = { person: "decided by a person", recheck: "from a later commit", pull_request: "from the pull request", report: "from a reported failure", check: "from the lesson's test" };

@@ -267,9 +267,9 @@ impl GitHubPrClient {
             head_sha: value["head"]["sha"].as_str().unwrap_or("").to_string(),
             head_ref: value["head"]["ref"].as_str().unwrap_or("").to_string(),
             base_ref: value["base"]["ref"].as_str().unwrap_or("").to_string(),
-            additions: value["additions"].as_u64().unwrap_or(0) as u32,
-            deletions: value["deletions"].as_u64().unwrap_or(0) as u32,
-            changed_files: value["changed_files"].as_u64().unwrap_or(0) as u32,
+            additions: whole_number(&value["additions"]),
+            deletions: whole_number(&value["deletions"]),
+            changed_files: whole_number(&value["changed_files"]),
         })
     }
 
@@ -851,6 +851,10 @@ fn parse_review_thread_comments(value: &Value) -> Vec<GitHubPullReviewThreadComm
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn whole_number(value: &Value) -> Option<u32> {
+    value.as_u64()?.try_into().ok()
 }
 
 fn validate_repo(repo: &str) -> Result<()> {

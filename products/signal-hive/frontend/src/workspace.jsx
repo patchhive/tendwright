@@ -58,7 +58,7 @@ function LockedOn({ app, repo }) {
       {factors.length ? <p className="comb-fine">100 is only for a repository where all eight signs are at their worst. A full bar is at its limit: more of the same adds nothing.</p> : null}
       <Facts facts={[["Stale", repo.stale_issues], ["Without a label", repo.unlabeled_issues], ["Possible duplicates", duplicateCount(repo)], ["Recurring bugs", recurringCount(repo)]]} />
       <p className="comb-fine">{markers(repo)}.{trend?.compared_to_created_at ? ` Since ${new Date(trend.compared_to_created_at).toLocaleDateString()}: priority ${signed(Math.round(trend.priority_delta))}, stale issues ${signed(trend.stale_delta)}.` : ""}</p>
-      <div className="comb-actions"><button className="comb-button" data-small onClick={() => app.open(item)} type="button">All the evidence</button><OutsideLink href={repo.repo_url}>Open on GitHub</OutsideLink></div>
+      <div className="comb-actions"><button className="comb-button" data-small onClick={() => app.open(item)} type="button">Show all evidence</button><OutsideLink href={repo.repo_url}>Open on GitHub</OutsideLink></div>
     </article>
   );
 }
@@ -72,7 +72,7 @@ function Timeline({ app, points }) {
   return (
     <Panel>
       <PanelHead note="Scans with the same scope, oldest first. Choose one to open it." title="Signals over time">
-        <PanelTabs active={kind} label="Which scans" onChange={setKind} tabs={[{ id: "all", label: "All", count: points.length }, { id: "person", label: "By hand", count: points.filter((point) => !isPlanned(point)).length }, { id: "planned", label: "Scheduled", count: points.filter(isPlanned).length }]} />
+        <PanelTabs active={kind} label="Which scans" onChange={setKind} tabs={[{ id: "all", label: "All", count: points.length }, { id: "person", label: "Manual", count: points.filter((point) => !isPlanned(point)).length }, { id: "planned", label: "Scheduled", count: points.filter(isPlanned).length }]} />
       </PanelHead>
       {shown.length ? (
         <ol className="signal-columns">
@@ -110,7 +110,7 @@ function ScanPanel({ app, report, timeline }) {
       <PanelHead note={`${triggerLabel(result.trigger_type)}${result.schedule_name ? `, “${result.schedule_name}”` : ""}, ${age(result.created_at)}`} title="This scan">
         <div className="comb-actions">
           <CopyButton content={text} label="Copy the report" onError={app.setError} />
-          <button className="comb-button" data-small onClick={() => saveFile(`signalhive-report-${result.id}.md`, "text/markdown", text)} type="button">Download it</button>
+          <button className="comb-button" data-small onClick={() => saveFile(`signalhive-report-${result.id}.md`, "text/markdown", text)} type="button">Download report</button>
           <button className="comb-button" data-small onClick={() => downloadDashboardSnapshot(result, timeline, scopeLabel(result.params))} type="button">Save as a page</button>
         </div>
       </PanelHead>

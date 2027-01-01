@@ -55,6 +55,8 @@ struct HomeRun {
     product: String,
     id: String,
     lifecycle_status: RunLifecycleStatus,
+    /// The product's own word, for a state that the suite has no word for.
+    status: String,
     title: String,
     summary: String,
     /// Empty when the run is not about one repository.
@@ -89,7 +91,10 @@ pub async fn home(State(state): State<AppState>) -> Json<ApiEnvelope<Home>> {
     let mut runs: Vec<_> = items
         .iter()
         .filter(|item| item.enabled)
-        .flat_map(|item| item.recent_runs.iter().map(|run| home_run(&item.slug, run)))
+        .flat_map(|item| item.recent_runs.iter().map(|run| (&item.slug, run)))
+        // A dispatch and the run that came of it are one job, and the run says more.
+        .filter(|(_, run)| run.raw["made_run"].is_null())
+        .map(|(slug, run)| home_run(slug, run))
         .collect();
     runs.sort_by(|left, right| right.created_at.cmp(&left.created_at));
     let observed_at = match db::latest_suite_snapshot_cycle() {
@@ -145,6 +150,7 @@ fn home_run(product: &str, run: &ProductRunSummary) -> HomeRun {
         product: product.into(),
         id: run.id.clone(),
         lifecycle_status: run.lifecycle_status.clone(),
+        status: run.status.clone(),
         title: run.title.clone(),
         summary: run.summary.clone(),
         repository: repository_of(run),
@@ -248,13 +254,24 @@ mod tests {
             started: 3,
             completed: 1,
             failed: 1,
+            failed_in_a_row: 1,
             at_least: false,
         };
-        assert_eq!(RunCounts::of(&runs, Utc::now()), expected);
+        assert_eq!(RunCounts::of(&runs, 25, Utc::now()), expected);
+
+        // A success or a day without runs ends a streak. The order of the list does not matter.
+        let streak = [
+            run(3, Failed),
+            run(1, Failed),
+            run(0, Running),
+            run(5, Completed),
+            run(2, Failed),
+        ];
+        assert_eq!(RunCounts::of(&streak, 25, Utc::now()).failed_in_a_row, 3);
 
         let mut busy = vec![run(1, Completed); 30];
-        assert!(RunCounts::of(&busy, Utc::now()).at_least);
+        assert!(RunCounts::of(&busy, 25, Utc::now()).at_least);
         busy.push(run(25, Completed));
-        assert!(!RunCounts::of(&busy, Utc::now()).at_least);
+        assert!(!RunCounts::of(&busy, 25, Utc::now()).at_least);
     }
 }

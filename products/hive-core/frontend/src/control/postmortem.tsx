@@ -31,7 +31,7 @@ export function Postmortem({ incident, name }: { incident: Incident; name: strin
       setCompare("");
       remember({ kind: "ai", title: "Drafted a postmortem", detail: `${name}, by ${model}` });
     } catch (cause) {
-      tell("bad", "There is no draft", messageOf(cause));
+      tell("bad", "No draft was created", messageOf(cause));
     } finally {
       setBusy(false);
     }
@@ -39,14 +39,14 @@ export function Postmortem({ incident, name }: { incident: Incident; name: strin
   function accept() {
     setAccepted(true);
     remember({ kind: "ai", title: "Accepted a postmortem", detail: `${name}. ${draft}`, diff: edited ? { before: original, after: draft } : undefined });
-    tell("good", "Accepted", "It is in this tab's list in the change log. Copy it if you want to keep it, because the server does not save postmortems.");
+    tell("good", "Accepted", "Listed in the change log for this tab only. Copy it to keep it, because the server does not save postmortems.");
   }
 
   if (!original) return <div><button className="comb-button" data-small disabled={busy} onClick={write} type="button"><Sparkles aria-hidden="true" size={14} />{busy ? "Writing…" : closed ? "Draft a postmortem" : "Draft a status note"}</button></div>;
   const piece = (type: "add" | "del") => parts.filter((part) => part.type !== (type === "add" ? "del" : "add")).map((part, index) => (part.type === "eq" ? <span key={index}>{part.text}</span> : part.type === "add" ? <ins key={index}>{part.text}</ins> : <del key={index}>{part.text}</del>));
   return (
     <div className="postmortem">
-      <p className="comb-fine">{accepted ? `You accepted this${edited ? " with your changes" : ""}.` : closed ? "A draft by an AI. Change what is wrong, then accept it." : "A draft by an AI. You can edit and accept one when the incident has ended."}</p>
+      <p className="comb-fine">{accepted ? `You accepted this${edited ? " with your changes" : ""}.` : closed ? "AI draft. Correct it, then accept it." : "AI draft. You can edit and accept it after the incident has ended."}</p>
       {compare && edited ? compare === "split" ? <div className="comb-pair"><div><h4>The draft</h4><p className="diff">{piece("del")}</p></div><div><h4>Yours</h4><p className="diff">{piece("add")}</p></div></div>
         : <p className="diff">{parts.map((part, index) => (part.type === "eq" ? <span key={index}>{part.text}</span> : part.type === "add" ? <ins key={index}>{part.text}</ins> : <del key={index}>{part.text}</del>))}</p>
         : closed && !accepted ? <textarea aria-label="Postmortem" className="comb-input" onChange={(event) => setDraft(event.target.value)} rows={Math.min(12, Math.max(4, draft.split("\n").length + 2))} value={draft} /> : <p className="diff">{draft}</p>}
@@ -54,7 +54,7 @@ export function Postmortem({ incident, name }: { incident: Incident; name: strin
         {closed && !accepted ? <button className="comb-button" data-main data-small disabled={!draft.trim()} onClick={accept} type="button">Accept</button> : null}
         {edited ? <button className="comb-button" data-small onClick={() => setCompare(compare ? "" : "inline")} type="button">{compare ? "Back to the text" : "Compare with the draft"}</button> : null}
         {edited && compare ? <button className="comb-button" data-small onClick={() => setCompare(compare === "split" ? "inline" : "split")} type="button">{compare === "split" ? "In one text" : "Side by side"}</button> : null}
-        {accepted ? null : <button className="comb-button" data-small disabled={busy} onClick={write} type="button">{busy ? "Writing…" : "Write another"}</button>}
+        {accepted ? null : <button className="comb-button" data-small disabled={busy} onClick={write} type="button">{busy ? "Writing…" : "Regenerate"}</button>}
         {accepted ? null : <button className="comb-button" data-small onClick={() => { setDraft(""); setOriginal(""); setCompare(""); }} type="button">Discard</button>}
       </div>
     </div>

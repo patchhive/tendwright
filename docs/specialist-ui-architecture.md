@@ -144,6 +144,12 @@ sections, and no page names another product before someone opens the optional co
 - Keep startup checks and operational summaries in independent responsive
   columns. Do not stretch compact cards to match the tallest column.
 - Render GitHub as verified only after authenticated identity verification.
+- Use established technical terms where they are clearer: "Awaiting approval", "Run now",
+  "Dependencies", "Abandoned". Keep the product's personality in its pictures and headlines.
+- Say what an action does, what it cannot undo and what it does not stop.
+- Show times in the browser's own zone. `PageFooter` names that zone.
+- A touch target is at least 44 px high on a touch screen. `page.css` does this for the
+  shared controls.
 - Keep the footer identity `<Product> by PatchHive`, the product subtitle, and
   `Autonomous maintenance suite`.
 

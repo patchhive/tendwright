@@ -14,6 +14,9 @@ pub const FAILED: &str = "failed";
 /// Nobody knows. The product may have done it.
 pub const UNCERTAIN: &str = "uncertain";
 
+/// The names under which a product's answer gives the id of a run.
+const RUN_IDS: &[&str] = &["run_id", "scan_id", "job_id"];
+
 /// What work is charged when the product does not say what it cost.
 pub const ESTIMATED_AI_CENTS: u64 = 100;
 
@@ -151,6 +154,23 @@ pub fn never_known(event: &ProductActionEvent) -> WorkLifecycle {
     }
 }
 
+/// The run that the product says it made for a dispatch. That run has the outcome, and the
+/// dispatch is only the record of asking for it.
+pub fn run_made_by(event: &ProductActionEvent) -> Option<String> {
+    find_string(&answer(&event.response_json), RUN_IDS)
+}
+
+/// What happened to a dispatch, in the words of a run. An accepted request did not
+/// necessarily end well, so it is only complete when the product said so.
+pub fn dispatch_status(event: &ProductActionEvent) -> &str {
+    let raw = event.response_json.get("raw").and_then(Value::as_str);
+    match event.status.as_str() {
+        DISPATCHED if raw.and_then(final_event).is_some() => "completed",
+        UNCERTAIN => "outcome_unknown",
+        status => status,
+    }
+}
+
 fn done(action_id: &str, event_id: &str, answer: &Value, at: String) -> WorkLifecycle {
     if let Some(pr_url) = find_string(answer, &["pr_url", "html_url"]) {
         return WorkLifecycle::Shipped {
@@ -158,7 +178,7 @@ fn done(action_id: &str, event_id: &str, answer: &Value, at: String) -> WorkLife
             shipped_at: at,
         };
     }
-    let receiving_run_id = find_string(answer, &["run_id", "scan_id", "job_id"]);
+    let receiving_run_id = find_string(answer, RUN_IDS);
     let created_changes = answer["total_fixed"].as_u64().unwrap_or(0) > 0;
     if action_id == "run" && created_changes && receiving_run_id.is_some() {
         return WorkLifecycle::Dispatched {
@@ -289,6 +309,24 @@ mod tests {
                 "{raw}"
             );
         }
+    }
+
+    #[test]
+    fn an_accepted_request_is_not_called_complete() {
+        let mut event: ProductActionEvent = serde_json::from_value(json!({
+            "id": "evt", "product_slug": "repo-reaper", "action_id": "run", "action_label": "",
+            "method": "POST", "path": "/run", "target_url": "", "status": DISPATCHED,
+            "remote_status": 200, "request_json": null, "response_json": { "ok": true },
+            "error": "", "created_at": "",
+        }))
+        .unwrap();
+        assert_eq!(dispatch_status(&event), "dispatched");
+        assert_eq!(run_made_by(&event), None);
+        event.response_json = json!({ "raw": stream(json!({ "status": "done", "run_id": "r1" })) });
+        assert_eq!(dispatch_status(&event), "completed");
+        assert_eq!(run_made_by(&event).as_deref(), Some("r1"));
+        event.status = UNCERTAIN.into();
+        assert_eq!(dispatch_status(&event), "outcome_unknown");
     }
 
     #[test]

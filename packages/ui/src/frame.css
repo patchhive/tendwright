@@ -86,11 +86,13 @@ li > .comb-sections .comb-section[aria-current] { border-color: transparent; }
   .comb-entry .comb-link { padding-right: 46px !important; }
 }
 .comb-dot { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--text-dim); border-radius: 50%; }
-.comb-dot:is([data-status="healthy"], [data-status="degraded"], [data-status="down"]) { border: 0; }
+.comb-dot:is([data-status="healthy"], [data-status="degraded"], [data-status="failing"], [data-status="down"]) { border: 0; }
 .comb-dot[data-status="healthy"] { background: #178a4c; }
 .dark .comb-dot[data-status="healthy"] { background: #4fcf86; }
 .comb-dot[data-status="degraded"] { background: #c36103; clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
 .dark .comb-dot[data-status="degraded"] { background: #ffba62; }
+.comb-dot[data-status="failing"] { width: 9px; height: 9px; background: #c36103; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); border-radius: 0; }
+.dark .comb-dot[data-status="failing"] { background: #ffba62; }
 .comb-dot[data-status="down"] { background: #d9294d; border-radius: 1px; }
 .dark .comb-dot[data-status="down"] { background: #ff6b81; }
 .comb-badge { display: inline-grid; flex: none; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--badge); color: var(--badge-ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }

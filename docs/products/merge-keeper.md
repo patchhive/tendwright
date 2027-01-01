@@ -47,7 +47,7 @@ MergeKeeper is merge-readiness-first. It is the convergence point for GitHub sta
   TrustGate or RepoMemory that fails or gives an unknown verdict each hold the PR
   and say so.
 - **Evidence strings**: per-signal supporting detail (e.g. check names, reviewer names, thread excerpts).
-- **Merge metrics**: approvals, changes-requested, comment-reviews, reviewer count, review threads (total/open/actionable), successful/pending/failing checks, changed files, additions, deletions.
+- **Merge metrics**: approvals, changes-requested, comment-reviews, reviewer count, review threads (total/open/actionable), successful/pending/failing checks, changed files, additions, deletions. A size that GitHub did not report is counted from the diff, or stays unknown. It is never shown as zero.
 - **Cross-product context**: embedded ReviewBee, TrustGate, RepoMemory previews when available.
 - **GitHub report** (optional): publish a maintained PR comment plus a status
   signal. GitHub App tokens can create a check run; PATs use the commit-status

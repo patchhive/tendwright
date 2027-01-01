@@ -98,18 +98,18 @@ export function classify(body: AuthStatusBody): { state: TokenState; detail: str
     };
   }
   if (body.service_auth_expired) {
-    return { state: "expired", detail: "Its token ran out. Renew it before you send work." };
+    return { state: "expired", detail: "The token has expired. Renew it before you send work." };
   }
   if (body.service_auth_legacy || !body.service_auth_scoped) {
     return {
       state: "legacy",
-      detail: "Its token is of the old kind and only reads runs. Renew it to send work.",
+      detail: "The token is a legacy one that can only read runs. Renew it to send work.",
     };
   }
   if (body.service_auth_expires_soon) {
-    return { state: "expiring", detail: "Its token runs out soon." };
+    return { state: "expiring", detail: "The token expires soon." };
   }
-  return { state: "healthy", detail: "Its token works." };
+  return { state: "healthy", detail: "The token is valid." };
 }
 
 function blank(productId: string, productName: string): Omit<TokenStatus, "state" | "detail"> {

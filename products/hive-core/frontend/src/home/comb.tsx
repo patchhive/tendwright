@@ -1,6 +1,6 @@
 import bee from "@patchhivehq/ui/brand/tendwright.webp";
 import { Honeycomb, HoneycombName, ProductIcon } from "@patchhivehq/ui/honeycomb";
-import { StatusDot, statusWord } from "@patchhivehq/ui/sidebar";
+import { StatusDot, productWord } from "@patchhivehq/ui/sidebar";
 import type { HomeJob, HomeProduct } from "@patchhivehq/ui/suite-home";
 import { HONEYCOMB_ROWS, productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 
@@ -25,12 +25,12 @@ export function Comb({ products, working }: { products: HomeProduct[]; working: 
             return <span className="honeycomb-cell" data-product="hive-core" key={slug}><img alt="HiveCore" src={bee} /></span>;
           }
           const busy = working.some((job) => job.product === slug);
-          const words = `${known.name}: ${busy ? "working now, " : ""}${statusWord(product.status)}, ${delay(product)}`;
+          const words = `${known.name}: ${busy ? "working now, " : ""}${productWord(product)}, ${delay(product)}`;
           return (
             <a aria-label={words} className="honeycomb-cell" data-product={slug} data-working={busy || undefined} href={productAddress(slug)} key={slug} title={words}>
               <ProductIcon product={known} size={26} />
               <HoneycombName name={known.name} />
-              <StatusDot status={product.status} />
+              <StatusDot word={productWord(product)} />
             </a>
           );
         }}

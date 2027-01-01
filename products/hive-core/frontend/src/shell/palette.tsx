@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { Dialog } from "@patchhivehq/ui";
-import { statusWord } from "@patchhivehq/ui/sidebar";
+import { productWord } from "@patchhivehq/ui/sidebar";
 import { productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 
 import { startReadyFleet } from "@/lib/bootstrap";
@@ -36,7 +36,7 @@ async function startFleet(refresh: () => void) {
   const { data, message } = await startReadyFleet();
   if (!data) return tell("bad", "The specialists could not be started", message);
   remember({ kind: "action", title: "Started every ready specialist" });
-  tell("good", "Starting every ready specialist", "Setup shows how far it is.");
+  tell("good", "Starting every ready specialist", "See Setup for its progress.");
   refresh();
   go("/control/#setup");
 }
@@ -56,12 +56,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
     return [
       ...SECTIONS.map((section): Command => ({ key: `nav:${section.id}`, group: "Pages", label: section.label, hint: `G ${section.key.toUpperCase()}`, run: () => go(section.href) })),
       ...PARTS.map((part): Command => ({ key: `nav:${part.id}`, group: "Pages", label: part.label, hint: `G ${part.key.toUpperCase()}`, run: () => go(part.href) })),
-      ...inUse.map((product): Command => ({ key: `product:${product.slug}`, group: "Specialists", label: suiteProduct(product.slug).name, hint: statusWord(product.status), words: suiteProduct(product.slug).job, run: () => go(productAddress(product.slug)) })),
+      ...inUse.map((product): Command => ({ key: `product:${product.slug}`, group: "Specialists", label: suiteProduct(product.slug).name, hint: productWord(product), words: suiteProduct(product.slug).job, run: () => go(productAddress(product.slug)) })),
       { key: "action:ask", group: "Actions", label: "Ask the Hive", words: "question ai", run: shell.ask },
-      { key: "action:dispatch", group: "Actions", label: "Send one action to a specialist", words: "dispatch run", run: shell.dispatch },
-      { key: "action:pause", group: "Actions", label: "Pause all work", words: "stop emergency", run: () => shell.pause({ scope: "suite" }) },
+      { key: "action:dispatch", group: "Actions", label: "Dispatch an action", words: "send run specialist", run: shell.dispatch },
+      { key: "action:pause", group: "Actions", label: "Pause new work", words: "stop emergency halt suite", run: () => shell.pause({ scope: "suite" }) },
       { key: "action:bootstrap", group: "Actions", label: "Start every ready specialist", hint: "asks first", words: "bootstrap fleet launch", run: () => setConfirming(true) },
-      { key: "action:repoll", group: "Actions", label: "Read everything again now", words: "refresh repoll", run: () => { shell.refresh(); tell("neutral", "Reading everything again"); } },
+      { key: "action:repoll", group: "Actions", label: "Refresh now", words: "repoll read again", run: () => { shell.refresh(); tell("neutral", "Refreshing"); } },
       { key: "action:copy-registry", group: "Actions", label: "Copy the state of every specialist", hint: "JSON", words: "registry clipboard", run: () => void snapshot().then(() => tell("good", "Copied"), () => tell("bad", "The browser did not allow copying")) },
       { key: "action:theme", group: "Actions", label: "Amber or cyan", hint: "T", words: "theme color display", run: () => flip("accent") },
       { key: "action:scanline", group: "Actions", label: "Scanline on or off", hint: "S", words: "display", run: () => flip("scanline") },
@@ -99,7 +99,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   if (confirming) {
     return (
       <Dialog onClose={onClose} title="Start every ready specialist?">
-        <p>The launcher starts each one that has all it needs. One that lacks something stays stopped, and Setup says what it lacks.</p>
+        <p>The launcher starts each specialist that is fully configured. Setup lists what is missing for the others.</p>
         <div className="comb-actions"><button className="comb-button" data-main onClick={() => { onClose(); void startFleet(shell.refresh); }} type="button">Start them</button><button className="comb-button" onClick={onClose} type="button">Not now</button></div>
       </Dialog>
     );
@@ -114,7 +114,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
             <div aria-selected={index === chosen} id={`command-${index}`} onClick={() => choose(command)} onPointerMove={() => setAt(index)} role="option"><span>{command.label}</span>{command.hint ? <small>{command.hint}</small> : null}</div>
           </div>
         ))}
-        {found.length ? null : <p className="comb-fine">Nothing is called that.</p>}
+        {found.length ? null : <p className="comb-fine">No matches.</p>}
       </div>
       <div className="palette-foot"><small>Arrow keys to move, Enter to choose</small>{known.length ? <button className="comb-button" data-small onClick={() => { clearHabits(); setKnown([]); setAt(0); }} type="button">Forget recent ones</button> : null}</div>
     </Dialog>

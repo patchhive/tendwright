@@ -3,8 +3,8 @@ import { CopyMarkdownButton, EmptyNote, FindingsPanel, GitHubPermissionGuidance,
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { DECISIONS, decisionOf, gatesOf, latestChecks } from "./readiness.js";
 
-const GATE_WORDS = { open: "Clear", waiting: "Waiting", closed: "Closed" };
-const GATE_TONES = { open: "good", waiting: "warn", closed: "bad" };
+const GATE_WORDS = { open: "Clear", waiting: "Waiting", closed: "Blocked", off: "Not required" };
+const GATE_TONES = { open: "good", waiting: "warn", closed: "bad", off: "neutral" };
 
 const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const orUnknown = (value) => (value === null || value === undefined || value === "" ? "Unknown" : value);
@@ -37,7 +37,7 @@ function Board({ app, checks, chosen }) {
 
 function Gates({ result }) {
   return (
-    <ol aria-label="Gates before merging" className="gates">
+    <ol aria-label="Merge gates" className="gates">
       {gatesOf(result).map((gate) => (
         <li data-tone={GATE_TONES[gate.state]} key={gate.id}>
           <b>{gate.label}</b>
@@ -123,7 +123,7 @@ function Opinions({ health, result }) {
   if (!opinions.length) return <p className="comb-fine">This decision used what GitHub says, and nothing else.</p>;
   return (
     <Panel>
-      <PanelHead note="Their evidence, as it was when this pull request was checked" title="Other opinions" />
+      <PanelHead note="Their evidence, as it was when this pull request was checked" title="Evidence from other products" />
       <div className="opinions">
         {opinions.map(({ facts, given, lines, linked, name, product, tone, verdict }) => (
           <article data-product={product} key={name}>
@@ -147,7 +147,7 @@ function Numbers({ metrics = {} }) {
     ["Checks passed", metrics.successful_checks], ["Checks pending", metrics.pending_checks], ["Checks failing", metrics.failing_checks],
     ["Files changed", metrics.changed_files], ["Lines", `+${orUnknown(metrics.additions)} / -${orUnknown(metrics.deletions)}`],
   ];
-  return <Panel><PanelHead title="Everything counted" /><dl className="comb-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{orUnknown(value)}</dd></div>)}</dl></Panel>;
+  return <Panel><PanelHead title="Metrics" /><dl className="comb-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{orUnknown(value)}</dd></div>)}</dl></Panel>;
 }
 
 function Report({ onError, report }) {

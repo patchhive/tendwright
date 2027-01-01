@@ -24,6 +24,8 @@ export interface Place {
   tab: string;
   run: string;
   filter: Filter;
+  /** What the work ledger should look for. */
+  find: string;
   /** What could not be used from the address, in words. */
   refused: string[];
 }
@@ -34,12 +36,15 @@ export function readPlace(search: string, hash: string): Place {
   const run = params.get("run") ?? "";
   const filter = params.get("filter") ?? "all";
   const goodRun = /^[a-zA-Z0-9_-]{1,64}$/.test(run);
+  const find = params.get("find") ?? "";
+  const goodFind = /^[\w./#: -]{1,80}$/.test(find);
   const goodFilter = FILTERS.includes(filter);
   if (run && !goodRun) refused.push(`run=${run.slice(0, 40)} is not a run id`);
+  if (find && !goodFind) refused.push("find has characters that no name has");
   if (!goodFilter) refused.push(`filter=${filter.slice(0, 40)} is not one of all, warn or crit`);
   const known = PLACES[hash.replace(/^#/, "")];
   const [section, tab = ""] = known ?? [params.has("filter") && !run ? "registry" : run ? "runs" : "approvals"];
-  return { section, tab, run: goodRun ? run : "", filter: goodFilter ? (filter as Filter) : "all", refused };
+  return { section, tab, run: goodRun ? run : "", filter: goodFilter ? (filter as Filter) : "all", find: goodFind ? find : "", refused };
 }
 
 /** Open an address. Another section of this page needs no reload. */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Hexagon } from "lucide-react";
-import { AppFrame, RepositoryPicker, age } from "@patchhivehq/ui";
+import { AppFrame, PageFooter, RepositoryPicker, age } from "@patchhivehq/ui";
 import { useRepositoryChoice } from "@patchhivehq/ui/repository-choice";
 import { useSuiteHome } from "@patchhivehq/ui/suite-home";
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
@@ -42,7 +42,7 @@ function Section({ place, repository, turn }: { place: Place; repository: string
   switch (place.section) {
     case "suite-runs": return <SuiteRuns />;
     case "mandates": return <Mandates />;
-    case "ledger": return <Ledger repository={repository} />;
+    case "ledger": return <Ledger find={place.find} repository={repository} />;
     case "engagements": return <Engagements repository={repository} />;
     case "controls": return <Controls />;
     case "setup": return <Setup />;
@@ -77,7 +77,7 @@ export function App({ onLeave }: { onLeave?: () => void }) {
         activeSection={place.section}
         header={<>
           {BY_REPOSITORY.includes(place.section) ? <RepositoryPicker chosen={repository} names={names} onChoose={chooseRepository} /> : null}
-          <div className="comb-target"><small>{suite.home?.observed_at ? `Specialists last asked ${age(suite.home.observed_at)}` : ""}</small></div>
+          <div className="comb-target"><small>{suite.home?.observed_at ? `Last checked ${age(suite.home.observed_at)}` : ""}</small></div>
           <ShellBar />
         </>}
         icon={Hexagon}
@@ -88,9 +88,9 @@ export function App({ onLeave }: { onLeave?: () => void }) {
         suite={suite}
       >
         <main className="comb-main">
-          {place.refused.length ? <p className="comb-notice" data-tone="warn" role="status"><b>A part of this link was left out.</b> {place.refused.join(". ")}.</p> : null}
+          {place.refused.length ? <p className="comb-notice" data-tone="warn" role="status"><b>Part of this link was ignored.</b> {place.refused.join(". ")}.</p> : null}
           <Section key={place.section} place={place} repository={repository} turn={turn} />
-          <footer className="comb-footer"><b>HiveCore by PatchHive</b><span>suite control plane</span><span>Autonomous maintenance suite</span></footer>
+          <PageFooter job="suite control plane" name="HiveCore" />
         </main>
       </AppFrame>
     </Shell>

@@ -42,7 +42,7 @@ export const config = {
     evidence: evidenceLines(entry),
     links: (entry.evidence || []).filter((evidence) => evidence.url).map((evidence, index) => ({ label: evidence.title || `Evidence ${index + 1}`, url: evidence.url })),
     tags: entry.tags || [],
-    facts: [{ label: "Kind", value: kindLabel(entry.kind) }, { label: "Standing", value: standingOf(entry).label }, { label: "Confidence", value: confidenceOf(entry).label }, { label: frequency(entry)[0], value: frequency(entry)[1] }, { label: "Pinned", value: entry.pinned ? "yes" : "no" }],
+    facts: [{ label: "Kind", value: kindLabel(entry.kind) }, { label: "Status", value: standingOf(entry).label }, { label: "Confidence", value: confidenceOf(entry).label }, { label: frequency(entry)[0], value: frequency(entry)[1] }, { label: "Pinned", value: entry.pinned ? "yes" : "no" }],
     source: "RepoMemory",
     score: Math.round(entry.confidence || 0),
     status: standingOf(entry).label,
@@ -54,7 +54,7 @@ export const config = {
   }),
   dashboard: {
     defaultView: { kind: "all", disposition: "all", sort: "confidence" }, initialCount: 6, itemLabel: "lessons",
-    filters: (items, view) => [{ key: "kind", label: "Kind", value: view.kind, options: choices(items.map((item) => item.kind), kindLabel) }, { key: "disposition", label: "Standing", value: view.disposition, options: [{ value: "all", label: "All" }, ...Object.entries(STANDINGS).map(([value, item]) => ({ value, label: item.label }))] }],
+    filters: (items, view) => [{ key: "kind", label: "Kind", value: view.kind, options: choices(items.map((item) => item.kind), kindLabel) }, { key: "disposition", label: "Status", value: view.disposition, options: [{ value: "all", label: "All" }, ...Object.entries(STANDINGS).map(([value, item]) => ({ value, label: item.label }))] }],
     filterItem: (item, view) => (view.kind === "all" || item.kind === view.kind) && (view.disposition === "all" || item.disposition === view.disposition),
     sortItems: (left, right, sort) => sort === "frequency" ? right.frequency - left.frequency : sort === "title" ? left.title.localeCompare(right.title) : right.confidence - left.confidence,
     sortOptions: [{ value: "confidence", label: "Highest confidence" }, { value: "frequency", label: "Most repeated" }, { value: "title", label: "Title · A to Z" }],

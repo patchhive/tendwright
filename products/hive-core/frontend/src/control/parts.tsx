@@ -82,12 +82,12 @@ function useTurn(): number {
 
 /** Says when a list could not be read, and whether what is shown is an older answer. */
 export function ReadNote({ of, read }: { of: string; read: Pick<Read<unknown>, "data" | "problem"> }) {
-  if (read.problem) return <p className="comb-notice" data-tone="bad" role="alert"><b>{of} could not be read{read.data ? " just now. What you see is the last answer" : ""}.</b> {read.problem}</p>;
+  if (read.problem) return <p className="comb-notice" data-tone="bad" role="alert"><b>{of} could not be read{read.data ? " . This is the last known state" : ""}.</b> {read.problem}</p>;
   return read.data ? null : <p className="comb-fine" role="status">Reading…</p>;
 }
 
 /** The whole record, for someone who wants to check it. */
-export function Evidence({ children, label = "The whole record", value }: { children?: ReactNode; label?: string; value: unknown }) {
+export function Evidence({ children, label = "Full record", value }: { children?: ReactNode; label?: string; value: unknown }) {
   return <details className="comb-more-checks"><summary>{label}</summary>{children}<pre className="comb-pre" tabIndex={0}>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre></details>;
 }
 

@@ -128,3 +128,8 @@ export function Dialog({ children, onClose, title }) {
     </dialog>
   );
 }
+
+/** The end of a page. Every time on a page is in the browser's own zone, and this names it. */
+export function PageFooter({ name, job }) {
+  return <footer className="comb-footer"><b>{name} by PatchHive</b><span>{job}</span><span>Autonomous maintenance suite</span><span>Times in {Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll("_", " ")}</span></footer>;
+}

@@ -242,6 +242,22 @@ pub fn ai_spend_for_day(day: &str) -> rusqlite::Result<(u64, u64)> {
     ai_spend_for_day_with_connection(&conn, day, None)
 }
 
+/// Every mandate, with what it spent on AI and has set aside that day.
+pub fn mandates_with_spend(
+    day: &str,
+    limit: u32,
+) -> rusqlite::Result<Vec<(MandateRecord, (u64, u64))>> {
+    let conn = connect()?;
+    expire_work_resources(&conn)?;
+    mandates(limit)?
+        .into_iter()
+        .map(|mandate| {
+            let spend = ai_spend_for_day_with_connection(&conn, day, Some(&mandate.id))?;
+            Ok((mandate, spend))
+        })
+        .collect()
+}
+
 fn ai_spend_for_day_with_connection(
     conn: &Connection,
     day: &str,
@@ -1593,6 +1609,8 @@ fn load_all_finding_receipts(conn: &Connection) -> rusqlite::Result<Vec<FindingR
     rows.collect()
 }
 
+/// Work that really went from one product to another: a finding of the first became work for
+/// the second. What a product usually needs from another is not evidence, so it is not here.
 pub fn work_handoff_edges() -> rusqlite::Result<Vec<WorkHandoffEdge>> {
     let conn = connect()?;
     let receipts = load_all_finding_receipts(&conn)?;
@@ -1600,9 +1618,15 @@ pub fn work_handoff_edges() -> rusqlite::Result<Vec<WorkHandoffEdge>> {
         .into_iter()
         .map(|item| (item.id.clone(), item))
         .collect::<HashMap<_, _>>();
+    Ok(handoff_edges(receipts, &items))
+}
+
+fn handoff_edges(
+    receipts: Vec<FindingReceipt>,
+    items: &HashMap<String, WorkItem>,
+) -> Vec<WorkHandoffEdge> {
     let mut edges: BTreeMap<(String, String), WorkHandoffEdge> = BTreeMap::new();
-    let mut identities: HashMap<(String, String), std::collections::HashSet<String>> =
-        HashMap::new();
+    let mut seen = std::collections::HashSet::new();
     for receipt in receipts {
         let Some(item) = items.get(&receipt.work_item_id) else {
             continue;
@@ -1616,47 +1640,28 @@ pub fn work_handoff_edges() -> rusqlite::Result<Vec<WorkHandoffEdge>> {
             to_product: key.1.clone(),
             work_items: 0,
             active_work_items: 0,
+            delivered: 0,
+            failed: 0,
+            last_delivered_at: None,
             last_observed_at: receipt.ingested_at.clone(),
         });
-        let seen = identities.entry(key).or_default();
-        if seen.insert(item.id.clone()) {
-            edge.work_items = edge.work_items.saturating_add(1);
-            if !item.lifecycle.is_terminal() {
-                edge.active_work_items = edge.active_work_items.saturating_add(1);
-            }
-        }
         if receipt.ingested_at > edge.last_observed_at {
             edge.last_observed_at = receipt.ingested_at;
         }
-    }
-    for item in items.values().filter(|item| {
-        item.proposal.proposed_dispatch.product_slug == "repo-reaper"
-            && item.proposal.proposed_dispatch.action_id == "run"
-    }) {
-        for key in [
-            ("repo-reaper".to_string(), "trust-gate".to_string()),
-            ("repo-reaper".to_string(), "hive-core".to_string()),
-        ] {
-            let edge = edges.entry(key.clone()).or_insert_with(|| WorkHandoffEdge {
-                from_product: key.0.clone(),
-                to_product: key.1.clone(),
-                work_items: 0,
-                active_work_items: 0,
-                last_observed_at: item.updated_at.clone(),
-            });
-            let seen = identities.entry(key).or_default();
-            if seen.insert(item.id.clone()) {
-                edge.work_items = edge.work_items.saturating_add(1);
-                if !item.lifecycle.is_terminal() {
-                    edge.active_work_items = edge.active_work_items.saturating_add(1);
-                }
-            }
-            if item.updated_at > edge.last_observed_at {
-                edge.last_observed_at.clone_from(&item.updated_at);
+        if !seen.insert((key, item.id.clone())) {
+            continue;
+        }
+        edge.work_items += 1;
+        edge.active_work_items += u32::from(!item.lifecycle.is_terminal());
+        edge.failed += u32::from(matches!(item.lifecycle, WorkLifecycle::Failed { .. }));
+        if let Some(at) = item.lifecycle.delivered_at() {
+            edge.delivered += 1;
+            if edge.last_delivered_at.as_deref() < Some(at) {
+                edge.last_delivered_at = Some(at.to_owned());
             }
         }
     }
-    Ok(edges.into_values().collect())
+    edges.into_values().collect()
 }
 
 pub fn work_items(limit: u32) -> rusqlite::Result<Vec<WorkItem>> {
@@ -5508,9 +5513,10 @@ mod tests {
         claim_next_work_with_connection, collapse_policies, commit_pr_reservation_with_connection,
         consume_approval_with_connection, create_mandate_with_connection,
         encrypt_stored_credentials, expire_approvals, grant_approval_with_connection,
-        ingest_findings_with_connection, init_schema, insert_approval,
+        handoff_edges, ingest_findings_with_connection, init_schema, insert_approval,
         insert_fleet_launch_job_with_connection, insert_suite_bootstrap_authority_with_connection,
-        json_string, load_action_event, load_action_events, load_approval, load_fleet_launch_job,
+        json_string, load_action_event, load_action_events, load_all_finding_receipts,
+        load_all_work_items, load_approval, load_fleet_launch_job,
         load_latest_first_stack_smoke_run, load_latest_suite_snapshot_cycle, load_mandate,
         load_pr_reservation, load_product_overrides, load_service_token_storage_stats,
         load_suite_bootstrap_authority, load_suite_settings, load_work_item_by_id,
@@ -5804,6 +5810,41 @@ mod tests {
             .expect("event count should read"),
             2
         );
+    }
+
+    #[test]
+    fn a_handoff_is_counted_once_and_only_when_the_work_arrived() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db should open");
+        init_schema(&conn).expect("schema should initialize");
+        let found = [
+            product_finding(None, "scan-1", "issue-1"),
+            product_finding(None, "scan-2", "issue-1"),
+        ];
+        ingest_findings_with_connection(&mut conn, found.to_vec()).expect("findings should ingest");
+        let edges = |conn: &Connection, lifecycle: Option<WorkLifecycle>| {
+            let receipts = load_all_finding_receipts(conn).expect("receipts should read");
+            let items = load_all_work_items(conn).expect("work should read");
+            let items = items.into_iter().map(|mut item| {
+                item.lifecycle = lifecycle.clone().unwrap_or(item.lifecycle);
+                (item.id.clone(), item)
+            });
+            handoff_edges(receipts, &items.collect())
+        };
+        let waiting = edges(&conn, None);
+        // Nothing is invented for TrustGate or HiveCore, which RepoReaper only usually asks.
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].to_product, "repo-reaper");
+        assert_eq!((waiting[0].work_items, waiting[0].delivered), (1, 0));
+        assert_eq!(waiting[0].last_delivered_at, None);
+
+        let at = "2027-01-01T05:00:00Z";
+        let sent = WorkLifecycle::Completed {
+            outcome: "completed".into(),
+            completed_at: at.into(),
+        };
+        let sent = edges(&conn, Some(sent));
+        assert_eq!((sent[0].delivered, sent[0].failed), (1, 0));
+        assert_eq!(sent[0].last_delivered_at.as_deref(), Some(at));
     }
 
     #[test]

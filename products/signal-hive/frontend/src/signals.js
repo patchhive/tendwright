@@ -80,7 +80,7 @@ export function headline(result) {
   if (!result) return null;
   const top = byPriority(result.repos)[0];
   const scope = targetMode(result) === "direct" ? "" : ` out of ${plural(result.repos?.length, "repository", "repositories")}`;
-  if (!top || score(top) === 0) return { title: "Nothing calls for attention", lead: `${result.warnings?.length ? "But the scan could not read everything. " : ""}SignalHive ranks what it finds. It never changes a repository.` };
+  if (!top || score(top) === 0) return { title: "Nothing needs attention", lead: `${result.warnings?.length ? "But the scan could not read everything. " : ""}SignalHive ranks what it finds. It never changes a repository.` };
   const why = [...(top.score_breakdown || [])].filter((factor) => factor.impact > 0).sort((left, right) => right.impact - left.impact).slice(0, 2).map((factor) => factor.label.toLowerCase());
   return {
     title: `${top.full_name.split("/").pop()} needs you first`,
