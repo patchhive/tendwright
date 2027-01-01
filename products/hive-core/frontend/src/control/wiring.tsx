@@ -8,6 +8,7 @@ import { HONEYCOMB_ROWS, suiteProduct } from "@patchhivehq/ui/suite-products";
 
 import { DEPENDENCIES, type Dependency, type DependencyKind } from "@/lib/hive-extra";
 import { fetchLiveBlastRadius, type WorkHandoffEdge } from "@/lib/work-ledger";
+import { workStates } from "@/lib/work-states";
 import { useShell } from "@/shell/shell";
 import { age, count, nameOf, useRead } from "./parts";
 
@@ -44,11 +45,12 @@ function Edges({ edges, other }: { edges: Dependency[]; other: "from" | "to" }) 
 }
 
 function Handoff({ edge }: { edge: WorkHandoffEdge }) {
-  const facts = [`${edge.delivered} delivered`, `${edge.failed} failed`, `${edge.active_work_items} active`].join(", ");
+  // The words of the work ledger. Every item is in one of them, so they add up.
+  const facts = workStates(edge.by_state).map(([label, number]) => `${number} ${label.toLowerCase()}`).join(", ");
   return (
     <li>
       <b>{nameOf(edge.from_product)} → {nameOf(edge.to_product)}</b>
-      <p>{count(edge.work_items, "work item")}: {facts}. {edge.last_delivered_at ? `Last delivered ${age(edge.last_delivered_at)}.` : "None was delivered yet."}</p>
+      <p>{count(edge.work_items, "work item")}: {facts}. Latest finding {age(edge.last_observed_at)}.</p>
       <p><a className="link" href={`/control/?find=${encodeURIComponent(edge.from_product)}#ledger`}>Open in the work ledger</a></p>
     </li>
   );

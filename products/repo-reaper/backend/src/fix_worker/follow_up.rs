@@ -16,9 +16,13 @@ use patchhive_product_core::hivecore_policy::{
 };
 use patchhive_product_core::write_authorization::ValidatedChange;
 use serde_json::json;
+use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::agents::{agent_pr_comment_fix, agent_smith_patch};
+use crate::agents::{
+    agent_pr_comment_fix, agent_smith_patch, configured_cost_cap, lower_cost_cap, with_cost_budget,
+    AiCostBudget,
+};
 use crate::db::{
     finish_run, record_pr_follow_up, record_run_artifact, save, start_run, tracked_pull_request,
     RunArtifactInput, RunStart, RunStatus, MAX_PR_FOLLOW_UPS,
@@ -36,6 +40,8 @@ pub struct FollowUpRequest {
     pub issue_title: String,
     pub comment_body: String,
     pub comment_author: String,
+    /// The most that this may spend on AI, in dollars. Zero leaves it to the settings.
+    pub cost_budget_usd: f64,
 }
 
 /// Why a follow-up did not happen. Every variant is recorded as run evidence.
@@ -136,17 +142,18 @@ fn artifact(run_id: &str, phase: &str, kind: &str, status: &str, message: &str) 
 /// Run one maintainer-feedback follow-up.
 ///
 /// Returns the refusal when a gate stops the work, so the caller can report it
-/// without inspecting run rows.
+/// without inspecting run rows, and what was spent on AI in dollars.
 pub async fn run_follow_up(
     state: AppState,
     request: FollowUpRequest,
-) -> Result<(), FollowUpRefusal> {
+) -> (Result<(), FollowUpRefusal>, f64) {
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let config = json!({
         "kind": "pr_follow_up",
         "repo": request.repo,
         "pr_number": request.pr_number,
         "comment_author": request.comment_author,
+        "cost_budget_usd": request.cost_budget_usd,
     });
     let _ = save(&format!("the start of follow-up {run_id}"), || {
         start_run(RunStart {
@@ -158,7 +165,16 @@ pub async fn run_follow_up(
     })
     .await;
 
-    let outcome = execute(&state, &request, &run_id).await;
+    let (outcome, cost) = match configured_cost_cap() {
+        Ok(configured) => {
+            let cap = lower_cost_cap(request.cost_budget_usd, configured);
+            let budget = AiCostBudget::new(cap, Arc::default());
+            let work = execute(&state, &request, &run_id);
+            let outcome = with_cost_budget(budget.clone(), work).await;
+            (outcome, budget.used_usd())
+        }
+        Err(error) => (Err(FollowUpRefusal::CannotPublish(error.to_string())), 0.0),
+    };
     let status = match &outcome {
         Ok(()) => RunStatus::Done,
         Err(refusal) => {
@@ -176,10 +192,10 @@ pub async fn run_follow_up(
         }
     };
     let _ = save(&format!("the result of follow-up {run_id}"), || {
-        finish_run(&run_id, 0, 1, 0.0, status)
+        finish_run(&run_id, 0, 1, cost, status)
     })
     .await;
-    outcome
+    (outcome, cost)
 }
 
 async fn execute(

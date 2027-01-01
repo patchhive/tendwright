@@ -208,7 +208,7 @@ pub async fn load_enriched_issue_context(
     reaper: &AgentConfig,
     selected_files: &[String],
     issue_ctx: &str,
-) -> String {
+) -> anyhow::Result<String> {
     let repo_memory_context = match patchhive_product_core::repo_memory::fetch_repo_memory_context(
         http,
         &RepoMemoryContextRequest {
@@ -243,6 +243,9 @@ pub async fn load_enriched_issue_context(
             context
         }
         Err(e) => {
+            // A review that asks the same RepoMemory can't be safe now, so a patch would be paid
+            // for and never published.
+            crate::review::prove_possible(http).await?;
             let _ = tx
                 .send(alog(
                     reaper,
@@ -255,9 +258,9 @@ pub async fn load_enriched_issue_context(
     };
 
     let block = build_repo_memory_block(repo_memory_context.as_ref());
-    if block.is_empty() {
+    Ok(if block.is_empty() {
         issue_ctx.to_string()
     } else {
         format!("{issue_ctx}\n\n{block}")
-    }
+    })
 }

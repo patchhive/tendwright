@@ -16,6 +16,8 @@ export interface MandateScope {
 export interface MandateLimits {
   pr_budget: number;
   cost_budget_cents_per_day: number;
+  /** The most one run may spend on AI. Zero sets no hard limit. */
+  run_cost_limit_cents: number;
   per_owner_open_prs: number;
   cooldown_after_close_days: number;
 }
@@ -87,6 +89,9 @@ export type ConductorTickLifecycle =
   | { state: "completed"; started_at: string; finished_at: string; decisions: ConductorDecision[]; remaining_active_mandates: number }
   | { state: "failed"; started_at: string; failed_at: string; reason: string }
   | { state: "unknown"; raw_state: string; raw_evidence: unknown };
+
+/** The runs that go on now, then the newest. */
+export const inOrder = (ticks: ConductorTickRecord[]) => [...ticks].sort((left, right) => Number(right.lifecycle.state === "running") - Number(left.lifecycle.state === "running") || Date.parse(right.created_at) - Date.parse(left.created_at));
 
 export interface ConductorTickRecord {
   id: string;

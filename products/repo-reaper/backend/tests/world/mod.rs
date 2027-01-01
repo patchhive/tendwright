@@ -71,7 +71,7 @@ pub struct World {
     /// What RepoMemory says: nothing, `lesson` for a guardrail that blocks, or `down`.
     pub memory: &'static str,
     /// RepoMemory goes down once the AI is asked for a patch.
-    pub memory_dies: bool,
+    pub memory_dies_after: &'static str,
     pub gate_down: bool,
     /// The repository that the bot does not administer.
     pub foreign: &'static str,
@@ -157,6 +157,9 @@ pub fn ai(world: &mut World, body: &Value) -> Result<Value, StatusCode> {
         for issue in &issues {
             let title = issue["title"].as_str().unwrap().to_string();
             world.asked.push(("scout", title));
+            if world.memory_dies_after == "scout" {
+                world.memory = "down";
+            }
         }
         let scores = issues
             .iter()
@@ -175,7 +178,7 @@ pub fn ai(world: &mut World, body: &Value) -> Result<Value, StatusCode> {
             _ => "reaper",
         };
         world.asked.push((role, title.clone()));
-        if role == "reaper" && world.memory_dies {
+        if role == world.memory_dies_after {
             world.memory = "down";
         }
         match (role, title.as_str()) {
@@ -275,7 +278,9 @@ pub async fn answer(
         .and_then(|rest| rest.split_once('/'))
     {
         let issue = format!("{repo}#{number}");
-        let title = &world.issues[&repo][number.parse::<usize>().unwrap() - 1].1;
+        // A pull request has comments too, and no title here.
+        let index = number.parse::<usize>().unwrap() - 1;
+        let title = world.issues[&repo].get(index).map_or("", |it| &it.1);
         return Ok(Json(match (part, method == Method::POST) {
             ("timeline", _) if title == "covered" => json!([{ "source": { "issue": {
                 "number": 42, "title": "human fix", "state": "open",
@@ -374,7 +379,7 @@ pub async fn answer(
         _ if rest.ends_with("/reviews") => json!([]),
         _ if rest.starts_with("pulls/") && !world.pull_state.is_empty() => json!({
             "state": world.pull_state, "merged": false, "title": "", "html_url": "", "draft": true,
-            "head": { "sha": "", "ref": "" }, "base": { "ref": "" }, "user": { "login": BOT },
+            "head": { "sha": "", "ref": "reaper/follow-up" }, "base": { "ref": "" }, "user": { "login": BOT },
         }),
         "pulls" if world.list == "down" => return Err(StatusCode::BAD_GATEWAY),
         "pulls" if world.list == "known" => {
@@ -444,6 +449,15 @@ impl Night {
         )
         .await;
         let body = axum::body::to_bytes(answer.into_response().into_body(), usize::MAX).await;
+        String::from_utf8(body.unwrap().to_vec()).unwrap()
+    }
+
+    /// A Dry Stalk, which reads and scores but never writes.
+    pub async fn press_dry_run(&self, repo: &str) -> String {
+        let request = Json(request("direct", repo));
+        let answer = pipeline::dry_run(State(self.state.clone()), Default::default(), request);
+        let body = answer.await.into_response().into_body();
+        let body = axum::body::to_bytes(body, usize::MAX).await;
         String::from_utf8(body.unwrap().to_vec()).unwrap()
     }
 

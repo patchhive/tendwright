@@ -41,6 +41,11 @@ describe("the front page's numbers", () => {
     expect(countStatuses(home())).toEqual({ healthy: 1, degraded: 0, failing: 0, down: 1, unknown: 1 });
   });
 
+  it("names the repository of an approval where nothing is cut short", () => {
+    const approval = { id: "a", product: "repo-reaper", action: "Start a hunt", repository: "acme/calc", created_at: "2026-12-31T11:00:00Z" };
+    expect(needsYou(home({ approvals: [approval] }))[0]).toMatchObject({ title: "Start a hunt, acme/calc", detail: "RepoReaper" });
+  });
+
   it("lists a product that is down and a run that failed today", () => {
     const now = Date.parse("2026-12-31T12:00:00Z");
     const run = { product: "merge-keeper", id: "7", lifecycle_status: "failed", status: "failed", title: "Check", summary: "", repository: "acme/calc", created_at: "2026-12-31T11:00:00Z" };

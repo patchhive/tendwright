@@ -29,6 +29,7 @@ export default function Settings({ reaper }) {
     setMessage("");
     const answer = await act("config", { body: form });
     if (!answer) return;
+    if (answer.error) return setMessage(`Nothing was saved. ${answer.error}.`);
     setForm((current) => ({ ...current, ...Object.fromEntries(SECRET.map(({ key }) => [key, ""])) }));
     setMessage(answer.restart_required ? "The settings are saved. Restart the server, because it reads them when it starts." : "There was nothing to save.");
   }

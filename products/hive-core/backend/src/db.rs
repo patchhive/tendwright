@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, HashMap};
 use once_cell::sync::Lazy;
 use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
 use patchhive_product_core::hivecore_kernel::{
-    evaluate_autonomy, evaluate_resource_admission, AdmissionDecision, AdmissionEvidence,
-    AdmissionRequirements, AiBudgetReservationState, AiSpendEvidence, DrainState,
-    Evidence as KernelEvidence, GithubRateEvidence, OwnerPolitenessEvidence, PauseLifecycle,
-    PauseRecord, PauseTarget, ResourcePolicy, SandboxEvidence, SandboxLeaseState, SmokeAuthority,
-    SmokeProof, WorkOutcomeKind,
+    evaluate_autonomy, evaluate_resource_admission, AdmissionDecision, AdmissionDenial,
+    AdmissionEvidence, AdmissionLimitingLayer, AdmissionRequirements, AiBudgetReservationState,
+    AiSpendEvidence, DrainState, Evidence as KernelEvidence, GithubRateEvidence,
+    OwnerPolitenessEvidence, PauseLifecycle, PauseRecord, PauseTarget, ResourcePolicy,
+    SandboxEvidence, SandboxLeaseState, SmokeAuthority, SmokeProof, WorkOutcomeKind,
 };
 use patchhive_product_core::opt_out_list;
 use patchhive_product_core::repo_policy;
@@ -270,7 +270,11 @@ fn ai_spend_for_day_with_connection(
 ) -> rusqlite::Result<(u64, u64)> {
     let (spent, reserved) = conn.query_row(
         "SELECT
-           COALESCE(SUM(CASE WHEN state_kind = 'committed' THEN actual_cents ELSE 0 END), 0),
+           COALESCE(SUM(CASE state_kind
+             WHEN 'committed' THEN actual_cents
+             -- Nobody said what it cost, so it counts in full until someone does.
+             WHEN 'expired' THEN reserved_cents
+             ELSE 0 END), 0),
            COALESCE(SUM(CASE WHEN state_kind = 'reserved' THEN reserved_cents ELSE 0 END), 0)
          FROM hive_core_ai_budget_reservations
          WHERE day = ?1 AND (?2 IS NULL OR mandate_id = ?2)",
@@ -310,21 +314,37 @@ fn sandbox_slots_in_use_with_connection(conn: &Connection) -> rusqlite::Result<u
     checked_u32(0, count, "sandbox slots in use")
 }
 
+/// Why a work item gets no second claim while its first one holds.
+pub const ALREADY_RUNNING: &str = "This work item is already running.";
+
 #[derive(Debug, Clone)]
 pub struct WorkResourceClaim {
     pub ai_reservation_id: String,
+    pub reserved_ai_cents: u64,
     pub sandbox_lease_id: String,
     pub admission: AdmissionDecision,
     pub evidence: AdmissionEvidence,
 }
 
+/// Reserve what a piece of work may use. `approved_ai_cents` is the limit inside an approved
+/// request, which is reserved as it stands because the request cannot change any more.
 pub fn claim_work_resources(
     item: &WorkItem,
     github_rate: KernelEvidence<GithubRateEvidence>,
-    estimated_ai_cents: u64,
+    approved_ai_cents: Option<u64>,
     lease_seconds: u32,
 ) -> rusqlite::Result<Result<WorkResourceClaim, (AdmissionDecision, AdmissionEvidence)>> {
-    let mut conn = connect()?;
+    let conn = &mut *connect()?;
+    claim_work_resources_with(conn, item, github_rate, approved_ai_cents, lease_seconds)
+}
+
+fn claim_work_resources_with(
+    conn: &mut Connection,
+    item: &WorkItem,
+    github_rate: KernelEvidence<GithubRateEvidence>,
+    approved_ai_cents: Option<u64>,
+    lease_seconds: u32,
+) -> rusqlite::Result<Result<WorkResourceClaim, (AdmissionDecision, AdmissionEvidence)>> {
     let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     expire_work_resources(&transaction)?;
     let policy = load_resource_policy(&transaction)?;
@@ -396,7 +416,16 @@ pub fn claim_work_resources(
             observed_at: now.clone(),
         },
     };
-    let admission = evaluate_resource_admission(
+    let reserved_ai_cents = approved_ai_cents
+        .or_else(|| mandate.as_ref()?.config.limits.run_limit_cents())
+        .unwrap_or(crate::verdict::ESTIMATED_AI_CENTS);
+    let already_running: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM hive_core_ai_budget_reservations
+         WHERE work_item_id = ?1 AND state_kind = 'reserved')",
+        [&item.id],
+        |row| row.get(0),
+    )?;
+    let mut admission = evaluate_resource_admission(
         &evidence,
         AdmissionRequirements {
             github_rate: true,
@@ -410,9 +439,18 @@ pub fn claim_work_resources(
                 .starts_with("maintainer_"),
         },
         policy.github_min_remaining,
-        estimated_ai_cents,
+        reserved_ai_cents,
         now.clone(),
     );
+    // A second claim would take over the sandbox slot of the work that is still running.
+    if already_running {
+        admission = AdmissionDecision::Denied {
+            denial: AdmissionDenial {
+                limiting_layers: vec![AdmissionLimitingLayer::Sandbox],
+                reasons: vec![ALREADY_RUNNING.into()],
+            },
+        };
+    }
     if matches!(admission, AdmissionDecision::Denied { .. }) {
         transaction.commit()?;
         return Ok(Err((admission, evidence)));
@@ -433,7 +471,7 @@ pub fn claim_work_resources(
             ai_reservation_id,
             item.id,
             item.proposal.mandate_id,
-            i64::try_from(estimated_ai_cents).map_err(integer_conversion_error)?,
+            i64::try_from(reserved_ai_cents).map_err(integer_conversion_error)?,
             ai_lifecycle.kind(),
             json_string(&ai_lifecycle)?,
             day,
@@ -462,6 +500,7 @@ pub fn claim_work_resources(
     transaction.commit()?;
     Ok(Ok(WorkResourceClaim {
         ai_reservation_id,
+        reserved_ai_cents,
         sandbox_lease_id,
         admission,
         evidence,
@@ -1611,6 +1650,7 @@ fn ingest_findings_with_connection(
     Ok(IngestFindingsOutcome { results })
 }
 
+/// Every finding behind the newest `limit` work items, so that none of them seems to have none.
 pub fn finding_receipts(limit: u32) -> rusqlite::Result<Vec<FindingReceipt>> {
     let conn = connect()?;
     load_finding_receipts(&conn, limit.clamp(1, 500))
@@ -1622,8 +1662,10 @@ fn load_finding_receipts(conn: &Connection, limit: u32) -> rusqlite::Result<Vec<
         SELECT source_fingerprint, product_slug, run_id, finding_id, mandate_id,
                work_item_id, work_fingerprint, finding_fingerprint, finding_json, ingested_at
         FROM hive_core_finding_receipts
+        WHERE work_item_id IN (
+          SELECT id FROM hive_core_work_items ORDER BY updated_at DESC, id DESC LIMIT ?1
+        )
         ORDER BY ingested_at DESC, source_fingerprint DESC
-        LIMIT ?1
         "#,
     )?;
     let rows = statement.query_map([limit], finding_receipt_from_row)?;
@@ -1673,10 +1715,7 @@ fn handoff_edges(
             from_product: key.0.clone(),
             to_product: key.1.clone(),
             work_items: 0,
-            active_work_items: 0,
-            delivered: 0,
-            failed: 0,
-            last_delivered_at: None,
+            by_state: BTreeMap::new(),
             last_observed_at: receipt.ingested_at.clone(),
         });
         if receipt.ingested_at > edge.last_observed_at {
@@ -1686,14 +1725,8 @@ fn handoff_edges(
             continue;
         }
         edge.work_items += 1;
-        edge.active_work_items += u32::from(!item.lifecycle.is_terminal());
-        edge.failed += u32::from(matches!(item.lifecycle, WorkLifecycle::Failed { .. }));
-        if let Some(at) = item.lifecycle.delivered_at() {
-            edge.delivered += 1;
-            if edge.last_delivered_at.as_deref() < Some(at) {
-                edge.last_delivered_at = Some(at.to_owned());
-            }
-        }
+        let state = item.lifecycle.kind().to_owned();
+        *edge.by_state.entry(state).or_default() += 1;
     }
     edges.into_values().collect()
 }
@@ -5635,6 +5668,71 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_run_reserves_its_hard_limit_and_keeps_to_the_day() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db should open");
+        init_schema(&conn).expect("schema should initialize");
+        let mandate = mandate_config("limit", MandateAutonomy::Act);
+        let mandate = create_mandate_with_connection(&conn, mandate).unwrap();
+        let mut claim = |subject: &str, day: u64, run: u64, approved: Option<u64>| {
+            let mut limits = mandate.config.clone();
+            limits.limits.cost_budget_cents_per_day = day;
+            limits.limits.run_cost_limit_cents = run;
+            conn.execute(
+                "UPDATE hive_core_mandates SET config_json = ?1",
+                [json_string(&limits).unwrap()],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE hive_core_sandbox_leases SET state_kind = 'released'",
+                [],
+            )
+            .unwrap();
+            let mut proposal = work_proposal("repo-reaper");
+            proposal.mandate_id = Some(mandate.id.clone());
+            proposal.identity.subject_ref = subject.into();
+            let item = match propose_work_with_connection(&mut conn, proposal).unwrap() {
+                ProposeWorkOutcome::Created { item, .. }
+                | ProposeWorkOutcome::Deduplicated { item, .. } => item,
+            };
+            let rate = KernelEvidence::Observed {
+                value: super::GithubRateEvidence {
+                    limit: 5000,
+                    remaining: 5000,
+                    reset_at: now_rfc3339(),
+                },
+                observed_at: now_rfc3339(),
+            };
+            super::claim_work_resources_with(&mut conn, &item, rate, approved, 900)
+                .unwrap()
+                .map(|claim| claim.reserved_ai_cents)
+                .map_err(|(decision, _)| format!("{decision:?}"))
+        };
+        // No budget for today means no run, and never a run without a limit.
+        assert!(claim("issue:1", 0, 200, None).is_err());
+        assert_eq!(claim("issue:1", 500, 200, None), Ok(200));
+        let again = claim("issue:1", 500, 200, None).unwrap_err();
+        assert!(again.contains("already running"), "{again}");
+        // Two runs at once: each has its own 200 cents, and the third no longer fits.
+        assert_eq!(claim("issue:2", 500, 200, None), Ok(200));
+        assert!(claim("issue:3", 500, 200, None).is_err());
+        // What was approved is what is reserved, whatever the mandate says now.
+        assert_eq!(claim("issue:3", 500, 200, Some(50)), Ok(50));
+        // Without a hard limit an estimate is reserved.
+        let estimate = crate::verdict::ESTIMATED_AI_CENTS;
+        assert_eq!(claim("issue:4", 1_000, 0, None), Ok(estimate));
+        // Nobody knows what an expired run spent, so all of its limit still counts.
+        let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        conn.execute(
+            "UPDATE hive_core_ai_budget_reservations SET state_kind = 'expired'
+             WHERE reserved_cents = 50",
+            [],
+        )
+        .unwrap();
+        let (spent, reserved) = super::ai_spend_for_day_with_connection(&conn, &day, None).unwrap();
+        assert_eq!((spent, reserved), (50, 400 + estimate));
+    }
+
     fn mandate_config(name: &str, autonomy: MandateAutonomy) -> MandateConfig {
         MandateConfig {
             name: name.into(),
@@ -5652,6 +5750,7 @@ mod tests {
             limits: MandateLimits {
                 pr_budget: 3,
                 cost_budget_cents_per_day: 500,
+                run_cost_limit_cents: 200,
                 per_owner_open_prs: 1,
                 cooldown_after_close_days: 14,
             },
@@ -5853,7 +5952,7 @@ mod tests {
     }
 
     #[test]
-    fn a_handoff_is_counted_once_and_only_when_the_work_arrived() {
+    fn each_handed_over_item_counts_in_exactly_one_state() {
         let mut conn = Connection::open_in_memory().expect("in-memory db should open");
         init_schema(&conn).expect("schema should initialize");
         let found = [
@@ -5870,21 +5969,23 @@ mod tests {
             });
             handoff_edges(receipts, &items.collect())
         };
-        let waiting = edges(&conn, None);
         // Nothing is invented for TrustGate or HiveCore, which RepoReaper only usually asks.
-        assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0].to_product, "repo-reaper");
-        assert_eq!((waiting[0].work_items, waiting[0].delivered), (1, 0));
-        assert_eq!(waiting[0].last_delivered_at, None);
-
-        let at = "2027-01-01T05:00:00Z";
-        let sent = WorkLifecycle::Completed {
-            outcome: "completed".into(),
-            completed_at: at.into(),
+        let found = edges(&conn, None);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].to_product, "repo-reaper");
+        let failed = WorkLifecycle::Failed {
+            reason: "timeout".into(),
+            failed_at: "2027-01-01T05:00:00Z".into(),
+            retryable: true,
+            next_attempt_at: None,
         };
-        let sent = edges(&conn, Some(sent));
-        assert_eq!((sent[0].delivered, sent[0].failed), (1, 0));
-        assert_eq!(sent[0].last_delivered_at.as_deref(), Some(at));
+        for (state, edges) in [
+            ("discovered", found),
+            ("failed", edges(&conn, Some(failed))),
+        ] {
+            assert_eq!(edges[0].work_items, 1);
+            assert_eq!(edges[0].by_state, [(state.to_owned(), 1)].into());
+        }
     }
 
     #[test]

@@ -20,7 +20,10 @@ use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 use crate::active_run::{ActiveRun, ActiveRunGuard, STOPPED};
-use crate::agents::{agent_dry_run_analysis, agent_score_issues, with_cost_budget, AiCostBudget};
+use crate::agents::{
+    agent_dry_run_analysis, agent_score_issues, configured_cost_cap, lower_cost_cap,
+    with_cost_budget, AiCostBudget,
+};
 use crate::db::{
     finish_run, get_lifetime_cost, record_run_artifact, save, save_dry_stalk_run, start_run,
     wait_for_conn, RunArtifactInput, RunStart, RunStatus,
@@ -130,20 +133,23 @@ fn default_retry_count() -> usize {
     3
 }
 
-fn cfg(k: &str) -> String {
-    std::env::var(k).unwrap_or_default()
+/// The budget of a run, from its request and the settings. Settings that can't be read refuse it.
+async fn held_to(
+    requested: f64,
+    tx: &mpsc::Sender<Result<Event, Infallible>>,
+) -> Result<f64, String> {
+    match configured_cost_cap() {
+        Ok(configured) => Ok(lower_cost_cap(requested, configured)),
+        Err(error) => {
+            let reason = format!("Nothing was started, because {error}.");
+            ending::refuse(tx, ending::REFUSED, &reason).await;
+            Err(reason)
+        }
+    }
 }
 
-fn effective_cost_budget(requested: f64, configured_ceiling: f64) -> f64 {
-    let requested = (requested.is_finite() && requested > 0.0).then_some(requested);
-    let configured =
-        (configured_ceiling.is_finite() && configured_ceiling > 0.0).then_some(configured_ceiling);
-    match (requested, configured) {
-        (Some(requested), Some(configured)) => requested.min(configured),
-        (Some(requested), None) => requested,
-        (None, Some(configured)) => configured,
-        (None, None) => 0.0,
-    }
+fn cfg(k: &str) -> String {
+    std::env::var(k).unwrap_or_default()
 }
 
 pub(crate) fn persist_run_phase(run_id: &str, phase: &str, message: &str) {
@@ -1002,10 +1008,7 @@ pub async fn execute_dry_run(
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let run_cost = Arc::new(AtomicI64::new(0));
     // What is saved about the run has the budget that holds.
-    req.cost_budget_usd = effective_cost_budget(
-        req.cost_budget_usd,
-        cfg("COST_BUDGET_USD").parse().unwrap_or(0.0),
-    );
+    req.cost_budget_usd = held_to(req.cost_budget_usd, &tx).await?;
     let ai_budget = AiCostBudget::new(req.cost_budget_usd, run_cost.clone());
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
     begin_run(
@@ -1245,10 +1248,7 @@ pub async fn execute_run(
 
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let run_cost = Arc::new(AtomicI64::new(0));
-    let budget = effective_cost_budget(
-        req.cost_budget_usd,
-        cfg("COST_BUDGET_USD").parse().unwrap_or(0.0),
-    );
+    let budget = held_to(req.cost_budget_usd, &tx).await?;
     // What is saved about the run has the budget that holds.
     req.cost_budget_usd = budget;
     let ai_budget = AiCostBudget::new(budget, run_cost.clone());
@@ -1432,22 +1432,12 @@ fn normalized_run_request(mut request: RunRequest) -> RunRequest {
 mod tests {
     use super::{
         claim_active_run, classify_write_eligibility, discovery_query,
-        discovery_repository_search_limit, effective_cost_budget, repository_noun, ActiveRunGuard,
-        RunRequest,
+        discovery_repository_search_limit, repository_noun, ActiveRunGuard, RunRequest,
     };
     use crate::active_run::ActiveRun;
     use patchhive_product_core::contract::TargetSelectionMode;
     use serde_json::json;
     use std::sync::Arc;
-
-    #[test]
-    fn configured_cost_budget_is_a_hard_ceiling() {
-        assert_eq!(effective_cost_budget(5.0, 1.0), 1.0);
-        assert_eq!(effective_cost_budget(0.25, 1.0), 0.25);
-        assert_eq!(effective_cost_budget(0.25, 0.0), 0.25);
-        assert_eq!(effective_cost_budget(0.0, 1.0), 1.0);
-        assert_eq!(effective_cost_budget(0.0, 0.0), 0.0);
-    }
 
     #[tokio::test]
     async fn contended_claim_reports_the_refusal_on_the_run_stream() {

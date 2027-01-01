@@ -11,10 +11,31 @@ use crate::{
     models::DispatchActionResponse,
     pipeline::{dispatch::dispatch_with_approval, governance::observe_github_rate},
     state::AppState,
-    verdict::{self, ESTIMATED_AI_CENTS},
+    verdict,
 };
 
 const WORK_LEASE_SECONDS: u32 = 900;
+
+/// The field of a request that holds its hard limit on AI spending, in dollars.
+const COST_LIMIT: &str = "cost_budget_usd";
+
+/// The actions that use AI and stop at a limit that comes with the request.
+fn takes_cost_limit(product: &str, action: &str) -> bool {
+    product == "repo-reaper" && matches!(action, "run" | "dry_run" | "maintainer_follow_up")
+}
+
+/// Put the limit in the request. A product that could ignore it does not get one.
+fn hold_to(input: &mut Value, product: &str, action: &str, limit_cents: u64) {
+    if let (true, Some(input)) = (takes_cost_limit(product, action), input.as_object_mut()) {
+        input.insert(COST_LIMIT.into(), (limit_cents as f64 / 100.0).into());
+    }
+}
+
+/// The limit inside a request that someone approved.
+pub fn approved_limit_cents(payload: &Value) -> Option<u64> {
+    let dollars = payload[COST_LIMIT].as_f64()?;
+    (dollars.is_finite() && dollars > 0.0).then(|| (dollars * 100.0).round().max(1.0) as u64)
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkCycleReport {
@@ -130,35 +151,34 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
     }
 
     let github_rate = observe_github_rate(state, crate::models::now_rfc3339()).await;
-    let resources =
-        match db::claim_work_resources(item, github_rate, ESTIMATED_AI_CENTS, WORK_LEASE_SECONDS) {
-            Ok(Ok(resources)) => resources,
-            Ok(Err((admission, evidence))) => {
-                let reason = format!(
-                    "Resource admission denied: {}",
-                    admission_reason(&admission)
-                );
-                let now = chrono::Utc::now();
-                return settle_claim(
-                    &claim,
-                    WorkLifecycle::Blocked {
-                        reason: reason.clone(),
-                        blocked_at: now.to_rfc3339(),
-                        retryable: true,
-                        next_attempt_at: Some((now + chrono::Duration::minutes(5)).to_rfc3339()),
-                    },
-                    "blocked",
-                    json!({"reason": reason, "admission": admission, "evidence": evidence}),
-                );
-            }
-            Err(error) => {
-                return settle_blocked(
-                    &claim,
-                    &format!("Resource admission could not be evaluated: {error}"),
-                    true,
-                )
-            }
-        };
+    let resources = match db::claim_work_resources(item, github_rate, None, WORK_LEASE_SECONDS) {
+        Ok(Ok(resources)) => resources,
+        Ok(Err((admission, evidence))) => {
+            let reason = format!(
+                "Resource admission denied: {}",
+                admission_reason(&admission)
+            );
+            let now = chrono::Utc::now();
+            return settle_claim(
+                &claim,
+                WorkLifecycle::Blocked {
+                    reason: reason.clone(),
+                    blocked_at: now.to_rfc3339(),
+                    retryable: true,
+                    next_attempt_at: Some((now + chrono::Duration::minutes(5)).to_rfc3339()),
+                },
+                "blocked",
+                json!({"reason": reason, "admission": admission, "evidence": evidence}),
+            );
+        }
+        Err(error) => {
+            return settle_blocked(
+                &claim,
+                &format!("Resource admission could not be evaluated: {error}"),
+                true,
+            )
+        }
+    };
 
     let mut action_id = item.proposal.proposed_dispatch.action_id.clone();
     if autonomy.effective == AutonomyLevel::Propose
@@ -184,9 +204,9 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
                     ) {
                         Ok(true) => {}
                         Ok(false) => break,
+                        // The lease holds for a while, so the next round may still renew it.
                         Err(error) => {
                             tracing::error!(work_item_id = %heartbeat_work_item_id, %error, "could not renew work resource lease");
-                            break;
                         }
                     }
                 }
@@ -201,6 +221,17 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
         input.insert(
             "hivecore_mandate_id".into(),
             serde_json::Value::String(mandate_id.clone()),
+        );
+    }
+    let has_hard_limit = mandate
+        .as_ref()
+        .is_some_and(|mandate| mandate.config.limits.run_limit_cents().is_some());
+    if has_hard_limit {
+        hold_to(
+            &mut dispatch_input,
+            &item.proposal.proposed_dispatch.product_slug,
+            &action_id,
+            resources.reserved_ai_cents,
         );
     }
     // What is approved is this issue, not whichever one the product likes best.
@@ -240,7 +271,7 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
             )
         }
         Ok(DispatchActionResponse::Dispatched { event, .. }) => {
-            let charged = verdict::charged_cents(&event);
+            let charged = verdict::charged_cents(&event, resources.reserved_ai_cents);
             let _ = db::settle_work_resources(&resources, charged, "Dispatch settled");
             let lifecycle = verdict::lifecycle(&action_id, &event);
             let settled = match lifecycle.kind() {
@@ -260,9 +291,10 @@ async fn execute_claim(state: &AppState, claim: WorkClaim) -> WorkSettlement {
             persistence_errors,
             ..
         }) => {
+            let charged = verdict::charged_cents(&event, resources.reserved_ai_cents);
             let _ = db::settle_work_resources(
                 &resources,
-                None,
+                charged,
                 "Dispatch persistence outcome uncertain",
             );
             settle_failed(
@@ -363,4 +395,41 @@ pub fn start_background_loop() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_approved_limit_is_read_from_the_exact_request() {
+        for (limit, cents) in [
+            (json!(2.5), Some(250)),
+            (json!(0.001), Some(1)),
+            (json!(0), None),
+            (json!("2"), None),
+            (Value::Null, None),
+        ] {
+            assert_eq!(approved_limit_cents(&json!({COST_LIMIT: limit})), cents);
+        }
+        for action in ["run", "dry_run", "maintainer_follow_up"] {
+            let mut input = json!({});
+            hold_to(&mut input, "repo-reaper", action, 250);
+            assert_eq!(approved_limit_cents(&input), Some(250), "{action}");
+        }
+        let mut scan = json!({});
+        hold_to(&mut scan, "signal-hive", "run", 250);
+        assert_eq!(scan, json!({}));
+    }
+
+    #[test]
+    fn a_mandate_from_before_the_limit_gets_one() {
+        let old = json!({"pr_budget": 3, "cost_budget_cents_per_day": 500, "per_owner_open_prs": 1, "cooldown_after_close_days": 14});
+        let mut limits: crate::conductor::MandateLimits = serde_json::from_value(old).unwrap();
+        assert_eq!(limits.run_limit_cents(), Some(100));
+        limits.cost_budget_cents_per_day = 30;
+        assert_eq!(limits.run_limit_cents(), Some(30));
+        limits.run_cost_limit_cents = 0;
+        assert_eq!(limits.run_limit_cents(), None);
+    }
 }

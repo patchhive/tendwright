@@ -1,5 +1,5 @@
 use crate::active_run::ActiveRunGuard;
-use crate::agents::{agent_score_issues, with_cost_budget, AiCostBudget};
+use crate::agents::{agent_score_issues, configured_cost_cap, with_cost_budget, AiCostBudget};
 use crate::db::{
     delete_product_schedule, finish_run, get_product_schedule, list_product_schedules,
     record_product_schedule_result, save, save_product_schedule, start_run, wait_for_conn,
@@ -385,6 +385,7 @@ fn maintainer_follow_up_request<'a>(
                     issue_title: issue["title"].as_str().unwrap_or("").to_string(),
                     comment_body: comment["body"].as_str().unwrap_or("").to_string(),
                     comment_author: comment["user"]["login"].as_str()?.to_string(),
+                    cost_budget_usd: 0.0,
                 },
                 comment["author_association"].as_str(),
                 None,
@@ -400,6 +401,7 @@ fn maintainer_follow_up_request<'a>(
                     issue_title: pull_request["title"].as_str().unwrap_or("").to_string(),
                     comment_body: review["body"].as_str().unwrap_or("").to_string(),
                     comment_author: review["user"]["login"].as_str()?.to_string(),
+                    cost_budget_usd: 0.0,
                 },
                 review["author_association"].as_str(),
                 review["state"].as_str(),
@@ -415,6 +417,7 @@ fn maintainer_follow_up_request<'a>(
                     issue_title: pull_request["title"].as_str().unwrap_or("").to_string(),
                     comment_body: comment["body"].as_str().unwrap_or("").to_string(),
                     comment_author: comment["user"]["login"].as_str()?.to_string(),
+                    cost_budget_usd: 0.0,
                 },
                 comment["author_association"].as_str(),
                 None,
@@ -526,10 +529,13 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         "status": "queued", "fixability_score": 0, "fixability_reason": "awaiting Scout scoring",
     });
 
-    let cost_budget = std::env::var("COST_BUDGET_USD")
-        .ok()
-        .and_then(|value| value.parse::<f64>().ok())
-        .unwrap_or(0.0);
+    let cost_budget = match configured_cost_cap() {
+        Ok(cap) => cap,
+        Err(error) => {
+            tracing::warn!(repo, %error, "RepoReaper webhook issue held because its cost cap can't be read");
+            return;
+        }
+    };
     let run_cost = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
     let ai_budget = AiCostBudget::new(cost_budget, run_cost.clone());
     let mut scored_issues = vec![iss];

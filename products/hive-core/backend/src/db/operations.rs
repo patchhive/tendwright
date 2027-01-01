@@ -152,23 +152,27 @@ pub(super) fn settle_work(
 /// Settle the budget and the sandbox that a crash left reserved for this work, if any.
 pub fn charge_abandoned_work(
     work_item_id: &str,
-    cents: Option<u64>,
+    cents: impl Fn(u64) -> Option<u64>,
     reason: &str,
 ) -> rusqlite::Result<()> {
-    let sql = "SELECT ai.id, COALESCE(sandbox.id, '') FROM hive_core_ai_budget_reservations ai
+    let sql = "SELECT ai.id, COALESCE(sandbox.id, ''), ai.reserved_cents FROM hive_core_ai_budget_reservations ai
          LEFT JOIN hive_core_sandbox_leases sandbox ON sandbox.work_item_id = ai.work_item_id
          WHERE ai.work_item_id = ?1 AND ai.state_kind IN ('reserved', 'expired')
          ORDER BY ai.created_at DESC";
     let mut conn = connect()?;
     let found = conn
         .query_row(sql, [work_item_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, u32>(2)?,
+            ))
         })
         .optional()?;
-    let Some((ai, sandbox)) = found else {
+    let Some((ai, sandbox, reserved)) = found else {
         return Ok(());
     };
-    super::settle_resources(&mut conn, &ai, &sandbox, cents, reason)
+    super::settle_resources(&mut conn, &ai, &sandbox, cents(u64::from(reserved)), reason)
 }
 
 #[cfg(test)]

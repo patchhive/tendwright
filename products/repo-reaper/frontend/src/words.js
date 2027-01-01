@@ -69,6 +69,7 @@ const REASONS = {
   suite_policy_blocked: "Blocked by the suite's policy.",
   suite_policy_unavailable: "The suite's policy could not be read.",
   trust_gate_blocked: "The release review blocked the patch.",
+  review_unavailable: "No patch was written, because the release review could not run.",
   trust_gate_unavailable: "The release review could not run.",
   watch_mode_disabled: "Watch mode is off.",
 };

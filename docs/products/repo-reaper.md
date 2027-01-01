@@ -211,7 +211,7 @@ branch from its fork and frees the slot. Until GitHub answers, the slot stays ta
 | `labels` | string[] | `["bug"]` | GitHub issue labels to filter by |
 | `concurrency` | u32 | `3` | Max concurrent fix jobs |
 | `retry_count` | u32 | `2` | Patch/test retry attempts per issue |
-| `cost_budget_usd` | f64 | `0.0` | Run cost cap (0 = uncapped) |
+| `cost_budget_usd` | f64 | `0.0` | Run cost cap (0 = the configured one). HiveCore sets it to what a mandate reserved for the run. |
 
 ### Repo Filters (via API)
 
@@ -260,12 +260,12 @@ Run history keeps these modes visible:
 - **Sandboxed execution**: Docker sandbox with `--network none`, `--cap-drop ALL`, `--pids-limit 256`, `--memory 2g`, `--cpus 2`
 - **Host execution**: requires two env vars (`REAPER_ENABLE_UNTRUSTED_TESTS=true` + `REAPER_ALLOW_HOST_TESTS=true`)
 - **Test timeout**: configurable via `REAPER_TEST_TIMEOUT_SECONDS` (default: 600s)
-- **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work. A Dry Stalk keeps to the same budget.
+- **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work. A call that fails keeps its reservation. A Dry Stalk and a follow-up on a pull request keep to the same budget, and their cost is saved. `$5` means 5. Any other text that is no amount is refused when it is saved, and a run refuses to start with it. The amounts are estimates, except where the provider reports the charge.
 - **Concurrency limiting**: Semaphore-based; configurable per run
 - **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
 - **Release review**: every generated diff needs an explicit `safe` recommendation immediately before publication. A configured TrustGate gives it, and if TrustGate is unreachable or answers anything else, the attempt is held. Without a TrustGate, RepoReaper runs the same engine itself, with rules saved through `/review-rules`. It keeps each review, and passes RepoMemory's lessons in when RepoMemory is configured.
-- **Readiness before spending**: a run, a scheduled run, a new-issue webhook and a follow-up first prove that a patch could be published: the review works, GitHub accepts the write token, `BOT_GITHUB_EMAIL` is set and a Judge, a Reaper and a Smith exist. If not, no AI is asked and no comment or fork appears.
+- **Readiness before spending**: a run, a scheduled run, a new-issue webhook and a follow-up first prove that a patch could be published: the review works, GitHub accepts the write token, `BOT_GITHUB_EMAIL` is set and a Judge, a Reaper and a Smith exist. If not, no AI is asked and no comment or fork appears. The review is proven again before each patch is paid for, so a TrustGate or RepoMemory that stops during a run leaves the remaining issues held (`review_unavailable`).
 - **Pull request limit**: without HiveCore, one owner gets at most `REAPER_MAX_OPEN_PRS_PER_OWNER` open pull requests (default 3). It is counted before any AI call and again before publication. Before refusing, RepoReaper asks GitHub whether one was closed or merged, and no answer frees no place.
 - **Existing PR guard**: before starting patch generation, RepoReaper checks the
   GitHub issue timeline for open pull requests already linked to the issue. If

@@ -160,6 +160,7 @@ fn public_hold_reason(reason: &str) -> String {
         "repository_policy_blocked" => "The owner opted out, this install's policy blocks the repository, or there is no recent opt-out list.".to_string(),
         "suite_policy_unavailable" => "HiveCore policy was configured but unavailable, so RepoReaper failed closed before repository automation.".to_string(),
         "pr_budget_denied" => "HiveCore denied PR capacity because a product or suite budget is full.".to_string(),
+        REVIEW_UNAVAILABLE => "The review that every patch needs was not possible, so RepoReaper wrote no patch.".to_string(),
         "pr_limit_reached" => "This owner already has as many open pull requests from RepoReaper as this install allows.".to_string(),
         "pr_budget_unavailable" => "HiveCore PR budgeting was configured but unavailable, so RepoReaper did not open an unbudgeted pull request.".to_string(),
         other => format!("RepoReaper held this issue before PR delivery: {other}."),
@@ -265,6 +266,31 @@ async fn update_issue_status_comment(
             scope.issue_num
         );
     }
+}
+
+const REVIEW_UNAVAILABLE: &str = "review_unavailable";
+
+/// End an attempt before its patch is paid for, because no patch could be published now.
+async fn hold_without_review(
+    run_id: &str,
+    attempt_id: &str,
+    finisher: &AttemptFinisher<'_>,
+    cost: f64,
+    error: anyhow::Error,
+) {
+    let detail = format!("No patch was written, because no review is possible now: {error:#}");
+    artifact(
+        run_id,
+        attempt_id,
+        "policy",
+        "review.unavailable",
+        "blocked",
+        &detail,
+        json!({}),
+    );
+    finisher
+        .skipped_with_error(REVIEW_UNAVAILABLE, Some(&detail), cost, None, 0)
+        .await;
 }
 
 /// Whether somebody already works on the issue.
@@ -471,6 +497,14 @@ async fn work_on(job: FixIssueJob) {
         .as_ref()
         .map(|decision| decision.trusted)
         .unwrap_or(false);
+
+    // The review may have stopped since the run began, and a patch costs money.
+    if let Err(error) = crate::review::prove_possible(&http).await {
+        if start().await {
+            hold_without_review(&params.run_id, &attempt_id, &attempt_finisher, cost, error).await;
+        }
+        return;
+    }
 
     let place = match crate::pr_limit::claim(&http, &scope.repo).await {
         Ok(place) => place,
@@ -701,6 +735,21 @@ async fn work_on(job: FixIssueJob) {
         &issue_ctx,
     )
     .await;
+    let enriched_issue_ctx = match enriched_issue_ctx {
+        Ok(context) => context,
+        Err(error) => {
+            update_issue_status_comment(
+                &http,
+                &issue,
+                &scope,
+                &bot_token,
+                issue_comment_held(&issue, &params.run_id, &attempt_id, REVIEW_UNAVAILABLE),
+            )
+            .await;
+            hold_without_review(&params.run_id, &attempt_id, &attempt_finisher, cost, error).await;
+            return;
+        }
+    };
 
     if stopped(cost, None, 0).await {
         return;

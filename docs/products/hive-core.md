@@ -209,6 +209,7 @@ Operator / Frontend
 - **A restart or a lost answer hides nothing:** every action is saved before it is sent, and carries its id to the product in `X-PatchHive-Operation-Id`. After a restart, an action that was on its way is `uncertain`. HiveCore then asks RepoReaper every 10 seconds how it ended, at `GET /runs/by-operation/{id}`, and settles the action, its approval, its work and its suite run. Until then the work is `dispatched` without a run. A run that RepoReaper never started is refused after 10 minutes, and goes back in the queue. After 8 days without an answer, the work fails.
 - **One pull request, one slot, one outcome:** only HiveCore frees the slot of a closed or merged pull request, and it saves the outcome, the work and the lesson for FailGuard in the same transaction. A lesson that FailGuard could not take is sent again, up to 20 times.
 - **An approval is for one issue:** work on `issue:7` tells RepoReaper to work on issue 7 and no other.
+- **A run has a hard limit on AI spending:** a mandate's `run_cost_limit_cents` (default 100) is reserved in the daily budgets of the mandate and the suite before a run starts, and RepoReaper gets it as `cost_budget_usd`. The limit of a run is never more than the budget of the day, and a run that does not fit in what is left of the day waits. Work that goes on at the same time has its own reservation. A run whose cost is not known, because it was interrupted or its reservation expired, counts as its whole limit. An approval carries the limit it was given. Zero sets no hard limit: an estimate of 100 cents is reserved, and the run can exceed it. Work that an operator sends to a product without a work item reserves nothing.
 - **Mandates are standing intent, not runs:** canonical SQLite records preserve requested autonomy, bounded discovery scope, budgets, politeness, lifecycle, and revision. Durable smoke tiers automatically demote requested autonomy to the highest earned level.
 - **Conductor ticks are durable, single-writer, and capacity-aware:** operator and background ticks claim a SQLite lease, consider a bounded active-mandate set, dispatch admitted SignalHive discovery, ingest concrete receipts, and feed RepoReaper work to the leased executor. PR headroom, GitHub rate, spend, sandbox, owner-politeness, pause, and reputation evidence defer or fail closed when unavailable or exhausted.
 - **Release handoff is enforced:** RepoReaper requires an explicit safe TrustGate review in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
@@ -271,7 +272,7 @@ canonical policy store; see
 | `GET` / `POST` | `/conductor/ticks` | Operator API key | Read tick history or run one resource-gated discovery and handoff tick |
 | `GET` | `/work-items` | Operator API key | List concrete deduplicated repository work |
 | `POST` | `/work-items/proposals` | Operator API key | Record one concrete proposal without dispatching it |
-| `GET` | `/work-items/findings` | Operator API key / Service token | Read durable product-finding receipts |
+| `GET` | `/work-items/findings` | Operator API key / Service token | Read the durable product-finding receipts of the listed work items |
 | `POST` | `/work-items/findings` | Operator API key / Service token | Atomically ingest up to 100 concrete product findings |
 | `GET` | `/work-items/:id` | Operator API key | Read one work item with its finding receipts |
 | `GET` | `/engagements` | Operator API key | Read signed maintainer-message receipts and decisions |
@@ -281,7 +282,7 @@ canonical policy store; see
 | `POST` | `/webhooks/github/engagements` | Public, signed | Ingest supported GitHub maintainer-message deliveries |
 | `GET` | `/home` | Operator API key | One small answer for the front page and the sidebar: product status, counts, the jobs that run at that moment, waiting approvals, recent runs, the suite pause and the emergency stop. A dispatch whose run is known is left out, so that work is counted once. A part that could not be read is null |
 | `GET` | `/events` | Operator API key | Read the unified durable work, dispatch, and outcome ledger |
-| `GET` | `/blast-radius/:slug` | Operator API key | Read the handoffs of one product from the work ledger: work items, delivered, failed, active and the last delivery |
+| `GET` | `/blast-radius/:slug` | Operator API key | Read the handoffs of one product from the work ledger. `by_state` counts each work item in exactly one state, so it adds up to `work_items` |
 | `GET` | `/governance` | Operator API key | Read topology, pause, smoke, resource, rate, and reputation evidence, and the most that automatic work may do right now (`earned_autonomy`) |
 | `PUT` | `/governance/resources` | Operator API key | Save suite resource admission limits |
 | `POST` | `/governance/pause` | Operator API key | Create or update durable suite/product/mandate/repository pause authority |
