@@ -31,9 +31,9 @@ The desired first-run flow:
 
 The backend has existed for some time: launcher status, per-product credential
 requirements, pairing, fleet launch, per-product env writes, GitHub token validation and
-smoke tiers. The deck of that time carried none of it, so first-run setup meant editing files by
-hand. `frontend/src/control/setup.tsx` now shows it as five steps in order: launcher,
-credentials, service tokens, start the products, and test it all.
+smoke tiers. The v3 deck carried none of it, so first-run setup meant editing files by
+hand. `components/bootstrap-wizard.tsx` now surfaces it as four dependency-ordered steps
+— launcher, credentials, service tokens, readiness evidence.
 
 One correctness fix went with it. Credential requirements come from the launcher, which
 owns the `.env` files, and the fetch failure was swallowed with `unwrap_or_else` into an

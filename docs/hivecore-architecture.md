@@ -263,7 +263,7 @@ remain skipped; approval does not silently resume a partially executed compositi
 
 ### 3.6 The operator's unit of input is intent, not runs
 
-**Status: partial.** Mandates are built. The operator makes them in the deck or through the API,
+**Status: partial.** Mandates are built. The operator makes them on the Mandates page or through the API,
 not in TOML, and a mandate's `pr_budget` isn't checked when a pull request is opened
 ([#121](https://github.com/patchhive/tendwright/issues/121)).
 

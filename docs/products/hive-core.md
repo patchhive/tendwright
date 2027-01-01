@@ -409,7 +409,7 @@ The narrative endpoints (`POST /incidents/summarize`, `POST /runs/explain`) draf
 for an operator to edit and accept. They dispatch nothing, write to no product, and
 reach no repository. With no gateway configured they return `ai_unavailable` naming the
 missing variable rather than degrading to a canned answer. Grounding comes only from the
-caller's payload, so a draft cannot assert anything the deck did not already show.
+caller's payload, so a draft cannot assert anything the page did not already show.
 
 Generate `HIVECORE_ENCRYPTION_KEY` with `openssl rand -hex 32` and keep it stable. Startup checks
 reject short values and obvious placeholders; retain the same key across
