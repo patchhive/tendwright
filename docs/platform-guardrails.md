@@ -1,7 +1,7 @@
 # PatchHive Platform Guardrails
 
-**Status: partial.** These are the rules for every product. Each section says what isn't enforced
-yet.
+**Status: partial.** These are the rules for every product. Where something isn't enforced yet,
+the section says so.
 
 These rules are meant to protect PatchHive's reputation and keep future products aligned as the suite grows toward HiveCore.
 
