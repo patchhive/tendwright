@@ -9,9 +9,9 @@ from PatchHive operator API keys and peer-service tokens.
 | Variable | Owner | Use |
 | --- | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite | Repository, pull-request, issue, Actions, release, history, and security reads. |
-| `MERGE_KEEPER_GITHUB_TOKEN_RW` | MergeKeeper | Explicitly requested status and maintained-comment publishing. |
-| `REVIEW_BEE_GITHUB_TOKEN_RW` | ReviewBee | Explicitly requested maintained checklist comments. |
-| `TRUST_GATE_GITHUB_TOKEN_RW` | TrustGate | Explicitly requested status and maintained-comment publishing. |
+| `MERGE_KEEPER_GITHUB_TOKEN_RW` | MergeKeeper | Statuses and its one comment, when a run asks for them. A run started by a webhook always does. |
+| `REVIEW_BEE_GITHUB_TOKEN_RW` | ReviewBee | Its one checklist comment, when a run asks for it. A run started by a webhook always does. |
+| `TRUST_GATE_GITHUB_TOKEN_RW` | TrustGate | Statuses and its one comment, when a run asks for them. A run started by a webhook always does. |
 | `REPO_REAPER_GITHUB_TOKEN_RW` | RepoReaper | Discovery, forks, branches, commits, and pull requests. |
 
 `BOT_GITHUB_TOKEN` and `GITHUB_TOKEN` remain temporary read-path compatibility

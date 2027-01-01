@@ -1,6 +1,8 @@
 # HiveCore Repository Safety and PR Budgets
 
-Status: **partially implemented (2026-08-02)**
+**Status: partial.** Everything here is built, apart from a limit on how many pull requests are
+opened in a day or a week ([#268](https://github.com/patchhive/tendwright/issues/268)) and the
+saved decision for each operation that section 2 sketches.
 
 HiveCore now owns operator-managed repository exclusions and trust flags, typed
 repository-policy decisions, atomic per-product and suite-wide concurrent PR

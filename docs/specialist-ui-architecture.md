@@ -1,5 +1,7 @@
 # Specialist UI Architecture
 
+**Status: built.**
+
 PatchHive's eleven specialist products use one canonical frontend location and
 one shared visual system:
 

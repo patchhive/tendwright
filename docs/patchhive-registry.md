@@ -1,5 +1,7 @@
 # PatchHive Registry
 
+**Status: partial.** The opt-outs and the site are built. Publishing an installation is not.
+
 The PatchHive Registry is PatchHive's public evidence service. Today it keeps the
 verified opt-outs that every Tendwright installation reads, and it shows what became of
 PatchHive's own pull requests. Later it may also show installations whose operators opt in.

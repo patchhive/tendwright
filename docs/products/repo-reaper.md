@@ -80,7 +80,7 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
 ### Phase 3 — Fix (Reaper / Judge / Smith / Gatekeeper)
 - For each issue, concurrently (limited by a semaphore of `concurrency`):
   1. **Fork** the upstream repo via GitHub API, and bring an existing fork up to date. The attempt stops if that fails, or if the fork's default branch has commits of its own
-  2. **Clone** (depth=10) using `GIT_ASKPASS` with the bot token and no ambient Git credential helper
+  2. **Clone** (depth=10) with the bot token, read from the environment by a helper of its own, and no ambient Git credential helper
   3. **Branch** (`reaper/issue-{N}`)
   4. **Comment** on the issue announcing the hunt, or update the comment from an earlier one
   5. **Judge** selects relevant files by analysing the repo structure

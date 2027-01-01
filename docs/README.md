@@ -100,8 +100,12 @@ Many docs also describe plans. There, a line under the heading says whether a pa
 | [Product README template](PRODUCT_README_TEMPLATE.md) | What a product's README holds, with the standard for its safety boundary. Read it before you write one. |
 | [Product naming strategy](product-naming-strategy.md) | How products are named, and how to rename one safely. |
 
-`npm run check:suite-drift` checks that the list of products, their docs and the release
-scripts agree.
+Two checks run on every pull request:
+
+- `npm run check:suite-drift`: the list of products, their docs and the release scripts agree.
+- `npm run check:docs`: links work, this index is complete, designs say how much is built, and
+  the settings, scripts and release commands that the docs name are real. It can't tell whether
+  a sentence is true.
 
 ## Decisions
 

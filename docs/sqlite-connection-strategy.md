@@ -1,5 +1,7 @@
 # SQLite Connection Strategy
 
+**Status: built.**
+
 PatchHive product backends use `patchhive_product_core::sqlite::SqlitePool`, a
 small synchronous connection pool around `rusqlite::Connection`. The pool keeps
 SQLite as the local single-file database while avoiding one process-wide

@@ -142,7 +142,7 @@ PatchHive products must not inherit a developer machine's ambient Git credential
 Any product that runs `git clone`, `git fetch`, `git push`, or similar Git-over-HTTPS operations should:
 
 - pass credentials explicitly for that operation when credentials are required
-- use `GIT_ASKPASS` or an equivalent non-interactive credential path instead of relying on global Git credential helpers
+- use a non-interactive way in for that one command, such as RepoReaper's credential helper that reads the token from the environment, instead of relying on global Git credential helpers
 - set `GIT_TERMINAL_PROMPT=0` so backend workers never hang waiting for a shell prompt
 - run Git commands with `-c credential.helper=` when the operation must not use cached desktop credentials
 - keep tokens out of command-line arguments, logs, PR bodies, SSE events, and saved run history

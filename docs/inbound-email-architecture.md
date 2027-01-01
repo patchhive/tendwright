@@ -1,6 +1,6 @@
 # PatchHive Email And Agentic Webmail Architecture
 
-**Status:** Architecture decision recorded; not implemented.
+**Status: proposed.** The design is decided. Nothing of it is built.
 
 **Preferred working name:** HiveMail. Final confirmation remains open until
 scaffolding.

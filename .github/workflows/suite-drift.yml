@@ -28,3 +28,6 @@ jobs:
 
       - name: Check suite drift
         run: ./scripts/check-suite-drift.sh
+
+      - name: Check what the docs name, and dry-run the release commands
+        run: node scripts/check-docs.mjs
