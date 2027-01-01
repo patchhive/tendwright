@@ -116,7 +116,7 @@ pub fn router() -> Router {
     .route("/reviews/changes", post(pipeline::reviewed_changes))
     .route("/webhooks/github", post(pipeline::github_webhook))
     .route(
-        patchhive_product_core::emergency_stop::PATH,
+        "/emergency-stop",
         patchhive_product_core::emergency_stop::route("trust-gate", db::db_path()),
     )
     .layer(middleware::from_fn(auth::auth_middleware))

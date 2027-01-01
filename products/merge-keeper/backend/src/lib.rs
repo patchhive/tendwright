@@ -91,7 +91,7 @@ pub fn router() -> Router {
     .route("/assess/github/pr", post(pipeline::assess_github_pr))
     .route("/webhooks/github", post(pipeline::github_webhook))
     .route(
-        patchhive_product_core::emergency_stop::PATH,
+        "/emergency-stop",
         patchhive_product_core::emergency_stop::route("merge-keeper", db::db_path()),
     )
     .layer(middleware::from_fn(auth::auth_middleware))

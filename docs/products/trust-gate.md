@@ -341,7 +341,7 @@ All endpoints below are verified against `backend/src/main.rs`. Protected endpoi
 | `GET` | `/history` | Required | List all reviews (newest first) | `{ reviews: [ReviewHistoryItem] }` |
 | `GET` | `/history/:id` | Required | Get full review detail by UUID | Full `ReviewResult`. `404` if not found. |
 | `GET` | `/runs/:id` | Required | Same as `/history/:id` (alias) | Full `ReviewResult`. `404` if not found. |
-| `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, nothing is written to GitHub. Running jobs cannot be cancelled and are reported as such |
+| `POST` | `/emergency-stop` | Required | The suite's emergency stop, sent by HiveCore. While it is on, nothing is written to GitHub | The order, and the running jobs, which cannot be cancelled. |
 
 ### Error Responses
 

@@ -234,10 +234,7 @@ pub fn router() -> Router {
         .route("/dry-run", post(pipeline::dry_run))
         .route("/runs/{run_id}/stop", post(active_run::stop_run))
         .route("/runs/{run_id}/live", get(active_run::follow_run))
-        .route(
-            patchhive_product_core::emergency_stop::PATH,
-            post(active_run::emergency_stop),
-        )
+        .route("/emergency-stop", post(active_run::emergency_stop))
         .merge(routes::config::router())
         .merge(routes::history::router())
         .merge(routes::engagement::router())

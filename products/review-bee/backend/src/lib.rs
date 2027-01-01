@@ -90,7 +90,7 @@ pub fn router() -> Router {
     .route("/review/github/pr", post(pipeline::review_github_pr))
     .route("/webhooks/github", post(pipeline::github_webhook))
     .route(
-        patchhive_product_core::emergency_stop::PATH,
+        "/emergency-stop",
         patchhive_product_core::emergency_stop::route("review-bee", db::db_path()),
     )
     .layer(middleware::from_fn(auth::auth_middleware))
