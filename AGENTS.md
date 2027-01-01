@@ -353,7 +353,8 @@ Data/storage:
 - `rusqlite` with raw SQL, no ORM
 
 Packaging:
-- Each product should have `docker-compose.yml`, `backend/Dockerfile`, and `frontend/Dockerfile`
+- Each product should have `docker-compose.yml` and `frontend/Dockerfile`. Every backend is built with
+  `docker/backend-product.Dockerfile`; an export gets a `backend/Dockerfile` of its own
 - `@patchhive/ai-local` is the shared localhost gateway for user-owned Codex/Copilot sessions
 - Shared npm packages published by monorepo GitHub Actions must identify
   `https://github.com/patchhive/tendwright` as `repository.url` and set

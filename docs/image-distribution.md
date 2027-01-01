@@ -17,8 +17,8 @@ web page is inside the image, so there is one container and one port.
 `docker/bake.hcl` lists Tendwright and eleven product images: `deptriage`, `flakesting`,
 `mergekeeper`, `refactorscout`, `releasesentry`, `repomemory`, `reporeaper`, `reviewbee`,
 `signalhive`, `trustgate` and `vulntriage`. Nothing publishes any of them yet. [Releasing images](releasing.md) covers versions, signatures and rollback.
-The older per-product Dockerfiles, compose files and exports stay until both forms have
-shipped.
+The older packaging stays until both forms have shipped: each product's compose file with
+`docker/backend-product.Dockerfile` and its page's Dockerfile, and the exports.
 
 ## Build and run
 

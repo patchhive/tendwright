@@ -168,7 +168,6 @@ check_product() {
   require_file "$product_dir/.env.example"
   require_file "$product_dir/docker-compose.yml"
   require_file "$product_dir/backend/Cargo.toml"
-  require_file "$product_dir/backend/Dockerfile"
   require_file "$frontend_dir/package.json"
   require_file "$frontend_dir/Dockerfile"
   require_file "$workflow_path"
