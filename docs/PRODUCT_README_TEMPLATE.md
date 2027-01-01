@@ -97,8 +97,9 @@ Drop any row whose target section does not exist in the detailed doc.
 
 ## Authoring rules
 
-1. **No fabrication.** Every config variable, port, endpoint, and claim in a README must come
-   from the product's existing `README.md` or its `docs/products/<slug>.md`. Do not invent.
+1. **No fabrication.** Check every config variable, port, endpoint, and claim in a README against the
+   product's code. The existing `README.md` and `docs/products/<slug>.md` say where to look, but
+   they can be out of date. If they are, fix them too.
 2. **Concise.** Keep the README between 90 and 150 lines. Move depth to the detailed doc.
 3. **Preserve accurate facts.** If the current README states a workflow step, config var, or
    safety guarantee, it must survive the rewrite.

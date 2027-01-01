@@ -432,8 +432,8 @@ All auth endpoints return JSON responses with appropriate messages:
 | `DEP_TRIAGE_PORT` | `8070` | Backend HTTP port |
 | `DEP_TRIAGE_DB_PATH` | `dep-triage.db` | SQLite database file path |
 | `DEP_TRIAGE_DB_POOL_SIZE` | — | SQLite connection pool size |
-| `DEP_TRIAGE_API_KEY_HASH` | — | Argon2 hash for API key auth (optional) |
-| `DEP_TRIAGE_SERVICE_TOKEN_HASH` | — | Argon2 hash for HiveCore service token (optional) |
+| `DEP_TRIAGE_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
+| `DEP_TRIAGE_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | — | GitHub personal access token for API calls (recommended) |
 | `RUST_LOG` | `info` | Logging level |
 

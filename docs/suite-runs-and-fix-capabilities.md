@@ -91,7 +91,7 @@ Recommended schedule action metadata:
 Recommended execution rules:
 
 - Manual runs and scheduled runs share the same run ID format.
-- Scheduled runs should include `trigger: "schedule"` and `schedule_id`.
+- Scheduled runs should include `trigger_type: "schedule"` and `schedule_id`.
 - A disabled product, unhealthy product, missing credential, denylist hit, or
   approval requirement should create a skipped/blocked event, not a silent no-op.
 - HiveCore should let the operator pause all schedules, pause a product's
@@ -272,9 +272,12 @@ Recommended action metadata:
     "opens_pull_request": true
   },
   "approval": "operator_required",
-  "required_scopes": [
+  "credential_requirements": [
     "github:contents:write",
     "github:pull_requests:write"
+  ],
+  "required_scopes": [
+    "actions:dispatch"
   ],
   "quality_gates": [
     "tests",

@@ -100,7 +100,7 @@ pub async fn validate_config() -> Vec<StartupCheck> {
     }
     match crate::db::suite_pr_limit() {
         Ok(limit) => checks.push(StartupCheck::ok(format!(
-            "Atomic pull-request budgets are active with a suite-wide ceiling of {limit}. RepoReaper reserves capacity before PR creation and releases it when monitored PRs close or merge."
+            "Atomic pull-request budgets are active with a suite-wide ceiling of {limit}. RepoReaper reserves capacity before PR creation, and HiveCore releases it once GitHub shows the PR merged or closed."
         ))),
         Err(error) => checks.push(StartupCheck::error(format!(
             "HiveCore could not read the suite pull-request budget: {error}"

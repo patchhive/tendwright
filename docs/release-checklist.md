@@ -56,6 +56,9 @@ The monorepo `Suite Drift` workflow runs the same guard in CI.
 
 ## RepoReaper Release
 
+This releases the standalone mirror. To release RepoReaper's container image, follow
+[Releasing the images](releasing.md) instead.
+
 1. Confirm the monorepo is clean and `products/repo-reaper` is in the state you want to ship.
 2. Run local verification:
 
@@ -72,16 +75,17 @@ cd ../frontend && npm run build
 ```
 
 5. Confirm the standalone `RepoReaper CI` workflow is green.
-6. Tag the release:
+6. Tag the mirror:
 
 ```bash
-./scripts/tag-release.sh repo-reaper v0.1.0
+./scripts/tag-release.sh repo-reaper v0.1.0 --standalone-only
 ```
 
-That creates:
+That creates the tag `v0.1.0` in `patchhive/reporeaper`, and nothing in the monorepo.
 
-- monorepo tag `repo-reaper/v0.1.0`
-- standalone repo tag `v0.1.0` in `patchhive/reporeaper`
+Without `--standalone-only` the script also pushes the monorepo tag `repo-reaper/v0.1.0`. For a
+product, that tag starts an image release, and publishes the image if its name is in
+`APPROVED_IMAGES`. Tags of packages and crates, such as `ui/v0.1.0`, start no image release.
 
 ## UI Package Release
 

@@ -31,8 +31,10 @@ Use:
 Example:
 
 ```bash
-./scripts/new-product.sh review-bee --icon "🐝" --tagline "Turn review churn into concrete follow-up work."
+./scripts/new-product.sh issue-lantern --icon "🏮" --tagline "Show which open issues are worth fixing next."
 ```
+
+`issue-lantern` is a made-up name. The script stops if the product already exists.
 
 The script will:
 
@@ -50,11 +52,11 @@ created outside that workspace receives its own backend lockfile.
 Useful flags:
 
 ```bash
-./scripts/new-product.sh repo-memory \
-  --icon "🧠" \
-  --backend-port 8040 \
-  --frontend-port 5177 \
-  --tagline "Give coding agents memory of how your repo actually works."
+./scripts/new-product.sh issue-lantern \
+  --icon "🏮" \
+  --backend-port 8200 \
+  --frontend-port 5200 \
+  --tagline "Show which open issues are worth fixing next."
 ```
 
 ## What The Starter Includes
@@ -76,12 +78,21 @@ Do these early:
 
 1. Replace all starter copy and placeholder routes with the real product loop.
 2. Adjust startup checks so they reflect the product's real dependencies.
-3. Add the product brand and accent tokens to `packages/ui/`.
+3. Add the product brand and accent tokens to `packages/ui/`. If it keeps a list of runs, add
+   that list to `NEIGHBORS` in `packages/ui/src/related-work.js`, so other products can link to
+   them.
 4. Add a product manifest under
-   `services/patchhive-backend/registry/products/` and mount the engine.
-5. Add the product to `scripts/suite-common.sh`, root `.env.example`, and the
+   `services/patchhive-backend/registry/products/`.
+5. In `services/patchhive-backend/Cargo.toml`, add the product's backend as an optional
+   dependency, give it a feature of its own, and list that feature under `suite`. The manifest
+   and the feature together mount the engine.
+6. Add the product's frontend to `workspaces` in the root `package.json`, and to the list in
+   `.github/workflows/frontend-build.yml`.
+7. Add the product to `scripts/suite-common.sh`, root `.env.example`, and the
    canonical docs.
-6. Run `./scripts/check-suite-drift.sh` before committing the scaffold.
+8. Give it a container image and its release tests. See
+   [Add a product image](image-distribution.md#add-a-product-image).
+9. Run `./scripts/check-suite-drift.sh` before committing the scaffold.
 
 ## Standalone Lockfile Helper
 

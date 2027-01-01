@@ -7,16 +7,16 @@ repository-policy decisions, atomic per-product and suite-wide concurrent PR
 reservations, reservation audit events, lease expiry, and manual release.
 RepoReaper is the first enforcing consumer: it checks repository policy before
 meaningful work, uses HiveCore trust to permit sandboxed test execution,
-reserves capacity immediately before PR creation, releases failed attempts, and
-releases committed capacity when its PR monitor observes a merge or close.
+reserves capacity immediately before PR creation, and releases attempts that never
+became a pull request. HiveCore itself releases the slot of a published pull request,
+once GitHub shows it merged or closed.
 
 The Registry now owns the verified repository-owner opt-out authority, and every
 product except RepoMemory reads its public list. TrustGate, MergeKeeper, and
 ReviewBee check the shared repository policy before they read or comment. Only
 RepoReaper also reserves PR capacity.
 
-This document records three suite-wide controls that should exist before
-PatchHive expands autonomous outbound work:
+This document records three suite-wide controls that gate autonomous outbound work:
 
 1. a public repository-owner opt-out;
 2. an operator-managed trusted-repository setting; and
@@ -28,8 +28,7 @@ HiveCore and the shared backend so every product reaches the same decision.
 
 ## 1. Public repository opt-out
 
-Repository owners should be able to opt out of all PatchHive automation from
-`patchhive.dev`.
+Repository owners can opt out of all PatchHive automation on the registry's own page.
 
 ### Implemented service surface
 
@@ -63,14 +62,15 @@ Every product except RepoMemory, alone or in Tendwright, reads the public list i
 The keyed `/v1/sync` feed holds the full record. It remains for installs older than the
 public list.
 
-A future public form page should:
+The page at `/opt-out` (`services/patchhive-registry/src/opt_out_page.rs`):
 
-1. authenticate the requester through GitHub;
-2. verify that the requester has repository administration or maintain-level
-   authority;
-3. show the exact normalized repository being changed;
-4. submit the opt-out or restoration; and
-5. show a durable confirmation with the effective time.
+1. takes the repository's name, and whether to opt out or withdraw an opt-out;
+2. signs the requester in with GitHub, and asks for no access to code;
+3. checks that they administer that repository; and
+4. makes the change, and confirms it with the repository's exact name.
+
+It works once the registry is online with its GitHub sign-in set up. See
+[Hosting the registry](registry-hosting.md).
 
 An arbitrary GitHub user must not be able to opt out somebody else's
 repository. Organization-owned repositories must use the requester's actual
@@ -213,14 +213,13 @@ unrecognized rows from the legacy string-column schema are preserved as
 limits, usage, or reservation history fail the request instead of substituting a
 default ceiling, zero counts, or an empty list.
 
-### Counting window to decide before implementation
+### What a maximum counts
 
-The word `maximum` needs an explicit replenishment rule. The recommended first
-model is **concurrent open PatchHive PR slots**:
+A maximum counts **concurrent open PatchHive PR slots**:
 
 - a committed slot stays consumed while the PatchHive-authored PR is open;
 - merge or close releases the slot; and
-- HiveCore periodically reconciles GitHub state.
+- HiveCore periodically reconciles with GitHub's state.
 
 This directly supports the requirement that PatchHive never has more than the
 suite ceiling of active outbound PRs. Rolling daily or weekly creation limits
@@ -229,7 +228,7 @@ inside the concurrent-slot counter.
 
 ### Minimum budget state
 
-HiveCore will need durable records for:
+HiveCore keeps durable records for:
 
 - the single suite ceiling;
 - each product maximum;
@@ -260,8 +259,8 @@ budget capacity never override opt-out.
 
 ## Ownership
 
-- `patchhive.dev` hosts the repository-owner opt-out form and canonical public
-  decision API.
+- The registry hosts the repository-owner opt-out page and the canonical public
+  list.
 - HiveCore presents and manages suite trust settings and PR budgets.
 - The shared backend owns policy evaluation, atomic budget state, and audit
   records.
@@ -286,7 +285,5 @@ An operator's own opt-out and a verified public one are kept apart. When the
 owner takes the public one back, the operator's own still counts. A "please
 stop" on a pull request counts whether that pull request is open or closed.
 
-Not yet implemented:
-
-- the public `patchhive.dev` form over the Registry's verified owner API; and
-- rolling daily or weekly creation-rate limits separate from concurrent slots.
+Not yet implemented: rolling daily or weekly creation-rate limits separate from concurrent
+slots.

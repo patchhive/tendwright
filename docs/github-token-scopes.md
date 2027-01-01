@@ -54,7 +54,7 @@ statuses plus maintained PR comments.
 | ReviewBee | PR reviews, comments, and thread state | `REVIEW_BEE_GITHUB_TOKEN_RW` |
 | TrustGate | PR metadata and diff reads | `TRUST_GATE_GITHUB_TOKEN_RW` |
 | RepoReaper | None; its autonomous workflow is one write-capable boundary | `REPO_REAPER_GITHUB_TOKEN_RW` |
-| HiveCore | No direct GitHub work in the current control plane | None |
+| HiveCore | Rate limits, and whether PatchHive's own PRs were merged or closed | None |
 
 ## Permission behavior
 
@@ -81,5 +81,6 @@ statuses plus maintained PR comments.
 - Empty results with no warning: the product read the feed and found no matching
   evidence in the requested scope.
 
-Keep raw tokens only in the ignored canonical root `.env`. Never put them in
-logs, screenshots, committed files, or frontend storage.
+Keep raw tokens only in the ignored canonical root `.env`, or in `patchhive.env` on the
+data volume when you run an image. Tendwright's setup page saves the read token there. Never
+put them in logs, screenshots, committed files, or frontend storage.

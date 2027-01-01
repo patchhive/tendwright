@@ -121,7 +121,7 @@ Unit tests cover actionability filtering, path bucketing, and webhook event supp
 | `REVIEW_BEE_GITHUB_TOKEN_RW` | No | — | Dedicated classic PAT for explicit maintained checklist comments. |
 | `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` | No | — | Signed webhook secret. Required for `/webhooks/github` to accept deliveries. |
 | `REVIEW_BEE_PUBLIC_URL` | No | — | Public base URL for deep-links from maintained PR comments back to ReviewBee history pages (e.g. `http://localhost:5177`). |
-| `REVIEW_BEE_API_KEY_HASH` | No | — | Pre-seeded bcrypt hash of the operator API key. Otherwise the first key is generated locally via the UI or `/auth/generate-key`. |
+| `REVIEW_BEE_API_KEY_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of the operator API key. Otherwise the first key is generated locally via the UI or `/auth/generate-key`. |
 | `REVIEW_BEE_SERVICE_TOKEN_HASH` | No | — | Pre-seeded hash of the service token for HiveCore or other PatchHive product callers. |
 | `REVIEW_BEE_DB_PATH` | No | `review-bee.db` | Path to the SQLite database file. |
 | `REVIEW_BEE_PORT` | No | `8040` | Backend listen port. |
@@ -137,7 +137,7 @@ ReviewBee uses a two-tier auth system:
 - **Operator API keys** (`review-bee-` prefix) — For human operators and session-based use. Generated via `POST /auth/generate-key` (requires localhost request, only works when auth is not yet enabled).
 - **Service tokens** (`review-bee-svc-` prefix) — For machine-to-machine calls from HiveCore or other PatchHive products. Generated via `POST /auth/generate-service-token`. Service dispatch paths (`/review/github/pr`, `/webhooks/github`) accept service tokens in the `X-PatchHive-Service-Token` header.
 
-Both are verified against bcrypt hashes stored in the environment or generated at bootstrap.
+Both are verified against SHA-256 hashes stored in the environment or generated at bootstrap.
 
 ### Public (no-auth) endpoints
 

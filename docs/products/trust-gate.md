@@ -138,8 +138,8 @@ All configuration is via environment variables. The backend reads `.env` automat
 | `PATCHHIVE_REPO_MEMORY_URL` | No | — | RepoMemory API base URL for context enrichment and FailGuard candidate submission. |
 | `PATCHHIVE_REPO_MEMORY_SERVICE_TOKEN` | No | — | Preferred scoped RepoMemory machine credential in standalone-network mode. |
 | `PATCHHIVE_REPO_MEMORY_API_KEY` | No | — | Compatibility RepoMemory operator API key. |
-| `TRUST_API_KEY_HASH` | No | — | Pre-seeded bcrypt hash of the operator API key. If unset, generate the first key from `POST /auth/generate-key` (local-only). |
-| `TRUST_SERVICE_TOKEN_HASH` | No | — | Pre-seeded bcrypt hash of a service token for HiveCore or other PatchHive service callers. |
+| `TRUST_API_KEY_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of the operator API key. If unset, generate the first key from `POST /auth/generate-key` (local-only). |
+| `TRUST_SERVICE_TOKEN_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of a service token for HiveCore or other PatchHive service callers. |
 | `TRUST_DB_PATH` | No | `trust-gate.db` | SQLite database file path for rules, templates, and review history. |
 | `TRUSTGATE_PORT` | No | `8020` | Backend listen port. |
 | `TRUSTGATE_DB_POOL_SIZE` | No | — | SQLite connection pool size. |
@@ -525,7 +525,7 @@ The PatchHive monorepo is the source of truth for TrustGate development. The sta
 - **Version:** 0.1.0
 - **Mode:** review-first
 - **Database:** SQLite (per-instance, single-file)
-- **Authentication:** API key (`tg-` prefix) and service token (`tg-svc-` prefix) via bcrypt hash
+- **Authentication:** API key (`tg-` prefix) and service token (`tg-svc-` prefix), stored as SHA-256 hashes
 - **GitHub integration:** Token-based PR diff fetch, PAT commit statuses, GitHub App check runs, maintained PR comments, signed webhook ingestion
 - **RepoMemory integration:** Context enrichment and FailGuard candidate submission
 - **Typical use:** Review and make risk visible before AI-generated or PR-backed diffs advance
