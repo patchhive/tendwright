@@ -296,21 +296,3 @@ export const SMOKE_TIERS = [
   { slug: "write-dry-run", label: "Write dry-run" },
   { slug: "release-gate", label: "Release gate" },
 ] as const;
-
-export const STATUS_TONE: Record<string, string> = {
-  ok: "text-[var(--ok)] border-[var(--ok)]/40",
-  pass: "text-[var(--ok)] border-[var(--ok)]/40",
-  warn: "text-[var(--warn)] border-[var(--warn)]/40",
-  fail: "text-[var(--crit)] border-[var(--crit)]/40",
-  error: "text-[var(--crit)] border-[var(--crit)]/40",
-  skipped: "text-muted-foreground border-border",
-  queued: "text-[var(--warn)] border-[var(--warn)]/40",
-  running: "text-[var(--honey)] border-[var(--honey)]/40",
-  ready: "text-[var(--ok)] border-[var(--ok)]/40",
-  attention: "text-[var(--warn)] border-[var(--warn)]/40",
-  blocked: "text-[var(--crit)] border-[var(--crit)]/40",
-  succeeded: "text-[var(--ok)] border-[var(--ok)]/40",
-  needs_attention: "text-[var(--warn)] border-[var(--warn)]/40",
-  no_op: "text-muted-foreground border-border",
-  unknown: "text-muted-foreground border-border",
-};

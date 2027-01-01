@@ -39,7 +39,3 @@ export function registerProductSlug(slug: string, title: string): string {
 export function slugForId(id: string): string {
   return SLUG_BY_ID[id] ?? id;
 }
-
-export function idForSlug(slug: string): string {
-  return ID_BY_SLUG[slug] ?? slug;
-}

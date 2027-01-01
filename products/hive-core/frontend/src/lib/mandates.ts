@@ -121,6 +121,14 @@ export function createMandate(config: MandateConfig): Promise<MandateRecord> {
   return request<MandateRecord>("/mandates", { method: "POST", body: JSON.stringify(config) });
 }
 
+/** Fails when someone else changed the mandate since `revision` was read. */
+export function updateMandate(id: string, revision: number, mandate: MandateConfig): Promise<MandateRecord> {
+  return request<MandateRecord>(`/mandates/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify({ expected_revision: revision, mandate }),
+  });
+}
+
 export function changeMandateState(id: string, action: "activate" | "pause" | "archive", reason = ""): Promise<MandateRecord> {
   return request<MandateRecord>(`/mandates/${encodeURIComponent(id)}/${action}`, {
     method: "POST",

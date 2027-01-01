@@ -263,7 +263,7 @@ remain skipped; approval does not silently resume a partially executed compositi
 
 ### 3.6 The operator's unit of input is intent, not runs
 
-**Status: partial.** Mandates are built. The operator makes them in the deck or through the API,
+**Status: partial.** Mandates are built. The operator makes them on the Mandates page or through the API,
 not in TOML, and a mandate's `pr_budget` isn't checked when a pull request is opened
 ([#121](https://github.com/patchhive/tendwright/issues/121)).
 
@@ -282,7 +282,7 @@ Runs are the *output* of a mandate. This is the difference between a suite that 
 orchestrated and a suite that runs itself.
 
 **Built as of 2026-08-02:** mandates live canonically in HiveCore SQLite and are managed through
-the operator API and v3 deck. Their lifecycle is `active | paused | archived | unknown`; edits use
+the operator API and the Mandates page. Their lifecycle is `active | paused | archived | unknown`; edits use
 an optimistic revision, and malformed stored lifecycle evidence is never treated as active.
 The requested autonomy is kept exactly. What a mandate may really do is the lower of that and
 what the smoke tiers have proven, up to `act`: see [3.13](#313-autonomy-is-a-ladder-gated-by-the-smoke-tiers).
@@ -426,7 +426,7 @@ HiveCore composes; it never elevates.
 It has ordered steps, per-step payloads, explicit target references,
 declarative TOML submission, and bounded result gates. Gates accept only `exists(path)` and simple
 comparisons against JSON/string literals; there is no arbitrary evaluator, and unresolved or
-malformed evidence fails the stage closed. The deck's Suite Runs panel exposes both the composer
+malformed evidence fails the stage closed. The Suite runs page exposes both the composer
 and TOML submission.
 
 Target references are explicit, never inferred. A step declares `targets = { from_step, path,

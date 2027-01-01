@@ -40,8 +40,8 @@
 .comb-button[data-danger] { border-color: var(--tone-bad); background: transparent; color: var(--tone-bad); }
 .comb-button[data-small] { min-height: 36px; padding: 0 12px; font-size: 14px; }
 
-.comb-frame, .comb-dialog { --tone-bad: #b4233f; --tone-warn: #8f5a00; --tone-good: #0d7a43; --tone-run: #0f7f79; --tone-neutral: #4e5a6c; }
-.dark .comb-frame, .dark .comb-dialog { --tone-bad: #ff8a9b; --tone-warn: #ffba62; --tone-good: #83da93; --tone-run: #55dfce; --tone-neutral: #b7c0cd; }
+.comb-frame, .comb-dialog, .comb-tones { --tone-bad: #b4233f; --tone-warn: #8f5a00; --tone-good: #0d7a43; --tone-run: #0f7f79; --tone-neutral: #4e5a6c; }
+.dark .comb-frame, .dark .comb-dialog, .dark .comb-tones { --tone-bad: #ff8a9b; --tone-warn: #ffba62; --tone-good: #83da93; --tone-run: #55dfce; --tone-neutral: #b7c0cd; }
 [data-tone] { --tone: var(--tone-neutral); }
 [data-tone="bad"] { --tone: var(--tone-bad); }
 [data-tone="warn"] { --tone: var(--tone-warn); }

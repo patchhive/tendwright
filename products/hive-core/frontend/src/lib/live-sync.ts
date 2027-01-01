@@ -16,6 +16,7 @@ import { registerProductSlug, SLUG_BY_ID, TITLE_BY_SLUG } from "./product-slugs"
 import {
   PRODUCTS,
   RUNS,
+  runTitle,
   type RunEvent,
   type RunLifecycleStatus,
   type Status,
@@ -70,6 +71,23 @@ interface ApiRunSummary {
   summary: string;
   created_at: string;
   updated_at: string;
+  raw?: unknown;
+}
+
+/** The first of these fields that holds a text. */
+function textIn(raw: unknown, ...names: string[]): string | null {
+  const record = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  for (const name of names) {
+    const value = record[name];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+/** The repository that a run is about, by the same rule as HiveCore's front page. */
+export function repositoryIn(raw: unknown): string | null {
+  const name = textIn(raw, "repo", "repository", "target_repo");
+  return name && /^[^/\s]+\/[^/\s]+$/.test(name) ? name : null;
 }
 
 interface ApiProductRuns {
@@ -141,13 +159,13 @@ async function syncRuns(signal: AbortSignal): Promise<void> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const rows = (await response.json()) as ApiProductRuns[];
 
-  const collected: { summary: ApiRunSummary; product: string }[] = [];
+  const collected: { summary: ApiRunSummary; product: string; slug: string }[] = [];
   const observedProducts = new Set<string>();
   for (const row of rows) {
     if (row.runs.state !== "observed") continue;
     const product = TITLE_BY_SLUG[row.key] ?? row.key;
     observedProducts.add(product);
-    for (const summary of row.runs.value) collected.push({ summary, product });
+    for (const summary of row.runs.value) collected.push({ summary, product, slug: row.key });
   }
 
   // Run ids are UUIDs, so they carry no ordering. Sort on the recorded start.
@@ -156,18 +174,25 @@ async function syncRuns(signal: AbortSignal): Promise<void> {
       (Date.parse(right.summary.created_at) || 0) - (Date.parse(left.summary.created_at) || 0),
   );
 
-  const events: RunEvent[] = collected.map(({ summary, product }) => {
+  const events: RunEvent[] = collected.map(({ summary, product, slug }) => {
     const status = toRunStatus(summary);
+    const failed = status === "failed";
     return {
       id: summary.id,
       product,
       // Products title runs with their subject (a repo, a PR); that is the most
       // useful label the contract actually carries.
-      capability: summary.title || summary.summary || product,
+      capability: runTitle(summary, product),
       status,
       durationMs: durationMs(summary, status),
       ts: relativeAge(summary.created_at),
       startedAt: summary.created_at,
+      slug,
+      word: status === "unknown" && summary.status ? summary.status.replaceAll("_", " ") : status,
+      summary: summary.summary,
+      repository: repositoryIn(summary.raw),
+      errorCode: failed ? textIn(summary.raw, "error_code", "failure_code", "code") : null,
+      stage: failed ? textIn(summary.raw, "failed_stage", "stage", "phase") : null,
     };
   });
   RUNS.length = 0;
@@ -190,7 +215,8 @@ async function syncRuns(signal: AbortSignal): Promise<void> {
   }
 }
 
-export function useLiveSuite(pollMs = 10_000, refreshKey = 0): LiveSuite {
+/** `fleet` also reads each product's probes and its contract, which only the Fleet page shows. */
+export function useLiveSuite(pollMs: number, refreshKey: number, fleet: boolean): LiveSuite {
   const [state, setState] = useState<LiveSuite>({
     live: false,
     error: "",
@@ -262,7 +288,7 @@ export function useLiveSuite(pollMs = 10_000, refreshKey = 0): LiveSuite {
               : [];
         }
 
-        await Promise.all(
+        if (fleet) await Promise.all(
           PRODUCTS.map(async (product) => {
             const slug = SLUG_BY_ID[product.id] ?? product.id;
             if (slug === "hive-core") {
@@ -295,7 +321,7 @@ export function useLiveSuite(pollMs = 10_000, refreshKey = 0): LiveSuite {
 
         // Drift badges on the product cards come from the same conformance check
         // the inspector runs, so a badge cannot claim drift the panel disagrees with.
-        try {
+        if (fleet) try {
           const conformance = await fetchConformance(controller.signal);
           if (cancelled) return;
           const byKey = new Map(conformance.map((row) => [row.productKey, row]));
@@ -331,13 +357,13 @@ export function useLiveSuite(pollMs = 10_000, refreshKey = 0): LiveSuite {
     }
 
     sync();
-    const timer = setInterval(sync, pollMs);
+    const timer = setInterval(() => { if (!document.hidden) sync(); }, pollMs);
     return () => {
       cancelled = true;
       controller.abort();
       clearInterval(timer);
     };
-  }, [pollMs, refreshKey]);
+  }, [fleet, pollMs, refreshKey]);
 
   return state;
 }

@@ -1,7 +1,8 @@
 # HiveCore cockpit
 
-The HiveCore cockpit. Derived from a Lovable export, converted to a Vite SPA, and
-re-pointed at the real PatchHive domain model.
+HiveCore's pages: Tendwright's front page (`src/home/`) and every other section of the
+control plane at `/control/` (`src/control/`). `src/shell/` holds what both share: the
+search, the keyboard shortcuts, notices, the pause button and the addresses of sections.
 
 - Frontend: `http://localhost:5183` (container and dev), preview `4311`
 - API: `http://localhost:8100`
@@ -10,22 +11,22 @@ re-pointed at the real PatchHive domain model.
 npm install          # also available from the root npm workspace
 npm run dev
 npm test             # frontend API-contract tests
-npm run build        # vite build (generates routeTree.gen.ts) then tsc --noEmit
+npm run build        # vite build, then tsc --noEmit
 ```
 
 ## Deliberate divergences
 
-**This is not a specialist product UI.** HiveCore is a control plane, not a
-specialist product, so it keeps a distinct cockpit architecture (AGENTS.md). It
-does not use `@patchhivehq/ui`, keeps its own honey/amber visual language, and is
-dark-only rather than following the suite-wide `patchhive.theme` preference.
+**This is not a specialist product UI.** HiveCore is a control plane, so it puts its own
+pages together instead of using `ProductPage`. It uses the same shared parts, colors and
+themes from `@patchhivehq/ui` as every product.
 
-**SPA, not TanStack Start.** The export shipped SSR with `createServerFn`. HiveCore is
-a single-operator console behind an API key: SSR buys nothing, and a Node server would
-become a second place holding the operator credential — the export already had an LLM
-call and a provider key living there. TanStack Router is kept; Start, nitro, and every
-`.server.ts` are gone. The operator key stays in memory for the current page lifetime
-and travels as `X-API-Key` to `VITE_API_URL` and nowhere else. Reloading requires a
+**Two plain pages, and no server of their own.** HiveCore is a console for one operator, so
+a Node server would only be a second place that holds the operator's credential. A section
+is the part of the address after `#`, and `src/shell/address.ts` reads it.
+
+**Two ways to sign in.** Built with `VITE_TENDWRIGHT=true`, as Tendwright does, the pages use
+Tendwright's session cookie. Without it, the operator key stays in memory for the current page
+lifetime and travels as `X-API-Key` to `VITE_API_URL` and nowhere else. Reloading requires a
 fresh login; the frontend also clears keys left in Web Storage by earlier builds.
 
 ## What the data is

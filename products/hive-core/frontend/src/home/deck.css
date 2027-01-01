@@ -5,18 +5,22 @@
 .home-comb .honeycomb-cell .comb-dot { width: 6px; height: 6px; }
 .home-comb .honeycomb-cell .comb-dot[data-status="degraded"] { width: 8px; height: 7px; }
 .comb-hero:has(.home-comb) { min-height: 0; padding-block: 20px; }
-.lists-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-height: 74px; padding: 6px 0; }
 .lists-filter { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; }
 .lists-end { padding: 14px 4px 0; border-top: 1px solid var(--surface-border); }
 .lists-end a { color: var(--text-strong); font-weight: 600; }
 .fleet-facts { margin-bottom: 14px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 .status-words { display: flex; flex: none; align-items: center; gap: 8px; color: var(--text-body); font-size: 13px; font-weight: 600; }
-.notice-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
 .entry-detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ticker { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 2px 4px; color: var(--text-body); font-size: 14px; }
+.ticker b { color: var(--text-mute); font: 600 12px/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .13em; text-transform: uppercase; }
+.ticker a { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-strong); font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.ticker a:hover { text-decoration: underline; }
+.ticker > span:not(.comb-state) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) {
+  .ticker b, .ticker > span:not(.comb-state) { display: none; }
+  .ticker a { flex: 1; }
   .home-comb { flex: none; width: 100%; margin-top: 8px; }
   .home-comb .honeycomb { --cell: min(20vw, 92px); }
   .home-comb .honeycomb-cell { gap: 3px; }
   .comb-hero:has(.home-comb) { padding-inline: 14px; }
-  .pause-words { display: none; }
 }
