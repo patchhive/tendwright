@@ -89,9 +89,11 @@ async fn an_emergency_stop() {
         issue_title: "x".into(),
         comment_body: "x".into(),
         comment_author: "owner".into(),
+        cost_budget_usd: 0.0,
     };
-    let refused = run_follow_up(night.state.clone(), follow_up("duo/pair")).await;
+    let (refused, cost) = run_follow_up(night.state.clone(), follow_up("duo/pair")).await;
     assert_eq!(refused.unwrap_err().reason(), "emergency_stop");
+    assert_eq!(cost, 0.0);
     assert_eq!(night.world().asked.len(), asked);
     assert!(night.world().pulls.is_empty());
 
