@@ -1,7 +1,8 @@
 // What the front page counts and lists, from the one answer that HiveCore gives it.
 import { statusWord, type StatusWord } from "@patchhivehq/ui/sidebar";
+import { inRepository } from "@patchhivehq/ui/repository-choice";
 import { productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
-import type { HomeProduct, HomeRun, SuiteHome } from "@patchhivehq/ui/suite-home";
+import type { HomeJob, HomeProduct, HomeRun, RunCounts, SuiteHome } from "@patchhivehq/ui/suite-home";
 
 export interface Count {
   /** Null when no product could be counted. */
@@ -13,7 +14,41 @@ const inUse = (home: SuiteHome) => home.products.filter((product) => product.ena
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 export const nameOf = (slug: string) => suiteProduct(slug)?.name ?? slug;
 
-type Counted = "running" | "waiting" | "started" | "completed" | "failed";
+type Counted = "waiting" | "started" | "completed" | "failed";
+const DAY = 86_400_000;
+
+function countListed(runs: HomeRun[], now: number): RunCounts {
+  const today = runs.filter((run) => now - Date.parse(run.created_at) < DAY);
+  const inState = (list: HomeRun[], ...states: string[]) => list.filter((run) => states.includes(run.lifecycle_status)).length;
+  return {
+    running: inState(runs, "running"), waiting: inState(runs, "queued", "standby"), started: today.length,
+    completed: inState(today, "completed"), failed: inState(today, "failed"), at_least: false,
+  };
+}
+
+/** The same answer for one repository. HiveCore keeps only the newest runs of each product, so
+    a number is marked as a minimum when a product has more runs than are listed here. */
+export function onlyRepository(home: SuiteHome, repository: string, now = Date.now()): SuiteHome {
+  if (!repository) return home;
+  const mine = (thing: { repository: string | null }) => inRepository(thing.repository, repository);
+  return {
+    ...home,
+    products: home.products.map((product) => {
+      if (!product.counts) return product;
+      const listed = home.runs.filter((run) => run.product === product.slug);
+      const all = countListed(listed, now);
+      const more = product.counts.at_least || product.counts.started > all.started || product.counts.waiting > all.waiting;
+      return { ...product, counts: { ...countListed(listed.filter(mine), now), at_least: more } };
+    }),
+    runs: home.runs.filter(mine),
+    working: home.working.filter(mine),
+    approvals: home.approvals?.filter(mine) ?? null,
+    messages: home.messages?.filter(mine) ?? null,
+  };
+}
+
+/** Every repository that a run, a job, an approval or a message names. */
+export const repositoriesOf = (home: SuiteHome) => [...home.runs, ...home.working, ...(home.approvals ?? []), ...(home.messages ?? [])].map(({ repository }) => repository);
 
 /** The sum over every product that answered. Says so when some did not. */
 export function countRuns(home: SuiteHome, key: Counted): Count {
@@ -68,7 +103,6 @@ export function runEntry(run: HomeRun): Entry {
 
 /** Approvals, messages, products that are down, and failed runs of the last day. */
 export function needsYou(home: SuiteHome, now = Date.now()): Entry[] {
-  const day = 86_400_000;
   return [
     ...(home.approvals ?? []).map((approval): Entry => ({
       key: approval.id, product: approval.product, title: approval.action,
@@ -83,8 +117,17 @@ export function needsYou(home: SuiteHome, now = Date.now()): Entry[] {
       key: `down-${product.slug}`, product: product.slug, title: `${nameOf(product.slug)} does not answer`,
       detail: "Its other pages may not work until it does", at: null, href: "/control/#registry", state: "down", tone: "bad",
     })),
-    ...home.runs.filter((run) => run.lifecycle_status === "failed" && now - Date.parse(run.created_at) < day).map(runEntry),
+    ...home.runs.filter((run) => run.lifecycle_status === "failed" && now - Date.parse(run.created_at) < DAY).map(runEntry),
   ];
+}
+
+/** What runs at this moment, and has no saved run to show yet. */
+export function jobEntries(home: SuiteHome): Entry[] {
+  const listed = (job: HomeJob) => home.runs.some((run) => run.product === job.product && run.lifecycle_status === "running");
+  return home.working.filter((job) => !listed(job)).map((job) => ({
+    key: `job-${job.product}-${job.started_at}`, product: job.product, title: `${nameOf(job.product)} is working`,
+    detail: job.repository ?? "", at: job.started_at, href: productAddress(job.product), state: "running", tone: "run",
+  }));
 }
 
 /** Everything on the needs-you list, or null when part of it could not be read. */

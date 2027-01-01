@@ -25,7 +25,7 @@ function keep(products) {
 }
 
 /** `home` is null until the first answer. After a failed read its statuses are unknown. */
-export function useSuiteHome(on = true) {
+export function useSuiteHome(on = true, every = EVERY) {
   const [read, setRead] = useState(() => ({ home: null, products: on ? knownProducts() : [], failed: false }));
 
   const refresh = useCallback(async () => {
@@ -46,13 +46,13 @@ export function useSuiteHome(on = true) {
     if (!on) return undefined;
     const look = () => { if (!document.hidden) refresh(); };
     refresh();
-    const timer = setInterval(look, EVERY);
+    const timer = setInterval(look, every);
     document.addEventListener("visibilitychange", look);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", look);
     };
-  }, [on, refresh]);
+  }, [every, on, refresh]);
 
   return { ...read, refresh };
 }

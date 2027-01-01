@@ -23,11 +23,12 @@ import "@patchhivehq/ui/styles.css";
 | `AppFrame`, `Sidebar` | The sidebar in its four forms, with the page beside it |
 | `Hero`, `Wave` | The box at the top, with the wave in the product's accent |
 | `StatTiles`, `Panel`, `PanelHead`, `PanelTabs`, `Row`, `State`, `Dialog` | The pieces of a page |
+| `RepositoryPicker` | The repository selector for the top bar |
 | `ListControls`, `SearchField`, `RunField` | Search, filters and form fields |
 | `ProductIcon` | A product's own drawing |
 
-`node --test` in this folder checks the accents, the theme script, the sign-in addresses
-and what the sidebar remembers.
+`node --test` in this folder checks the accents, the theme script, the sign-in addresses,
+the repository choice and what the sidebar remembers.
 
 The package is published from the monorepo to the public npm registry so
 standalone PatchHive product repositories can install it without private

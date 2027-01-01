@@ -363,6 +363,7 @@ async fn run_github_pr_review(
     event: String,
     action: String,
 ) -> Result<ReviewResult, ApiError> {
+    let _working = patchhive_product_core::activity::begin("review-bee", Some(&repo));
     let context = github::fetch_review_context(&state.http, &repo, pr_number)
         .await
         .map_err(|err| api_error(StatusCode::BAD_GATEWAY, err.to_string()))?;

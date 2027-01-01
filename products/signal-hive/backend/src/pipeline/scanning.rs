@@ -359,6 +359,7 @@ pub async fn run_scan_record(
     let (allowlist, denylist, opt_out) = crate::db::repo_list_sets()?;
     validate_scan_scope(&params, !allowlist.is_empty()).map_err(anyhow::Error::msg)?;
 
+    let _working = patchhive_product_core::activity::begin("signal-hive", None);
     let discovery =
         crate::github::discover_repositories(&state.http, &params, &allowlist, &denylist, &opt_out)
             .await?;

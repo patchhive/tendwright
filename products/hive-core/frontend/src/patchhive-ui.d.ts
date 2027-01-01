@@ -45,6 +45,11 @@ declare module "@patchhivehq/ui/sidebar" {
   export function StatusDot(props: { status: string }): ReactNode;
 }
 
+declare module "@patchhivehq/ui/repository-choice" {
+  export function inRepository(name: string | null | undefined, chosen: string): boolean;
+  export function useRepositoryChoice(key?: string): [string, (name: string) => void];
+}
+
 declare module "@patchhivehq/ui/sidebar-store" {
   export function rememberWorkspace(slug: string): void;
   export function workspaceToReopen(address: { search: string; hash: string }): string | null;
@@ -72,12 +77,20 @@ declare module "@patchhivehq/ui/suite-home" {
     lifecycle_status: string;
     title: string;
     summary: string;
+    repository: string | null;
     created_at: string;
+  }
+  /** A job that runs at this moment. */
+  export interface HomeJob {
+    product: string;
+    repository: string | null;
+    started_at: string;
   }
   /** Null stands for what could not be read. */
   export interface SuiteHome {
     observed_at: string | null;
     products: HomeProduct[];
+    working: HomeJob[];
     runs: HomeRun[];
     approvals: { id: string; product: string; action: string; repository: string | null; created_at: string }[] | null;
     messages: { id: string; product: string; repository: string; number: number; author: string; received_at: string }[] | null;
@@ -89,7 +102,7 @@ declare module "@patchhivehq/ui/suite-home" {
     failed: boolean;
     refresh: () => Promise<void>;
   }
-  export function useSuiteHome(on?: boolean): SuiteRead;
+  export function useSuiteHome(on?: boolean, every?: number): SuiteRead;
 }
 
 declare module "@patchhivehq/ui" {
@@ -117,6 +130,7 @@ declare module "@patchhivehq/ui" {
   export function Row(props: Omit<HTMLAttributes<HTMLElement>, "title"> & { detail?: ReactNode; end?: ReactNode; href?: string; mark?: ReactNode; title: ReactNode; "data-product"?: string }): ReactNode;
   export function State(props: { children: ReactNode; tone?: Tone }): ReactNode;
   export function EmptyNote(props: { children: ReactNode }): ReactNode;
+  export function RepositoryPicker(props: { chosen: string; names: (string | null)[]; onChoose: (name: string) => void; onOther?: () => void }): ReactNode;
   export function SearchField(props: { label: string; onChange: (value: string) => void; value: string }): ReactNode;
   export function Dialog(props: { children: ReactNode; onClose: () => void; title: string }): ReactNode;
   export function age(value: string): string;

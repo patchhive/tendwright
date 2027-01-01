@@ -1,8 +1,22 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
+import { repositoryList } from "./repository-choice.js";
+
+const OTHER = "other";
 
 export function SearchField({ label, onChange, value }) {
   return <label className="comb-search"><Search aria-hidden="true" size={16} /><input aria-label={label} onChange={(event) => onChange(event.target.value)} placeholder={label} type="search" value={value} /></label>;
+}
+
+/** Which repository the page is about. `onOther` is for one that is not on the list yet. */
+export function RepositoryPicker({ chosen, names, onChoose, onOther }) {
+  return (
+    <select aria-label="Repository" className="comb-repository" onChange={(event) => (event.target.value === OTHER ? onOther() : onChoose(event.target.value))} value={chosen}>
+      <option value="">All repositories</option>
+      {repositoryList(names, chosen).map((name) => <option key={name} value={name}>{name}</option>)}
+      {onOther ? <option value={OTHER}>Another repository…</option> : null}
+    </select>
+  );
 }
 
 function Choice({ label, onChange, options, value }) {

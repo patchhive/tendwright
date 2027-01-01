@@ -191,7 +191,7 @@ export function MetricCard({ label, value, footerLeft, footerRight, icon: Icon }
 
 export { NO_HISTORY_READ, historyNotice, historyReadFailed, historyUnknown, historyWasRead } from "./history-read.js";
 export { AppFrame } from "./app-frame.jsx";
-export { SearchField } from "./list-controls.jsx";
+export { RepositoryPicker, SearchField } from "./list-controls.jsx";
 export { StatusDot } from "./sidebar.jsx";
 export { Dialog, EmptyNote, Hero, Panel, PanelHead, PanelTabs, Row, State, StatTiles } from "./page-parts.jsx";
 export { FindingsPanel, MoreList, OutsideLink, ProductPage, age, toneOf } from "./product-page.jsx";

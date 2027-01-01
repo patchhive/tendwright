@@ -119,6 +119,8 @@ The canonical specialist workspace includes:
   evidence, plus a clear GitHub-only fallback.
 - GitHub artifact state, delivery details, comment/check links, copyable report
   Markdown, and an expandable Markdown preview.
+- A repository selector in the top bar, which narrows the board, figures and history to one
+  repository, or starts a check in a new one.
 - Saved-run history with decision, summary, blocker/hold, approval, and failing
   check context; repository/decision filters, sorting, search, saved views,
   refresh, short run identity, and six-row progressive disclosure; loaded runs

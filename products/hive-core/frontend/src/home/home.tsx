@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import {
   Activity, ClipboardCheck, Command, Coins, FileClock, Flame, ListTodo, MessagesSquare, OctagonPause, Play, Radar, Radio, Settings,
 } from "lucide-react";
-import { AppFrame, Dialog, EmptyNote, Hero, Panel, PanelTabs, Row, SearchField, State, StatTiles, StatusDot, age } from "@patchhivehq/ui";
+import { AppFrame, Dialog, EmptyNote, Hero, Panel, PanelTabs, RepositoryPicker, Row, SearchField, State, StatTiles, StatusDot, age } from "@patchhivehq/ui";
 import { ProductIcon } from "@patchhivehq/ui/honeycomb";
 import { statusWord } from "@patchhivehq/ui/sidebar";
+import { useRepositoryChoice } from "@patchhivehq/ui/repository-choice";
 import { SUITE_PRODUCTS, productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 import { useSuiteHome, type SuiteHome } from "@patchhivehq/ui/suite-home";
 
 import { pauseSuite, resumeSuite } from "@/lib/control-plane";
 import { Comb } from "./comb";
 import { Problem, messageOf } from "./frame";
-import { countRuns, countStatuses, countWaitingForYou, delay, needsYou, runEntry, unreadParts, type Entry } from "./overview";
+import { countRuns, countStatuses, countWaitingForYou, delay, jobEntries, needsYou, onlyRepository, repositoriesOf, runEntry, unreadParts, type Entry } from "./overview";
 import { readGitHub, type GitHubConnection } from "./setup-api";
 
 const CORE = suiteProduct("hive-core");
@@ -68,12 +69,13 @@ function Specialists({ home, query }: { home: SuiteHome; query: string }) {
   ));
 }
 
-function Lists({ filter, home, onFilter, onTab, tab }: { filter: Filter; home: SuiteHome; onFilter: (filter: Filter) => void; onTab: (tab: Tab) => void; tab: Tab }) {
+function Lists({ filter, home, onFilter, onTab, repository, tab }: { filter: Filter; home: SuiteHome; onFilter: (filter: Filter) => void; onTab: (tab: Tab) => void; repository: string; tab: Tab }) {
   const [query, setQuery] = useState("");
   const needs = needsYou(home);
   const unread = unreadParts(home);
   const enabled = home.products.filter((product) => product.enabled && product.slug !== "hive-core");
-  const activity = home.runs.filter((run) => !filter || run.lifecycle_status === filter || (filter === "queued" && run.lifecycle_status === "standby")).map(runEntry);
+  const runs = home.runs.filter((run) => !filter || run.lifecycle_status === filter || (filter === "queued" && run.lifecycle_status === "standby")).map(runEntry);
+  const activity = !filter || filter === "running" ? [...jobEntries(home), ...runs] : runs;
   const entries = (tab === "needs-you" ? needs : activity).filter((entry) => matches(query, entry.title, entry.detail, entry.state));
   const statuses = countStatuses(home);
   const started = countRuns(home, "started");
@@ -104,7 +106,7 @@ function Lists({ filter, home, onFilter, onTab, tab }: { filter: Filter; home: S
         <dl className="comb-facts fleet-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "Unknown"}</dd></div>)}</dl>
         <Specialists home={home} query={query} />
       </> : entries.length ? entries.map((entry) => <EntryRow entry={entry} key={entry.key} />) : (
-        <EmptyNote>{query ? "Nothing matches." : tab === "needs-you" ? (unread.length ? "Nothing else needs you." : "Nothing needs you right now.") : filter ? "None of the newest runs match." : "No specialist has run yet. Open one to start."}</EmptyNote>
+        <EmptyNote>{query ? "Nothing matches." : tab === "needs-you" ? (unread.length ? "Nothing else needs you." : "Nothing needs you right now.") : filter ? "None of the newest runs match." : repository ? `None of the newest runs are about ${repository}.` : "No specialist has run yet. Open one to start."}</EmptyNote>
       )}
       {tab === "activity" && home.runs.length ? <p className="comb-fine lists-end">The newest runs of each specialist. <a href="/control/#runs">Open all runs</a></p> : null}
     </Panel>
@@ -140,8 +142,11 @@ function PauseDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
 /** Tendwright's front page: the honeycomb, four numbers, and what needs someone. */
 export function Home() {
-  const suite = useSuiteHome();
-  const { home, refresh } = suite;
+  // Often, so that a cell starts and stops with the work.
+  const suite = useSuiteHome(true, 4_000);
+  const { refresh } = suite;
+  const [repository, chooseRepository] = useRepositoryChoice();
+  const home = suite.home && onlyRepository(suite.home, repository);
   const [tab, setTab] = useState<Tab>("needs-you");
   const [filter, setFilter] = useState<Filter>("");
   const [pausing, setPausing] = useState(false);
@@ -170,12 +175,11 @@ export function Home() {
   }
 
   const needs = home && countWaitingForYou(home);
-  const running = home && countRuns(home, "running");
   const waiting = home && countRuns(home, "waiting");
   const complete = home && countRuns(home, "completed");
   const tiles = home ? [
     { label: "Needs review", tone: "warn", ...needs, active: tab === "needs-you", onClick: () => show("needs-you") },
-    { label: "Running", tone: "run", ...running, active: filter === "running", onClick: () => show("activity", "running") },
+    { label: "Running", tone: "run", value: home.working.length, active: filter === "running", onClick: () => show("activity", "running") },
     { label: "Waiting", tone: "neutral", ...waiting, active: filter === "queued", onClick: () => show("activity", "queued") },
     { label: "Complete", tone: "good", ...complete, note: complete?.note ?? "in 24 hours", active: filter === "completed", onClick: () => show("activity", "completed") },
   ] : [];
@@ -185,7 +189,8 @@ export function Home() {
     <AppFrame
       activeSection="deck"
       header={<>
-        <div className="comb-target">Command deck<small>{home?.observed_at ? `Specialists last asked ${age(home.observed_at)}` : ""}</small></div>
+        <RepositoryPicker chosen={repository} names={suite.home ? repositoriesOf(suite.home) : []} onChoose={chooseRepository} />
+        <div className="comb-target"><small>{home?.observed_at ? `Specialists last asked ${age(home.observed_at)}` : ""}</small></div>
         {home && paused === "" ? <button aria-label="Pause all work" className="comb-button" data-danger data-small onClick={() => setPausing(true)} type="button"><OctagonPause aria-hidden="true" size={16} /><span className="pause-words">Pause all work</span></button> : null}
       </>}
       name="HiveCore"
@@ -199,7 +204,7 @@ export function Home() {
             <a className="comb-button" data-main href="/control/#suite-runs"><Play aria-hidden="true" size={15} />Run suite</a>
             <button className="comb-button" onClick={() => show("specialists")} type="button">All specialists</button>
           </>}
-          aside={<Comb products={suite.products} />}
+          aside={<Comb products={suite.products} working={suite.home?.working ?? []} />}
           icon={(props: { size: number }) => <ProductIcon product={CORE} {...props} />}
           label="Tendwright / Suite control plane"
           title="HiveCore"
@@ -209,7 +214,7 @@ export function Home() {
         {github && !github.login ? <div className="comb-notice notice-action" data-tone="warn" role="status"><span>{github.configured ? "GitHub does not accept the token right now, so most specialists cannot work." : "GitHub is not connected yet, so most specialists have nothing to read."}</span><a className="comb-button" data-small href="/?setup=github">Connect GitHub</a></div> : null}
         <Problem>{problem}</Problem>
         {suite.failed ? <div className="comb-notice notice-action" data-tone="bad" role="alert"><span>HiveCore does not answer, so its numbers and lists are unknown. This page keeps trying.</span><button className="comb-button" data-small onClick={refresh} type="button">Try now</button></div> : null}
-        {home ? <><StatTiles tiles={tiles} /><Lists filter={filter} home={home} onFilter={setFilter} onTab={setTab} tab={tab} /></> : suite.failed ? null : <p className="comb-fine" role="status">Asking the specialists…</p>}
+        {home ? <><StatTiles tiles={tiles} /><Lists filter={filter} home={home} onFilter={setFilter} onTab={setTab} repository={repository} tab={tab} /></> : suite.failed ? null : <p className="comb-fine" role="status">Asking the specialists…</p>}
         <footer className="comb-footer"><b>HiveCore by PatchHive</b><span>suite control plane</span><span>Autonomous maintenance suite</span></footer>
       </main>
       {pausing ? <PauseDialog onClose={() => setPausing(false)} onDone={() => { setPausing(false); refresh(); }} /> : null}

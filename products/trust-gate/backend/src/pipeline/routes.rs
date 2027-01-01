@@ -110,6 +110,7 @@ pub async fn review(
         ));
     }
 
+    let _working = patchhive_product_core::activity::begin("trust-gate", Some(&repo));
     let rules = resolve_rules(&repo, body.rules)?;
     let ai_source = normalize_ai_source(&body.ai_source, "manual");
     if body.dry_run {
