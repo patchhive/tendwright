@@ -27,6 +27,9 @@ pub struct MergeMetrics {
     pub comment_reviews: u32,
     #[serde(default)]
     pub reviewer_count: u32,
+    /// GitHub has no review and no review thread. `reviewer_count` leaves comments out.
+    #[serde(default)]
+    pub unreviewed: bool,
     #[serde(default)]
     pub review_threads: u32,
     #[serde(default)]

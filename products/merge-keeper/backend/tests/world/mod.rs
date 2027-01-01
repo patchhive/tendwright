@@ -49,6 +49,9 @@ pub struct World {
     /// GitHub's own summary of the reviews, and reviews it waits for from code owners.
     pub review_decision: Value,
     pub waiting_owners: usize,
+    pub reviews: Value,
+    /// Whether MergeKeeper is set to ask for an approval.
+    pub approval_required: bool,
 }
 
 #[derive(Clone)]
@@ -109,9 +112,7 @@ fn reply(
             return "+++ b/app.txt\n".into_response();
         }
         "pulls/7" => world.pull.clone(),
-        "pulls/7/reviews" => json!([{
-            "id": 1, "state": "APPROVED", "user": { "login": "ana" }, "submitted_at": "2026-01-01",
-        }]),
+        "pulls/7/reviews" => world.reviews.clone(),
         "issues/7/comments" if writes => {
             let text = body["body"].as_str().unwrap().into();
             world.comments.push((writer.into(), text));
@@ -181,6 +182,10 @@ pub async fn start(write_token: &str) -> Hub {
         protected: Vec::new(),
         review_decision: Value::Null,
         waiting_owners: 0,
+        reviews: json!([{
+            "id": 1, "state": "APPROVED", "user": { "login": "ana" }, "submitted_at": "2026-01-01",
+        }]),
+        approval_required: true,
     }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -225,7 +230,7 @@ impl Hub {
             repo: REPO.into(),
             pr_number: 7,
             publish_report: true,
-            approval_required: true,
+            approval_required: self.world.lock().unwrap().approval_required,
             trigger: "github_webhook".into(),
             event: event.into(),
             action: action.into(),

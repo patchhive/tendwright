@@ -74,14 +74,14 @@ function Decision({ result }) {
   );
 }
 
-function Reviewers({ states = [] }) {
+function Reviewers({ states = [], unreviewed }) {
   const tones = { APPROVED: "good", CHANGES_REQUESTED: "bad" };
   return (
     <Panel>
       <PanelHead title="Reviewers" />
       {states.length
         ? states.map((reviewer) => <Row end={<State tone={tones[String(reviewer.state).toUpperCase()]}>{inWords(reviewer.state)}</State>} key={`${reviewer.login}-${reviewer.state}`} title={`@${reviewer.login}`} />)
-        : <EmptyNote>Nobody has reviewed this pull request.</EmptyNote>}
+        : <EmptyNote>{unreviewed ? "Nobody has reviewed this pull request." : "Nobody has approved it or asked for changes."}</EmptyNote>}
     </Panel>
   );
 }
@@ -100,7 +100,7 @@ function opinionsOf(result, linked) {
   return [
     {
       name: "ReviewBee", product: "review-bee", linked: linked.review_bee_configured, given: review,
-      verdict: review?.status, tone: { clear: "good", "follow-up": "warn", attention: "bad" }[review?.status],
+      verdict: review?.status, tone: { clear: "good", resolved: "good", "follow-up": "warn", attention: "bad" }[review?.status],
       facts: [[review?.open_items, "open item"], [review?.actionable_threads, "thread to act on", "threads to act on"]], lines: review?.top_items,
     },
     {
@@ -205,7 +205,7 @@ export function Workspace({ app, config }) {
         <Decision result={result} />
         <div className="comb-split">
           <FindingsPanel app={app} config={config} />
-          <div className="comb-stack"><Reviewers states={result.reviewer_states} /><RecentChecks app={app} /></div>
+          <div className="comb-stack"><Reviewers states={result.reviewer_states} unreviewed={result.metrics?.unreviewed} /><RecentChecks app={app} /></div>
         </div>
         <Opinions health={health} result={result} />
         <RelatedWork about={{ repo: result.repo, number: result.pr_number }} product="merge-keeper" />

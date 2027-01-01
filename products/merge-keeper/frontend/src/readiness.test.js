@@ -27,3 +27,10 @@ test("a number that was not saved is unknown, not zero", () => {
   const [approvals, checks, threads, merge] = gatesOf({ metrics: {}, mergeable: "unknown" });
   assert.deepEqual([approvals.reason, checks.reason, threads.reason, merge.reason], ["Unknown approvals", "Unknown passed", "Unknown open", "Not known yet"]);
 });
+
+test("a pull request that nobody reviewed says so, also where no approval is required", () => {
+  const approvals = (metrics, warnings) => { const { reason, state } = gatesOf({ metrics, warnings })[0]; return [state, reason]; };
+  assert.deepEqual(approvals({ approvals: 0, unreviewed: true }), ["open", "Nobody has reviewed this"]);
+  assert.deepEqual(approvals({ approvals: 0, unreviewed: false }), ["open", "0 approvals"]);
+  assert.deepEqual(approvals({ approvals: 0, unreviewed: true }, [{ key: "no-approval", label: "No current approval" }]), ["waiting", "No current approval"]);
+});

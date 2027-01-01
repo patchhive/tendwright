@@ -51,6 +51,15 @@ async fn only_complete_evidence_makes_a_pull_request_ready() {
     assert_eq!((readiness.as_str(), keys.len()), ("ready", 0), "{keys:?}");
     assert!(summary.contains("1 check passed"), "{summary}");
 
+    // Feedback that was resolved, or that nobody gave, is no reason of its own to wait.
+    for status in ["resolved", "quiet"] {
+        let (readiness, keys, _) = verdict(&hub, |world| {
+            world.peers[REVIEW_BEE] = json!({ "status": status });
+        })
+        .await;
+        assert_eq!((readiness.as_str(), keys.len()), ("ready", 0), "{keys:?}");
+    }
+
     let cases: Vec<(&str, &str, Change)> = vec![
         ("no-checks", "hold", Box::new(|world| world.runs.clear())),
         (
@@ -136,4 +145,28 @@ async fn only_complete_evidence_makes_a_pull_request_ready() {
     let (readiness, _, summary) = verdict(&hub, |world| world.runs.clear()).await;
     assert_eq!(readiness, "ready");
     assert!(summary.contains("nothing here was tested"), "{summary}");
+
+    // A pull request that nobody reviewed waits for an approval, and for nothing else. Where
+    // none is required it is ready, and the summary says that nobody looked.
+    let unreviewed = |world: &mut World| {
+        world.reviews = json!([]);
+        world.peers[REVIEW_BEE] = json!({ "status": "quiet" });
+    };
+    let (readiness, keys, _) = verdict(&hub, unreviewed).await;
+    assert_eq!(
+        (readiness.as_str(), keys),
+        ("hold", vec!["no-approval".to_string()])
+    );
+    hub.change(|world| world.approval_required = false);
+    let (readiness, keys, summary) = verdict(&hub, unreviewed).await;
+    assert_eq!(readiness, "ready", "{keys:?}");
+    assert!(summary.contains("nobody has reviewed it"), "{summary}");
+
+    // A comment is a review too, though it decides nothing.
+    let (readiness, _, summary) = verdict(&hub, |world| {
+        world.reviews = json!([{ "id": 2, "state": "COMMENTED", "user": { "login": "ana" } }]);
+    })
+    .await;
+    assert_eq!(readiness, "ready");
+    assert!(!summary.contains("nobody"), "{summary}");
 }

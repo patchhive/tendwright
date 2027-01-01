@@ -124,6 +124,7 @@ pub async fn build_assessment(
         changes_requested,
         comment_reviews,
         reviewer_count,
+        unreviewed: context.reviews.is_empty() && context.threads.is_empty(),
         review_threads,
         open_review_threads,
         actionable_open_threads,
@@ -541,7 +542,12 @@ pub fn apply_review_bee_signals(
         return;
     };
 
-    if !matches!(context.status.as_str(), "clear" | "follow-up" | "attention") {
+    // `resolved` is feedback that GitHub marks as dealt with. `quiet` is no feedback at all, and
+    // whether a pull request needs a review is for the approval policy to say, not for ReviewBee.
+    if !matches!(
+        context.status.as_str(),
+        "clear" | "resolved" | "quiet" | "follow-up" | "attention"
+    ) {
         warnings.push(unknown_verdict("ReviewBee", &context.status));
     }
     if context.open_items == 0 {
@@ -786,6 +792,8 @@ fn build_summary(
                 "approvals are in place"
             } else if metrics.approvals > 0 {
                 "approval is present, though not required for this run"
+            } else if metrics.unreviewed {
+                "nobody has reviewed it and the approval requirement is disabled for this run"
             } else {
                 "approval requirement is disabled for this run"
             };
