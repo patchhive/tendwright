@@ -5,6 +5,8 @@ edition = "2021"
 license = "MIT"
 description = "Shared PatchHive suite backend runtime."
 repository = "https://github.com/patchhive/tendwright"
+# `cargo run` starts the server, not one of the other programs below.
+default-run = "patchhive-backend"
 
 [[bin]]
 name = "patchhive-backend"
