@@ -1,5 +1,8 @@
 # Shared Product Scheduling
 
+**Status: partial.** SignalHive, RefactorScout and RepoReaper have schedules. HiveCore's view
+across them is proposed.
+
 PatchHive products support two independent choices:
 
 - **trigger** — operator, schedule, webhook, or HiveCore orchestration;
@@ -48,8 +51,8 @@ POST   /schedules/:name/run
 
 `@patchhivehq/ui` provides `SchedulePanel` for the corresponding
 operator surface: save inputs, change them, pause or enable the schedule,
-run now, inspect the next/last run, and delete it. RepoReaper has two of them, so a schedule that writes is never listed with one that
-only looks.
+run now, inspect the next/last run, and delete it. RepoReaper has two of them, so a
+schedule that writes is never listed with one that only looks.
 
 Full Controls sections use the shared `PresetPanel`, `SchedulePanel`,
 `RepositoryListPanel` and `ServiceTokenPanel`. SignalHive and RefactorScout
@@ -70,7 +73,7 @@ The shared layer does not execute arbitrary product work. Each product owns:
 - any human approval, PR-budget, test, or publishing gate.
 
 Scheduling must never expand the authority of the underlying action. A local
-RefactorScout schedule still needs an allowed filesystem root. A future
+RefactorScout schedule still needs an allowed filesystem root. A
 RepoReaper schedule may discover work automatically, but opening a pull request
 must still pass trust, validation, opt-out, and budget policy.
 
@@ -99,6 +102,8 @@ This keeps scheduled work inspectable without a second history system.
 
 ## HiveCore Boundary
 
+**Status: proposed.**
+
 Products remain independently runnable and keep their schedules in their own
 product database through the common schema. HiveCore should later index the
 suite-facing records and dispatch product-owned actions through APIs. It must
@@ -121,8 +126,9 @@ HiveCore eventually owns suite-wide concerns such as:
   GitHub repositories. Autonomous-discovery schedules save a bounded GitHub
   query/topic/language scope, select one eligible repository per run, and avoid
   repositories selected by the same schedule during its configured cooldown.
-- **Other specialist products** — should adopt this substrate as their
+- **RepoReaper** — two kinds of schedule: one looks for work and writes nothing, and one may open
+  pull requests.
+- **Other specialist products** — have none yet. They should adopt this substrate as their
   operator and autonomous execution modes are finalized. Do not build another
   private schedule table or one-off schedule UI.
-- **HiveCore** — suite-level indexing and fleet controls remain a later
-  integration step.
+- **HiveCore** — doesn't index schedules or control them yet.

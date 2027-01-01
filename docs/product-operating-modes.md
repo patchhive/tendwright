@@ -127,7 +127,7 @@ This is the suite-wide default as automation and discovery are added.
 | FlakeSting | Scan a supplied repo/workflow | Later: watch Actions history across suite scopes |
 | DepTriage | Scan dependency PRs/alerts for a supplied repo | Later: discover repos with urgent dependency pressure |
 | VulnTriage | Scan security feeds for a supplied repo | Later: public advisory fallback and owner-scoped security sweeps |
-| RefactorScout | Scan a local path or GitHub repo | Later: batch scout across trusted repos and create fix candidates |
+| RefactorScout | Scan a local path or GitHub repo | Pick one repository per run from a bounded GitHub search. Later: create fix candidates |
 | ReleaseSentry | Check a supplied release target | Later: monitor release candidates across products |
 | RepoReaper | Hunt issues inside a supplied repo | Discover candidate bug issues across GitHub, then patch and open PRs |
 | HiveCore | Run a suite against a selected target or stack | Own broad suite runs, schedules, and cross-product dispatch |
