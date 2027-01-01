@@ -108,6 +108,11 @@ description = "End one exact emergency stop. The suite stays paused."
 
 [[routes]]
 method = "GET"
+path = "/api/products/hive-core/search"
+description = "Search work items, repositories, runs, pull requests and incidents."
+
+[[routes]]
+method = "GET"
 path = "/api/products/hive-core/work-items"
 description = "List durable deduplicated work items."
 

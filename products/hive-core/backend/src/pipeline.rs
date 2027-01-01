@@ -21,6 +21,7 @@ mod policy;
 mod provision;
 pub mod routes;
 mod runbook;
+mod search;
 pub mod settings;
 mod setup;
 mod smoke;
@@ -67,6 +68,7 @@ pub use mandates::{
     activate_mandate, archive_mandate, create_mandate, list_conductor_ticks, list_mandates,
     mandate_detail, pause_mandate, run_conductor_tick, update_mandate,
 };
+pub use search::search;
 pub use work_history::work_item_history;
 pub use work_ledger::{
     ingest_findings, list_finding_receipts, list_suite_ledger, list_work_items, live_blast_radius,

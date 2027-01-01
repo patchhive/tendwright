@@ -26,6 +26,8 @@ export interface Place {
   filter: Filter;
   /** What the work ledger should look for. */
   find: string;
+  /** The work item to open. */
+  work: string;
   /** What could not be used from the address, in words. */
   refused: string[];
 }
@@ -35,16 +37,20 @@ export function readPlace(search: string, hash: string): Place {
   const refused: string[] = [];
   const run = params.get("run") ?? "";
   const filter = params.get("filter") ?? "all";
-  const goodRun = /^[a-zA-Z0-9_-]{1,64}$/.test(run);
+  const work = params.get("work") ?? "";
+  const anId = /^[a-zA-Z0-9_-]{1,64}$/;
+  const goodRun = anId.test(run);
+  const goodWork = anId.test(work);
   const find = params.get("find") ?? "";
   const goodFind = /^[\w./#: -]{1,80}$/.test(find);
   const goodFilter = FILTERS.includes(filter);
   if (run && !goodRun) refused.push(`run=${run.slice(0, 40)} is not a run id`);
+  if (work && !goodWork) refused.push(`work=${work.slice(0, 40)} is not the id of a work item`);
   if (find && !goodFind) refused.push("find has characters that no name has");
   if (!goodFilter) refused.push(`filter=${filter.slice(0, 40)} is not one of all, warn or crit`);
   const known = PLACES[hash.replace(/^#/, "")];
   const [section, tab = ""] = known ?? [params.has("filter") && !run ? "registry" : run ? "runs" : "approvals"];
-  return { section, tab, run: goodRun ? run : "", filter: goodFilter ? (filter as Filter) : "all", find: goodFind ? find : "", refused };
+  return { section, tab, run: goodRun ? run : "", filter: goodFilter ? (filter as Filter) : "all", find: goodFind ? find : "", work: goodWork ? work : "", refused };
 }
 
 /** Open an address. Another section of this page needs no reload. */

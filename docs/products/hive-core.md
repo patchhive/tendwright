@@ -86,7 +86,7 @@ Each has its own address, and links from before the rebuild still open the right
 | Runs | `#runs`, `#heatmap` | The newest runs of every product, and at what hours runs start |
 | Suite runs | `#suite-runs` | A composer for several steps, a TOML field, and past suite runs |
 | Mandates | `#mandates` | Standing orders, their limits, AI spending today against the budget, and what the conductor decided in each run |
-| Work ledger | `#ledger` | The lifecycle state of each work item. `?find=` starts a search |
+| Work ledger | `#ledger` | The lifecycle state of each work item. `?find=` starts a search, `?work=` opens one item |
 | Engagements | `#engagements` | What people wrote back, and the possible answers |
 | Incidents | `#incidents`, `#runbook-history` | Products whose newest run failed, and past checks |
 | Fleet | `#registry`, `#wiring`, `#capabilities`, `#drift`, `#tokens` | Availability and latency, the dependency map, actions, contract drift and service tokens |
@@ -215,6 +215,7 @@ Operator / Frontend
 - **Release handoff is enforced:** RepoReaper requires an explicit safe TrustGate review in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
 - **Pausing new work is durable, and is not an emergency stop:** suite, product, mandate, and repository targets block new dispatches and new pull request slots immediately, while in-flight work reports a drain state. A pause does not cancel a running job, does not stop a run that someone starts on a specialist's own page, and does not undo anything already published. The [emergency stop](#emergency-stop) is separate, and the suite cannot be resumed while it is on.
 - **A work item shows its history:** its page lists approvals, dispatches, the pull request, maintainer messages and the outcome in order, and each attempt with its policy and TrustGate decision, matched lessons and AI cost. The attempts are read live from the receiving product, for the newest 10 runs. A product that does not answer is named. AI cost that was never reported stays unknown. Nothing checks later whether a merged change was reverted, and the page says so.
+- **One search finds records:** Ctrl K also searches work items, repositories, runs, pull requests and open incidents, and opens the exact page of each. It reads the ledger and asks each enabled specialist for its runs. A specialist lists only its newest runs, so an older run is found by its full id. The window names every specialist whose runs could not be searched. A specialist that runs alone searches only its own records, on its own page.
 - **The dependency map is declared, and handoffs are observed:** the map in `frontend/src/lib/hive-extra.ts` says what each product needs, and what happens when the other does not answer or is not connected. Change it together with the code it describes. Observed handoffs come from the work ledger alone: delivered, failed and active work, with the last delivery.
 - **Service-token scoping:** dispatch checks that the saved service token's scopes cover the action's `required_scopes`. Legacy tokens limited to `runs:read` are rejected for action dispatch.
 - **Self-actions blocked:** HiveCore refuses to dispatch actions to itself — native HiveCore routes handle HiveCore operations.
@@ -271,6 +272,7 @@ canonical policy store; see
 | `POST` | `/mandates/:id/pause` | Operator API key | Pause an active mandate with a reason |
 | `POST` | `/mandates/:id/archive` | Operator API key | Archive a mandate terminally with a reason |
 | `GET` / `POST` | `/conductor/ticks` | Operator API key | Read tick history or run one resource-gated discovery and handoff tick |
+| `GET` | `/search?q=` | Operator API key | Find work items, repositories, runs, pull requests and open incidents that hold every word |
 | `GET` | `/work-items` | Operator API key | List concrete deduplicated repository work |
 | `POST` | `/work-items/proposals` | Operator API key | Record one concrete proposal without dispatching it |
 | `GET` | `/work-items/findings` | Operator API key / Service token | Read the durable product-finding receipts of the listed work items |

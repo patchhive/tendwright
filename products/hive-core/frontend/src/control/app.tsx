@@ -42,7 +42,7 @@ function Section({ place, repository, turn }: { place: Place; repository: string
   switch (place.section) {
     case "suite-runs": return <SuiteRuns />;
     case "mandates": return <Mandates />;
-    case "ledger": return <Ledger find={place.find} repository={repository} />;
+    case "ledger": return <Ledger find={place.find} repository={repository} work={place.work} />;
     case "engagements": return <Engagements repository={repository} />;
     case "controls": return <Controls />;
     case "setup": return <Setup />;

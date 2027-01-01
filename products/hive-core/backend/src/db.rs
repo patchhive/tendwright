@@ -37,6 +37,7 @@ mod emergency_stop;
 mod fleet_launch;
 mod operations;
 mod pr_outcomes;
+mod search;
 mod suite_runs;
 mod work_history;
 pub use emergency_stop::{
@@ -59,6 +60,7 @@ pub use operations::{
 pub use pr_outcomes::{
     backfill_outcomes, close_pull_request, pending_feedback, CLOSED as PR_CLOSED,
 };
+pub use search::{search_records, Found, FoundKind, FoundRecords, SHOWN};
 pub use suite_runs::{record_suite_run, suite_run, suite_run_result, suite_runs};
 pub use work_history::{work_history, WorkHistory};
 
@@ -5728,6 +5730,52 @@ mod tests {
         assert!(super::work_history::read(&conn, "missing")
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn a_search_finds_records_that_hold_every_word() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db should open");
+        init_schema(&conn).expect("schema should initialize");
+        let found = product_finding(None, "scan-1", "issue-1");
+        ingest_findings_with_connection(&mut conn, vec![found]).unwrap();
+        let id = load_all_work_items(&conn).unwrap().remove(0).id;
+        conn.execute_batch(&format!(
+            "INSERT INTO pr_budget_reservations (id, product_slug, repository, run_id, action, status, pr_url, created_at, expires_at, updated_at)
+             VALUES ('s1', 'repo-reaper', 'NousResearch/hermes-agent', 'r1', 'pr', 'released', 'https://github.com/nousresearch/hermes-agent/pull/5', '', '', '2027-01-01T00:00:00Z'),
+                    ('s2', 'repo-reaper', 'acme/calc', 'r2', 'pr', 'released', '', '', '', '2027-01-01T00:00:00Z');
+             INSERT INTO hive_core_work_outcomes VALUES ('o1', '{id}', 'repo-reaper', 'nousresearch/hermes-agent', 'nousresearch',
+               'https://github.com/nousresearch/hermes-agent/pull/5', 'merged', '', '{{}}', '2027-01-02T00:00:00Z');"
+        ))
+        .unwrap();
+        let find = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+            super::search::read(&conn, &words).unwrap()
+        };
+        let all = find(&["hermes"]);
+        assert_eq!(all.work_items.items[0].id, id);
+        assert_eq!(
+            all.repositories.total, 1,
+            "capitals do not make a second one"
+        );
+        assert_eq!(all.repositories.items[0].work_items, Some(1));
+        assert_eq!(all.pull_requests.items[0].state, "merged");
+        assert_eq!(all.pull_requests.total, 1);
+        assert_eq!(
+            find(&["scan-1"]).work_items.total,
+            1,
+            "by the run that found it"
+        );
+        assert_eq!(find(&["hermes", "pull/5"]).pull_requests.total, 1);
+        assert_eq!(
+            find(&["acme"]).pull_requests.total,
+            0,
+            "none was opened there"
+        );
+        assert_eq!(find(&["acme"]).repositories.items[0].work_items, Some(0));
+        assert_eq!(find(&["her%agent"]).repositories.total, 0, "no patterns");
+        conn.execute("UPDATE hive_core_work_items SET state_json = '{'", [])
+            .unwrap();
+        assert_eq!(find(&["hermes"]).work_items.total, 1);
     }
 
     #[test]
