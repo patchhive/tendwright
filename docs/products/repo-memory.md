@@ -194,6 +194,7 @@ FailGuard lives in RepoMemory. It provides a review loop for bad outcomes before
 
 - **Sources**: operators (manual), TrustGate (`warn`/`block` -> `trustgate-warn`/`trustgate-block`), RepoReaper (Smith rejection -> `repo-reaper-rejection`), reverted PRs, ReviewBee threads.
 - **Confidence defaults**: `trustgate-block` = 86, `trustgate-warn` = 78, `repo-reaper-rejection` = 82, `reverted-pr` = 88, `reviewbee-thread` = 74, `operator` = 70.
+- **Confidence is a weight, not a measured chance.** It puts lessons and candidates in order. A report starts with the fixed number above for its kind, and a lesson that a person promotes gets a fixed 94 as a rule or 82 otherwise, however often it was seen. Only what RepoMemory extracts itself uses the formula with frequency and evidence. The page says which of these applies to each lesson.
 - **Statuses**: `open` (awaiting review), `promoted` (accepted → memory), `dismissed` (rejected).
 - **Integration**: TrustGate submits candidates automatically on `warn` or `block`, unless the only findings are a guardrail match or a RepoMemory that did not answer. RepoReaper submits candidates when Smith rejects below configured confidence threshold. Both are best-effort and skipped when `PATCHHIVE_REPO_MEMORY_URL` is not set.
 - **Interpretation**: Raw candidates are durable before optional AI work. The tagged interpretation preserves observed, failed, not-observed, and unknown states; only an operator can promote it.

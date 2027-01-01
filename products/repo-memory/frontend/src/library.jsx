@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CopyButton, Dialog, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, Row, RunField, State, choices, plainText, readJson, useSavedDashboardViews } from "@patchhivehq/ui";
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
-import { STANDINGS, frequency, kindLabel, plural, sameRepository, standingOf } from "./memory.js";
+import { STANDINGS, confidenceOf, frequency, kindLabel, plural, sameRepository, standingOf } from "./memory.js";
 
 const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const ORDERS = [{ value: "confidence", label: "Highest confidence" }, { value: "frequency", label: "Most repeated" }, { value: "title", label: "Title, A to Z" }];
@@ -14,7 +14,8 @@ function Lesson({ busy, entry, onClose, onStanding }) {
       <div className="comb-actions"><State tone={standing.tone}>{standing.label}</State></div>
       <p>{plainText(entry.detail)}</p>
       <div><h3 className="comb-fine">What an agent is told</h3><p className="prompt-line">{entry.prompt_line}</p></div>
-      <Facts facts={[["Kind", kindLabel(entry.kind)], ["Repository", entry.repo], ["Confidence", `${Math.round(entry.confidence || 0)}%`], frequency(entry)]} />
+      <Facts facts={[["Kind", kindLabel(entry.kind)], ["Repository", entry.repo], ["Confidence", `${Math.round(entry.confidence || 0)} of 100`], frequency(entry)]} />
+      <p className="comb-fine">{confidenceOf(entry).why}</p>
       {entry.tags?.length ? <p className="comb-fine">{entry.tags.join(", ")}</p> : null}
       <div className="comb-actions">{Object.entries(STANDINGS).map(([id, item]) => <button className="comb-button" data-small disabled={busy || standing === item} key={id} onClick={() => onStanding(entry, id)} type="button">{item.action}</button>)}</div>
       <p className="comb-fine">A pinned rule comes first when a product asks. A muted lesson is kept but never told.</p>
@@ -107,7 +108,7 @@ export function Library({ apiBase, app, fetcher }) {
           <select aria-label="Repository" className="comb-input library-repo" onChange={(event) => setRepo(event.target.value)} value={repos.find((item) => sameRepository(item.repo, repo))?.repo || repo}><option value="">All repositories</option>{repo && !known ? <option value={repo}>{repo}</option> : null}{repos.map((item) => <option key={item.repo} value={item.repo}>{item.repo}</option>)}</select>
         </PanelHead>
         <ListControls filters={filters} onQuery={setQuery} onReset={() => { views.resetView(); setQuery(""); }} query={query} searchLabel="Search title, lesson, file, tag…" sortOptions={ORDERS} views={views} />
-        {memories ? <MoreList empty="No lesson matches this view." first={8} items={visible} noun="lessons" renderItem={(entry) => { const standing = standingOf(entry); return <Row detail={`${kindLabel(entry.kind)}, ${Math.round(entry.confidence || 0)}% sure${repo ? "" : `, ${entry.repo}`}. ${plainText(entry.prompt_line || entry.detail)}`} end={<State tone={standing.tone}>{standing.label}</State>} key={keyOf(entry)} onClick={() => setOpen(keyOf(entry))} title={plainText(entry.title)} />; }} resetKey={`${repo}|${query}|${JSON.stringify(view)}`} /> : null}
+        {memories ? <MoreList empty="No lesson matches this view." first={8} items={visible} noun="lessons" renderItem={(entry) => { const standing = standingOf(entry); return <Row detail={`${kindLabel(entry.kind)}, ${confidenceOf(entry).short}${repo ? "" : `, ${entry.repo}`}. ${plainText(entry.prompt_line || entry.detail)}`} end={<State tone={standing.tone}>{standing.label}</State>} key={keyOf(entry)} onClick={() => setOpen(keyOf(entry))} title={plainText(entry.title)} />; }} resetKey={`${repo}|${query}|${JSON.stringify(view)}`} /> : null}
       </Panel>
       <Preview apiBase={apiBase} fetcher={fetcher} key={repo} onError={setError} repo={repo} />
       {shown ? <Lesson busy={busy} entry={shown} onClose={() => setOpen("")} onStanding={decide} /> : null}

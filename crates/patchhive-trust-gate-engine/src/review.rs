@@ -757,6 +757,7 @@ pub fn judge(
         github_report: None,
         repo_memory_context,
         engine_version: ENGINE_VERSION.into(),
+        failguard_candidate_id: None,
     }
 }
 

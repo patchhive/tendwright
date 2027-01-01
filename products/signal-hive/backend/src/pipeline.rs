@@ -13,3 +13,4 @@ pub use routes::{
 
 // Re-export for schedule/scheduler endpoints in main.rs
 pub use scanning::{run_schedule_now, start_scheduler};
+pub(crate) use scoring::weigh;

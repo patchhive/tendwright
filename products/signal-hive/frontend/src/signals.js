@@ -6,7 +6,26 @@ export const markerCount = (repo) => Number(repo.todo_count || 0) + Number(repo.
 export const duplicateCount = (repo) => repo.duplicate_candidates?.length || 0;
 export const recurringCount = (repo) => repo.recurring_bug_clusters?.length || 0;
 export const score = (repo) => Math.round(Number(repo?.priority_score || 0));
-export const byPriority = (repos = []) => [...repos].sort((left, right) => Number(right.priority_score || 0) - Number(left.priority_score || 0) || left.full_name.localeCompare(right.full_name));
+/** The server's own order for equal scores, each with the words for it. */
+const TIES = [
+  ["stale_bug_issues", (repo) => `more stale bug reports (${repo.stale_bug_issues || 0})`],
+  ["stale_issues", (repo) => `more stale issues (${repo.stale_issues || 0})`],
+  ["stars", (repo) => `more stars (${repo.stars || 0})`],
+];
+export const TIE_RULE = "Equal scores go by stale bug reports, then stale issues, then stars.";
+export const byPriority = (repos = []) => [...repos].sort((left, right) => Number(right.priority_score || 0) - Number(left.priority_score || 0)
+  || TIES.reduce((found, [key]) => found || Number(right[key] || 0) - Number(left[key] || 0), 0) || left.full_name.localeCompare(right.full_name));
+
+/** Why a repository stands before the next one, when the score that people see is the same. */
+export function tieReason(repo, repos) {
+  const ranked = byPriority(repos);
+  const next = ranked[ranked.findIndex((other) => other.full_name === repo.full_name) + 1];
+  if (!next || score(next) !== score(repo)) return "";
+  const exact = (one) => Number(one.priority_score || 0);
+  if (exact(repo) !== exact(next)) return `It stands before ${next.full_name} by less than a point: ${exact(repo).toFixed(1)} and ${exact(next).toFixed(1)}.`;
+  const why = TIES.find(([key]) => Number(repo[key] || 0) !== Number(next[key] || 0));
+  return `${next.full_name} has the same score. This one comes first because ${why ? `it has ${why[1](repo)}` : "of its name"}.`;
+}
 
 export function triggerLabel(value) {
   return value === "schedule" || value === "scheduled" ? "scheduled" : !value || value === "manual" || value === "operator" ? "operator run" : value;

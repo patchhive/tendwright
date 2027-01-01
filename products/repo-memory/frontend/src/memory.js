@@ -20,6 +20,23 @@ export function frequency(entry) {
   return (entry.evidence || []).some((item) => item.url) ? ["Changed by", plural(count, "merged pull request")] : ["Changed", plural(count, "time")];
 }
 
+const byPerson = (entry) => (entry.tags || []).includes("failguard");
+const counted = (times, pieces) => Math.min(96, 42 + 9.5 * times + 4 * Math.min(4, pieces));
+
+/**
+ * How RepoMemory came to the confidence of a lesson. It is a weight for the order of lessons,
+ * not a chance of being right. The sum is shown only when it gives the saved number.
+ */
+export function confidenceOf(entry) {
+  const value = Math.round(entry.confidence || 0);
+  if (byPerson(entry)) return { label: `Weight ${value}, set when a person promoted it`, short: "promoted by a person", why: `This is not a measurement. A lesson that a person makes a rule gets a fixed ${value} of 100, however often it was seen, so that it comes before what RepoMemory only guessed.` };
+  const [times, pieces] = [Number(entry.frequency || 0), (entry.evidence || []).length];
+  const sum = Math.abs(counted(times, pieces) - Number(entry.confidence || 0)) < 0.06
+    ? `It starts at 42. Each of the ${plural(times, "time")} it was seen adds 9.5, and each of up to four pieces of evidence adds 4. It never goes above 96.`
+    : "It grows with how often the pattern was seen and how much evidence it has, up to 96.";
+  return { label: `Confidence ${value} of 100`, short: `confidence ${value}`, why: `${sum} It says how often a pattern came back, not how likely the lesson is to be right.` };
+}
+
 export function evidenceLines(entry) {
   const lines = (entry.evidence || []).map((item) => [item.source_type, item.title, item.path, item.excerpt].filter(Boolean).join(" · "));
   return entry.kind === "hotspot" && !lines.length ? ["This lesson is older than linked evidence. Learn from the repository again to see the pull requests behind it."] : lines;

@@ -93,6 +93,10 @@ pub struct ScoreFactor {
     pub key: String,
     pub label: String,
     pub impact: f64,
+    /// The most this factor can add. Missing in a scan that was scored before the parts of
+    /// the score added up to 100.
+    #[serde(default)]
+    pub max: f64,
     pub detail: String,
 }
 

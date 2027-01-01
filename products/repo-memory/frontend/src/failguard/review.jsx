@@ -1,12 +1,12 @@
 // The queue of candidates, and the desk where one becomes a lesson or is dismissed.
 import { useState } from "react";
-import { Dialog, Facts, ListControls, MoreList, Panel, PanelHead, RunField, State, choices, plainText, useSavedDashboardViews } from "@patchhivehq/ui";
+import { Dialog, Facts, ListControls, MoreList, Panel, PanelHead, RelatedWork, RunField, State, choices, plainText, pullOf, useSavedDashboardViews } from "@patchhivehq/ui";
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { plural } from "../memory.js";
 import { Fields, LessonFields, Simulation, canSave } from "./form.jsx";
-import { CANDIDATE_STATES, EMPTY_CANDIDATE, EMPTY_LESSON, candidateState, lessonBody, lessonScope, proposalKind, proposalText, reviewFrom, sourceChoices, sourceLabel, sourceOf, toLines } from "./lessons.js";
+import { CANDIDATE_STATES, EMPTY_CANDIDATE, EMPTY_LESSON, candidateState, lessonBody, lessonScope, proposalKind, proposalText, reviewFrom, sourceChoices, sourceLabel, sourceOf, toLines, weightNote } from "./lessons.js";
 
-const ORDERS = [{ value: "newest", label: "Newest first" }, { value: "confidence", label: "Highest confidence" }, { value: "repo", label: "Repository" }];
+const ORDERS = [{ value: "newest", label: "Newest first" }, { value: "confidence", label: "Highest weight" }, { value: "repo", label: "Repository" }];
 const area = (key, label) => ({ key, label, type: "textarea", rows: 3 });
 
 /** The AI's reading of a failure. It is a proposal, and it says so. */
@@ -17,7 +17,7 @@ function Proposal({ busy, candidate, onRetry }) {
     <section className="proposal">
       <h3>The AI's proposal{kind ? <small>{kind}</small> : null}</h3>
       <p>{plainText(proposalText(interpretation))}</p>
-      {interpretation?.status === "observed" ? <p className="comb-fine">{interpretation.confidence}% sure, by {interpretation.provider} {interpretation.model}. Only you can promote or dismiss.</p> : null}
+      {interpretation?.status === "observed" ? <p className="comb-fine">{interpretation.provider} {interpretation.model} calls itself {interpretation.confidence}% sure. Only you can promote or dismiss.</p> : null}
       {candidate.status === "open" ? <button className="comb-button" data-small disabled={busy} onClick={onRetry} type="button">{interpretation?.status === "observed" ? "Ask the AI again" : "Ask the AI"}</button> : null}
     </section>
   );
@@ -27,7 +27,8 @@ function Report({ candidate }) {
   return (
     <>
       <p className="candidate-outcome">{plainText(candidate.outcome)}</p>
-      <Facts facts={[["Repository", candidate.repo], ["Reported by", sourceLabel(candidate.source_type)], ["Seen", plural(candidate.occurrence_count || 1, "time")], ["Confidence", `${Math.round(candidate.confidence || 0)}%`]]} />
+      <Facts facts={[["Repository", candidate.repo], ["Reported by", sourceLabel(candidate.source_type)], ["Seen", plural(candidate.occurrence_count || 1, "time")], ["Weight", `${Math.round(candidate.confidence || 0)} of 100`]]} />
+      <p className="comb-fine comb-after">{weightNote(candidate)}</p>
       {/^https:\/\//.test(candidate.source_ref) ? <p className="comb-fine comb-after"><a href={candidate.source_ref} rel="noreferrer" target="_blank">{candidate.source_ref}</a></p> : candidate.source_ref ? <p className="comb-fine comb-after comb-path">{candidate.source_ref}</p> : null}
       {candidate.recurrence_of ? <p className="comb-notice" data-tone="warn">This came back after a lesson about it was promoted.</p> : null}
     </>
@@ -116,6 +117,7 @@ export function Review({ apiBase, busy, candidates, chosen, fetcher, missing, on
         </Panel>
         {chosen ? <Desk apiBase={apiBase} busy={busy} candidate={chosen} fetcher={fetcher} key={`${chosen.id}-${chosen.status}`} onClose={() => onChoose("")} post={post} /> : null}
       </div>
+      {chosen ? <RelatedWork about={pullOf(chosen.source_ref)} product="repo-memory" /> : null}
       {window === "suggest" ? <Suggest busy={busy} candidates={candidates} onClose={() => setWindow("")} post={post} repo={repo} /> : null}
       {window === "capture" ? <Capture apiBase={apiBase} busy={busy} fetcher={fetcher} onClose={() => setWindow("")} post={post} repo={repo} /> : null}
     </>

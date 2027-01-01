@@ -32,6 +32,40 @@ mod tests {
 
     use crate::models::{RepoSignal, ScoreFactor};
 
+    #[test]
+    fn a_score_from_before_is_worked_out_again_once() {
+        let conn = Connection::open_in_memory().unwrap();
+        super::schema::init_schema(&conn).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO repo_signals (scan_id, repo_full_name, repo_url, description, language, stars, open_issues,
+                 stale_issues, duplicate_candidates_json, todo_count, fixme_count, priority_score, summary,
+                 signals_json, issue_examples_json, score_breakdown_json)
+               VALUES ('s', 'a/b', '', '', '', 1, 1, 1, '[]', 0, 0, 36.0, '', '[]', '[]',
+                 '[{"key":"stale_backlog","label":"Stale backlog","impact":36.0,"detail":""}]'),
+               ('s', 'c/d', '', '', '', 1, 1, 1, '[]', 0, 0, 20.0, '', '[]', '[]',
+                 '[{"key":"stale_backlog","label":"Stale backlog","impact":20.0,"detail":""}]');
+               INSERT INTO scans (id, created_at, search_query, topics_json, languages_json, min_stars, max_repos,
+                 issues_per_repo, stale_days, total_repos, total_signals, top_repo)
+               VALUES ('s', '', '', '[]', '[]', 0, 1, 1, 1, 2, 2, 'c/d');"#,
+        )
+        .unwrap();
+        for _ in 0..2 {
+            super::scans::weigh_old_scores(&conn).unwrap();
+            let score: f64 = conn
+                .query_row(
+                    "SELECT priority_score FROM repo_signals WHERE repo_full_name = 'a/b'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(score, 26.2);
+            let first: String = conn
+                .query_row("SELECT top_repo FROM scans", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(first, "a/b");
+        }
+    }
+
     fn sample_repo_signal() -> RepoSignal {
         RepoSignal {
             full_name: "patchhive/example".into(),
@@ -56,6 +90,7 @@ mod tests {
                 key: "stale_backlog".into(),
                 label: "Stale backlog".into(),
                 impact: 12.0,
+                max: 26.2,
                 detail: "2 of 5 sampled issues are stale".into(),
             }],
             summary: "test summary".into(),

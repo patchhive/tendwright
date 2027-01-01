@@ -202,6 +202,8 @@ export { ProductIcon } from "./honeycomb.jsx";
 export { SchedulePanel } from "./schedules.jsx";
 export { PresetPanel, RepositoryListPanel, ServiceTokenPanel } from "./control-panels.jsx";
 export { useSavedRuns } from "./saved-runs.js";
+export { RelatedWork } from "./related-work.jsx";
+export { pullOf } from "./related-work.js";
 export { GitHubPanel, NotesPanel, ReportPanel, SavedDataPanel, TokenHelp, WarningsPanel, choices, saveFile } from "./product-parts.jsx";
 export { countLabel, IntegratedProductApp, PriorityHighlights, ProductLoginScreen, readJson } from "./integrated-product.jsx";
 export { ActivityTimeline, CopyMarkdownButton, DashboardControls, describeScheduleExecution, GitHubPermissionGuidance, GuidanceNotice, HistoryDashboard, ProductScheduleManager, ProgressiveList, ScanWarnings, StartupCheckList, useSavedDashboardViews } from "./workspace.jsx";

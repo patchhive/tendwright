@@ -1,4 +1,4 @@
-import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, State, TokenHelp, WarningsPanel, age, useSavedRuns } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, RelatedWork, State, TokenHelp, WarningsPanel, age, useSavedRuns } from "@patchhivehq/ui";
 import { attempts, changes, checkMarkdown, decisionOf, keyOf, plural, stationOf, targetOf, workflowNeutral } from "./launch.js";
 
 const MOST = 8;
@@ -98,6 +98,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
           <p className="comb-fine comb-after">ReleaseSentry only checks. You publish the release yourself.</p>
         </Panel>
       </div>
+      <RelatedWork about={{ repo: result.repo }} product="release-sentry" />
       <FindingsPanel app={app} config={config} />
       {help}
     </>

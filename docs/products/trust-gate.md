@@ -67,7 +67,7 @@ it has no separate operator-approval-gated action.
 | Metrics summary | files_changed, additions, deletions, tests_changed, risky_files, blocked_findings, warning_findings, generated_files, source_files_changed |
 | Saved review history | Full `ReviewResult` in SQLite; lightweight `ReviewHistoryItem` for list views |
 | GitHub report outcome | Check run URL, commit status URL, comment URL, method (check_run / commit_status / pr_comment), rendered markdown |
-| FailGuard candidate | Submitted to RepoMemory for `warn` and `block` outcomes when configured |
+| FailGuard candidate | Submitted to RepoMemory for `warn` and `block` outcomes when configured. The saved review keeps its id as `failguard_candidate_id`, and the page links to it |
 | Template scope | Whether templates came from repo-specific saved config or defaults |
 
 ---

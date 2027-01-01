@@ -110,6 +110,15 @@ sections, and no page names another product before someone opens the optional co
   the complete collection.
 - Keep the calculations behind a view in a file without JSX and test them with `node --test`.
   A figure that is worked out on the page says so, and says from how many runs.
+- Link to what other products saved about the same pull request or repository with
+  `RelatedWork`. Each link opens that exact run or candidate. It draws nothing when the
+  product runs alone. A new product adds its list of runs to `NEIGHBORS` in
+  `packages/ui/src/related-work.js`.
+- Set text that people read at 14 px or more, and labels and captions at 13 px or more. Only
+  a capital-letter kicker, a badge, or a word inside a dense picture may be 12 px. Nothing is
+  smaller, on a phone too.
+- Show where a score comes from: its parts, the most each part can give, and what decides
+  between equal scores. Say so when a number is a set weight and nobody measured it.
 - Use status colors only for a state, and always with a word or a sign.
 - Put wide content in its own scrolling box. Give that box `position: relative`, or hidden text
   for screen readers inside it makes the whole page scroll sideways.

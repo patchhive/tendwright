@@ -1,9 +1,9 @@
 /* FlakeSting's own views: the heatmap of scans, and the two answers of one test. */
 .heat-scroll { position: relative; overflow-x: auto; padding: 2px 2px 8px; }
 .heat { width: 100%; border-collapse: separate; border-spacing: 3px; }
-.heat thead th { padding: 0; color: var(--text-mute); font-size: 12px; font-weight: 500; }
+.heat thead th { padding: 0; color: var(--text-mute); font-size: 13px; font-weight: 500; }
 .heat thead th:first-child { padding: 6px 8px; text-align: left; }
-.heat thead button { width: 100%; min-width: 46px; padding: 7px 2px; border: 0; border-radius: 7px; background: none; color: var(--text-mute); font-size: 12px; white-space: nowrap; }
+.heat thead button { width: 100%; min-width: 46px; padding: 7px 2px; border: 0; border-radius: 7px; background: none; color: var(--text-mute); font-size: 13px; white-space: nowrap; }
 .heat thead button:hover { background: var(--surface-strong); }
 .heat thead [aria-current] { background: var(--surface-strong); color: var(--text-strong); font-weight: 700; }
 .heat tbody th { position: sticky; left: 0; z-index: 1; width: 260px; min-width: 170px; padding: 0; background: var(--surface); text-align: left; }
@@ -11,14 +11,14 @@
 .heat tbody th button:hover { background: var(--surface-dim); }
 .heat tbody th [aria-pressed="true"] { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .heat b { color: var(--text-strong); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.heat small { color: var(--text-mute); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.heat small { color: var(--text-mute); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
 .heat td { padding: 0; }
 .heat td > span { display: grid; place-items: center; height: 46px; min-width: 46px; border-radius: 7px; background: color-mix(in srgb, var(--accent) var(--heat, 0%), var(--surface)); color: var(--text-strong); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .heat td > [data-empty], .heat-key [data-empty] { background: var(--surface-dim); color: var(--text-dim); font-weight: 500; }
 .heat td > [data-empty="unknown"], .heat-key [data-empty="unknown"] { background: repeating-linear-gradient(135deg, var(--surface-strong) 0 5px, var(--surface-dim) 5px 10px); color: var(--text-strong); }
 .heat [data-old] > span:not([data-empty]) { filter: saturate(.35); }
 .heat [data-break] { border-left: 2px solid var(--text-dim); padding-left: 5px; }
-.heat-key { display: flex; align-items: center; gap: 8px; color: var(--text-mute); font-size: 13px; }
+.heat-key { display: flex; align-items: center; gap: 8px; color: var(--text-mute); font-size: 14px; }
 .heat-key [data-empty] { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: 8px; border-radius: 5px; }
 .answers-lead { padding-bottom: 14px; color: var(--text-strong); font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
 .answers { display: grid; gap: 18px; padding-bottom: 16px; }
@@ -27,7 +27,7 @@
 .answers p b { color: var(--tone); font-size: 30px; letter-spacing: -.04em; }
 .answers i { height: 12px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--tone); }
 .answers ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.answers li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--surface-border)); border-radius: 8px; font-size: 13px; }
+.answers li { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--surface-border)); border-radius: 8px; font-size: 14px; }
 .answers a { color: var(--text-strong); font-weight: 600; text-underline-offset: 3px; }
-.answers small { color: var(--text-mute); font-size: 12px; }
+.answers small { color: var(--text-mute); font-size: 13px; }
 @media (max-width: 760px) { .heat tbody th { width: 150px; min-width: 140px; } }

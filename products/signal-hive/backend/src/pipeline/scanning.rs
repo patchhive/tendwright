@@ -10,6 +10,7 @@ use crate::models::{RepoSignalTrend, ScanRecord, ScanReport, ScanTrendSummary};
 use crate::state::AppState;
 
 use super::analysis::{analyze_repo_issue_draft, collect_marker_counts, finalize_repo_signal};
+use super::scoring::by_priority;
 use super::utils::{
     clamp_params, count_label, format_scope_text, marker_total, recurring_issue_count, round1,
     validate_scan_scope,
@@ -404,12 +405,7 @@ pub async fn run_scan_record(
         signals.push(finalize_repo_signal(draft, marker_counts));
     }
 
-    signals.sort_by(|a, b| {
-        b.priority_score
-            .partial_cmp(&a.priority_score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.stars.cmp(&a.stars))
-    });
+    signals.sort_by(by_priority);
 
     let mut record = crate::db::save_scan(
         &params,

@@ -51,6 +51,14 @@ export const sourceLabel = (source) => SOURCES[source.replace(/^trust-gate/, "tr
 export const sourceChoices = (suite, candidates) => Object.keys(SOURCES).filter((source) => suite || ["operator", "reverted-pr"].includes(source) || candidates.some((candidate) => sourceOf(candidate) === source)).map((source) => ({ value: source, label: SOURCES[source] }));
 export const consumersOf = (guardrail, matches, suite) => [...new Set((guardrail.suggestions || []).map((item) => item.consumer))].filter((consumer) => suite || matches.some((match) => match.consumer === consumer));
 
+const STARTS = { "trustgate-block": 86, "trustgate-warn": 78, "repo-reaper-rejection": 82, "reverted-pr": 88, "reviewbee-thread": 74 };
+/** A report gets a fixed weight for its kind, unless whoever sent it gave one. */
+export function weightNote(candidate) {
+  const value = Math.round(candidate.confidence || 0);
+  const usual = (STARTS[sourceOf(candidate)] || 70) === value;
+  return `${usual ? `Every report of this kind starts with a weight of ${value} of 100.` : `This report has a weight of ${value} of 100, given by whoever sent it or kept from an earlier report.`} It only puts the list in order. Nobody has measured it.`;
+}
+
 const OLD_COUNTS = Date.parse("2026-12-31T00:00:00Z");
 /** Reports of the same problem together, the newest first. */
 export function failures(candidates) {

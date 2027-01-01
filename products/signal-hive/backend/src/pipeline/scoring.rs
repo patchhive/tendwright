@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::models::{
-    DuplicateCandidate, GitHubIssue, IssueSample, RecurringBugCluster, ScoreFactor,
+    DuplicateCandidate, GitHubIssue, IssueSample, RecurringBugCluster, RepoSignal, ScoreFactor,
 };
 
 use super::utils::{
@@ -107,6 +107,7 @@ pub fn priority_score(
             key: "stale_backlog".into(),
             label: "Stale backlog".into(),
             impact: round1(stale_backlog_impact),
+            max: 0.0,
             detail: format!(
                 "{} of {} {} stale",
                 issue_analysis.stale_issues,
@@ -130,6 +131,7 @@ pub fn priority_score(
             key: "stale_bug".into(),
             label: "Stale bug pressure".into(),
             impact: round1(stale_bug_impact),
+            max: 0.0,
             detail: format!(
                 "{} {} still open",
                 count_label(
@@ -153,6 +155,7 @@ pub fn priority_score(
             key: "stalled_discussion".into(),
             label: "Stalled discussions".into(),
             impact: round1(stalled_discussion_impact),
+            max: 0.0,
             detail: format!(
                 "{} {} 3 or more comments",
                 count_label(
@@ -187,6 +190,7 @@ pub fn priority_score(
             key: "recurring_bugs".into(),
             label: "Recurring bug pattern".into(),
             impact: round1(recurring_bug_impact),
+            max: 0.0,
             detail: format!(
                 "{} recurring bug clusters across {} issues; {}",
                 issue_analysis.recurring_bug_clusters.len(),
@@ -217,6 +221,7 @@ pub fn priority_score(
             key: "duplicates".into(),
             label: "Duplicate issue pressure".into(),
             impact: round1(duplicate_impact),
+            max: 0.0,
             detail: format!(
                 "{}; {}",
                 count_label(
@@ -237,6 +242,7 @@ pub fn priority_score(
             key: "triage_gap".into(),
             label: "Triage gap".into(),
             impact: round1(unlabeled_impact),
+            max: 0.0,
             detail: format!(
                 "{} {} no labels",
                 count_label(
@@ -260,6 +266,7 @@ pub fn priority_score(
             key: "markers".into(),
             label: "Code-search matches".into(),
             impact: round1(marker_impact),
+            max: 0.0,
             detail: format!("{todo_count} TODO and {fixme_count} FIXME matching files found"),
         });
     }
@@ -270,6 +277,7 @@ pub fn priority_score(
             key: "issue_density".into(),
             label: "Open issue density".into(),
             impact: round1(density_impact),
+            max: 0.0,
             detail: format!(
                 "{open_issues} open issues across {stars} stars ({:.1} per 100 stars)",
                 issue_density
@@ -283,12 +291,51 @@ pub fn priority_score(
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
-    let total = breakdown
-        .iter()
-        .map(|factor| factor.impact)
-        .sum::<f64>()
-        .min(100.0);
-    (round1(total), breakdown)
+    (weigh(&mut breakdown), breakdown)
+}
+
+/// The most points each factor can get, before they are weighed.
+const FACTOR_POINTS: [(&str, f64); 8] = [
+    ("stale_backlog", 36.0),
+    ("stale_bug", 18.0),
+    ("stalled_discussion", 14.4),
+    ("recurring_bugs", 18.0),
+    ("duplicates", 17.0),
+    ("triage_gap", 12.0),
+    ("markers", 12.0),
+    ("issue_density", 10.0),
+];
+
+/// Turns points into parts of 100 and returns the score, which is their sum. All points
+/// together are 137.4. Cutting that off at 100 gave busy repositories the same score.
+/// A factor that has its `max` is already weighed, so scans from before can be repaired.
+pub fn weigh(breakdown: &mut [ScoreFactor]) -> f64 {
+    let all = FACTOR_POINTS.iter().map(|(_, points)| points).sum::<f64>();
+    let mut total = 0.0;
+    for factor in breakdown.iter_mut() {
+        if factor.max == 0.0 {
+            let most = FACTOR_POINTS
+                .iter()
+                .find(|(key, _)| *key == factor.key)
+                .map_or(0.0, |(_, points)| *points);
+            factor.impact = round1(factor.impact * 100.0 / all);
+            factor.max = round1(most * 100.0 / all);
+        }
+        total += factor.impact;
+    }
+    round1(total.min(100.0))
+}
+
+/// Who comes first. Equal scores go by stale bug reports, then stale issues, then stars,
+/// then name, so the order never depends on what GitHub answered first.
+pub fn by_priority(left: &RepoSignal, right: &RepoSignal) -> std::cmp::Ordering {
+    right
+        .priority_score
+        .total_cmp(&left.priority_score)
+        .then_with(|| right.stale_bug_issues.cmp(&left.stale_bug_issues))
+        .then_with(|| right.stale_issues.cmp(&left.stale_issues))
+        .then_with(|| right.stars.cmp(&left.stars))
+        .then_with(|| left.full_name.cmp(&right.full_name))
 }
 
 pub struct SummarySignalInput<'a> {
@@ -666,7 +713,7 @@ mod tests {
         duplicate_candidates, priority_score, summary_from_signals, IssueAnalysis,
         SummarySignalInput,
     };
-    use crate::models::GitHubIssue;
+    use crate::models::{GitHubIssue, RecurringBugCluster};
 
     fn issue(number: u32, title: &str) -> GitHubIssue {
         GitHubIssue {
@@ -674,6 +721,63 @@ mod tests {
             title: title.into(),
             ..GitHubIssue::default()
         }
+    }
+
+    /// Every count is far above what its factor looks at.
+    fn worst() -> IssueAnalysis {
+        let issues = (1..=8)
+            .map(|number| issue(number, "Crash when loading workspace configuration"))
+            .collect::<Vec<_>>();
+        IssueAnalysis {
+            sampled_issues: 8,
+            stale_issues: 8,
+            unlabeled_issues: 8,
+            stale_bug_issues: 8,
+            stale_high_comment_issues: 8,
+            issue_examples: Vec::new(),
+            duplicate_candidates: duplicate_candidates(&issues),
+            recurring_bug_clusters: vec![RecurringBugCluster {
+                label: "crash".into(),
+                issue_count: 8,
+                shared_terms: Vec::new(),
+                examples: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn only_the_worst_of_everything_scores_a_hundred() {
+        let (all, breakdown) = priority_score(1, 500, &worst(), 50, 50);
+        assert_eq!(breakdown.len(), 8);
+        for factor in &breakdown {
+            assert_eq!(factor.impact, factor.max, "{}", factor.key);
+        }
+        assert!((99.5..=100.0).contains(&all), "{all}");
+
+        // Both of these were cut off at 100 before.
+        let (quiet_code, _) = priority_score(1, 500, &worst(), 0, 0);
+        let (many_stars, _) = priority_score(90_000, 500, &worst(), 0, 0);
+        assert!(
+            all > quiet_code && quiet_code > many_stars,
+            "{all} {quiet_code} {many_stars}"
+        );
+    }
+
+    #[test]
+    fn weighing_twice_changes_nothing() {
+        let (score, mut breakdown) = priority_score(1, 500, &worst(), 3, 0);
+        let before = breakdown
+            .iter()
+            .map(|factor| factor.impact)
+            .collect::<Vec<_>>();
+        assert_eq!(super::weigh(&mut breakdown), score);
+        assert_eq!(
+            before,
+            breakdown
+                .iter()
+                .map(|factor| factor.impact)
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

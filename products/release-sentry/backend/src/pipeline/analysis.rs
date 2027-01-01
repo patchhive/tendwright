@@ -256,46 +256,48 @@ fn check_releases(releases: &[github::GitHubRelease], target_tag: &str) -> Relea
         };
     }
 
-    if !target_tag.is_empty() {
-        if let Some(release) = releases
-            .iter()
-            .find(|release| release.tag_name == target_tag)
-        {
-            return ReleaseCheck {
-                key: "release-history".into(),
-                label: "Release History".into(),
-                status: if release.draft { "warn" } else { "pass" }.into(),
-                detail: if release.draft {
-                    format!("Target release `{target_tag}` exists, but it is still a draft.")
-                } else {
-                    format!("Target release `{target_tag}` exists in GitHub releases.")
-                },
-                evidence: release_evidence(release),
-                links: release_link(release),
-            };
-        }
+    let latest = &releases[0];
+    if target_tag.is_empty() {
+        return ReleaseCheck {
+            key: "release-history".into(),
+            label: "Release History".into(),
+            status: "pass".into(),
+            detail: format!("Latest release is `{}`.", latest.tag_name),
+            evidence: release_evidence(latest),
+            links: release_link(latest),
+        };
     }
 
-    let latest = &releases[0];
+    // The check is for a release that is still to come. Not being out yet is how it should
+    // be, and being out already is what a person has to know.
+    let target = releases
+        .iter()
+        .find(|release| release.tag_name == target_tag);
+    let shown = target.unwrap_or(latest);
+    let (status, detail) = match target {
+        Some(release) if release.draft => (
+            "pass",
+            format!("Release `{target_tag}` waits as a draft, as it may before it goes out."),
+        ),
+        Some(_) => (
+            "warn",
+            format!("Release `{target_tag}` is already published. Check the version if you meant the next one."),
+        ),
+        None => (
+            "pass",
+            format!(
+                "Release `{target_tag}` is not published yet, as expected before a release. Latest release is `{}`.",
+                latest.tag_name
+            ),
+        ),
+    };
     ReleaseCheck {
         key: "release-history".into(),
         label: "Release History".into(),
-        status: if target_tag.is_empty() {
-            "pass"
-        } else {
-            "warn"
-        }
-        .into(),
-        detail: if target_tag.is_empty() {
-            format!("Latest release is `{}`.", latest.tag_name)
-        } else {
-            format!(
-                "Target release `{target_tag}` is not published yet. Latest release is `{}`.",
-                latest.tag_name
-            )
-        },
-        evidence: release_evidence(latest),
-        links: release_link(latest),
+        status: status.into(),
+        detail,
+        evidence: release_evidence(shown),
+        links: release_link(shown),
     }
 }
 
@@ -315,26 +317,25 @@ fn check_tags(tags: &[github::GitHubTag], target_tag: &str) -> ReleaseCheck {
         .take(5)
         .map(|tag| format!("{} · {}", tag.name, short_sha(&tag.commit.sha)))
         .collect::<Vec<_>>();
-    let status = if target_tag.is_empty() || tags.iter().any(|tag| tag.name == target_tag) {
-        "pass"
-    } else {
-        "warn"
-    };
+    let found = tags.iter().any(|tag| tag.name == target_tag);
     let detail = if target_tag.is_empty() {
         format!(
             "ReleaseSentry saw {} recent tag{}.",
             tags.len(),
             plural(tags.len() as u32)
         )
-    } else if status == "pass" {
-        format!("Target tag `{target_tag}` exists.")
+    } else if found {
+        format!("Tag `{target_tag}` exists.")
     } else {
-        format!("Target tag `{target_tag}` was not found in the recent tag list.")
+        format!(
+            "Tag `{target_tag}` is not among the {} newest tags, as expected before a release.",
+            tags.len()
+        )
     };
     ReleaseCheck {
         key: "tags".into(),
         label: "Tags".into(),
-        status: status.into(),
+        status: "pass".into(),
         detail,
         evidence,
         ..ReleaseCheck::default()
@@ -774,17 +775,48 @@ fn plural(value: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_metrics, check_workflows, decision_for_metrics, normalize_target_tag,
-        score_for_metrics, unread_check,
+        build_metrics, check_releases, check_tags, check_workflows, decision_for_metrics,
+        normalize_target_tag, score_for_metrics, unread_check,
     };
     use crate::models::ReleaseReadinessMetrics;
-    use patchhive_github_data::models::GitHubActionsWorkflowRun;
+    use patchhive_github_data::models::{GitHubActionsWorkflowRun, GitHubRelease, GitHubTag};
 
     #[test]
     fn derives_target_tag_from_version() {
         assert_eq!(normalize_target_tag("", "1.2.3"), "v1.2.3");
         assert_eq!(normalize_target_tag("", "v2.0.0"), "v2.0.0");
         assert_eq!(normalize_target_tag("release-7", "1.2.3"), "release-7");
+    }
+
+    fn release(tag: &str, draft: bool) -> GitHubRelease {
+        GitHubRelease {
+            tag_name: tag.into(),
+            draft,
+            ..GitHubRelease::default()
+        }
+    }
+
+    #[test]
+    fn a_release_that_is_not_out_yet_is_expected() {
+        let check = check_releases(&[release("v1.0.0", false)], "v2.0.0");
+        assert_eq!(check.status, "pass");
+        assert!(check.detail.contains("as expected before a release"));
+        let tags = [GitHubTag {
+            name: "v1.0.0".into(),
+            ..GitHubTag::default()
+        }];
+        let check = check_tags(&tags, "v2.0.0");
+        assert_eq!(check.status, "pass");
+        assert!(check.detail.contains("as expected before a release"));
+        let draft = check_releases(&[release("v2.0.0", true)], "v2.0.0");
+        assert_eq!(draft.status, "pass");
+    }
+
+    #[test]
+    fn a_version_that_is_already_out_needs_a_look() {
+        let check = check_releases(&[release("v2.0.0", false)], "v2.0.0");
+        assert_eq!(check.status, "warn");
+        assert!(check.detail.contains("already published"));
     }
 
     #[test]

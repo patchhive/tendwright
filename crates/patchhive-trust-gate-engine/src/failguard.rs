@@ -8,25 +8,30 @@ use crate::models::{GitHubReviewContext, ReviewResult};
 
 use crate::diff::short_text;
 
-pub async fn publish_failguard_candidate(client: &reqwest::Client, review: &ReviewResult) {
-    let Some(candidate) = build_failguard_candidate_from_review(review) else {
-        return;
-    };
+/// Answers with the id of the candidate, so that a page can lead to it. A failure that
+/// FailGuard knows already has the id it always had.
+pub async fn publish_failguard_candidate(
+    client: &reqwest::Client,
+    review: &ReviewResult,
+) -> Option<String> {
+    let candidate = build_failguard_candidate_from_review(review)?;
 
     match submit_failguard_candidate(client, &candidate).await {
-        Ok(Some(_)) => {
+        Ok(Some(saved)) => {
             tracing::info!(
                 "Submitted FailGuard candidate for TrustGate review {} ({})",
                 review.id,
                 review.recommendation
             );
+            saved.candidate["id"].as_str().map(String::from)
         }
-        Ok(None) => {}
+        Ok(None) => None,
         Err(err) => {
             warn!(
                 "FailGuard candidate submission failed for TrustGate review {}: {err}",
                 review.id
             );
+            None
         }
     }
 }

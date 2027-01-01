@@ -467,6 +467,7 @@ Rules:
 - Build Controls sections from the shared `PresetPanel`, `SchedulePanel`,
   `RepositoryListPanel` and `ServiceTokenPanel`; products supply their own scope
   fields, copy, and execution behavior without visually forking the page.
+- Link to other products only through the shared `RelatedWork`, which opens the exact saved run and draws nothing when the product runs alone. Keep text that people read at 14 px or more, labels at 13 px or more, and nothing below 12 px.
 - Every product must persist every first-class finding produced inside its configured input scope. Input bounds are valid; post-analysis evidence truncation is not. APIs may paginate complete retained collections, and the canonical UI should progressively render them with show-more, show-all, and collapse controls while filters operate over the complete retained set.
 - Show aggregate dashboard KPIs once. Put the answer in the hero's headline instead of repeating repository, finding, run, and warning totals in multiple surfaces. Read-only products should call this an assessment and explain the factors behind labels such as review priority.
 - Product differences belong in product name/icon, accent colors, copy, tabs, data, forms, actions, and workflow-specific panels.

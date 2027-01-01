@@ -259,4 +259,7 @@ pub struct ReviewResult {
     /// Empty for a review from before this was saved.
     #[serde(default)]
     pub engine_version: String,
+    /// The FailGuard candidate this review became, if it became one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failguard_candidate_id: Option<String>,
 }

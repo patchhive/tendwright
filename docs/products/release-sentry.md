@@ -212,7 +212,7 @@ score = 100 - (blocked × 25) - (warned × 8)
 - **Validation:** `repo` must match `owner/name` format. `workflow_run_limit` is clamped to 5–100. Empty `branch` falls back to the repository's `default_branch`.
 - **Partial failures are non-fatal.** If a GitHub API call fails (e.g., releases, tags, CI), the check becomes a `warn` with the error message in evidence, and the remaining checks complete normally. The error is added to the `warnings` array.
 - **Changelog check** is `warn` (not `block`) when missing — a missing changelog entry shouldn't block but should be flagged.
-- **Tag check** passes if no target tag is specified. If a target tag is provided but not found, the check warns.
+- **Tag check** passes if no target tag is specified. A target tag that does not exist yet also passes, because the check runs before the release. The detail says so. Only a repository without any tags gets a `warn`.
 
 ---
 
@@ -337,16 +337,16 @@ Every check returns a `ReleaseCheck` with `key`, `label`, `status` (`pass`/`warn
 | Condition | Status |
 |---|---|
 | No releases found | `warn` |
-| Target tag exists and is a draft | `warn` |
-| Target tag exists and published | `pass` |
-| Target tag not published yet | `warn` |
+| Target tag not published yet, as expected before a release | `pass` |
+| Target tag exists and is a draft | `pass` |
+| Target tag is already published, so the version may be wrong | `warn` |
 
 ### 3. Tags (`key: "tags"`)
 
 | Condition | Status |
 |---|---|
 | No tags found | `warn` |
-| Target tag specified and not found | `warn` |
+| Target tag not found, as expected before a release | `pass` |
 | Target tag found (or not specified) | `pass` |
 
 ### 4. CI Health (`key: "ci-health"`)

@@ -1,11 +1,11 @@
 use anyhow::Result;
 use chrono::Utc;
 use patchhive_product_core::history::{json_column, read_rows, HistoryResult, Rows};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::models::{
     consolidate_scan_warnings, RepoSignal, ScanHistoryItem, ScanParams, ScanRecord, ScanSummary,
-    ScanTimeline, ScanTimelinePoint,
+    ScanTimeline, ScanTimelinePoint, ScoreFactor,
 };
 
 use super::schema::connect;
@@ -208,6 +208,45 @@ pub fn list_scans() -> HistoryResult<Rows<ScanHistoryItem>> {
     )
 }
 
+/// Scores from before cut off everything above 100. Their parts were saved in full, so they
+/// are worked out again, or a trend would compare two scales. Does nothing the second time.
+pub(crate) fn weigh_old_scores(conn: &Connection) -> Result<()> {
+    let rows = conn
+        .prepare("SELECT rowid, score_breakdown_json, scan_id FROM repo_signals WHERE score_breakdown_json LIKE '%\"impact\"%' AND score_breakdown_json NOT LIKE '%\"max\"%'")?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let transaction = conn.unchecked_transaction()?;
+    let mut scans = std::collections::BTreeSet::new();
+    for (row, saved, scan) in rows {
+        let Ok(mut breakdown) = serde_json::from_str::<Vec<ScoreFactor>>(&saved) else {
+            continue;
+        };
+        let score = crate::pipeline::weigh(&mut breakdown);
+        transaction.execute(
+            "UPDATE repo_signals SET priority_score = ?2, score_breakdown_json = ?3 WHERE rowid = ?1",
+            rusqlite::params![row, score, serde_json::to_string(&breakdown)?],
+        )?;
+        scans.insert(scan);
+    }
+    // Repositories that were all cut off at 100 now differ, so another one may come first.
+    for scan in scans {
+        transaction.execute(
+            "UPDATE scans SET top_repo = (SELECT repo_full_name FROM repo_signals WHERE scan_id = ?1
+             ORDER BY priority_score DESC, stale_bug_issues DESC, stale_issues DESC, stars DESC, repo_full_name
+             LIMIT 1) WHERE id = ?1",
+            [scan],
+        )?;
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
 pub fn get_scan(id: &str) -> Result<Option<ScanRecord>> {
     let conn = connect()?;
 
@@ -265,7 +304,7 @@ pub fn get_scan(id: &str) -> Result<Option<ScanRecord>> {
                signals_json, issue_examples_json, warnings_json
         FROM repo_signals
         WHERE scan_id = ?1
-        ORDER BY priority_score DESC, stars DESC
+        ORDER BY priority_score DESC, stale_bug_issues DESC, stale_issues DESC, stars DESC, repo_full_name
         "#,
     )?;
 

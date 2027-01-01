@@ -13,7 +13,6 @@ use patchhive_product_core::{
     repo_memory::{report_change_result, ChangeResult, ChangeResultRequest},
 };
 use patchhive_trust_gate_engine::{
-    failguard::publish_failguard_candidate,
     review::{review_diff, try_diff},
     rules::build_rule_packs,
 };
@@ -117,7 +116,7 @@ pub async fn review(
         let review = try_diff(&state.http, &repo, &body.diff, &ai_source, rules).await;
         return Ok(Json(review));
     }
-    let review = review_diff(
+    let mut review = review_diff(
         &state.http,
         &repo,
         &body.diff,
@@ -133,7 +132,7 @@ pub async fn review(
             err.to_string(),
         )
     })?;
-    publish_failguard_candidate(&state.http, &review).await;
+    super::github::remember_candidate(&state.http, &mut review).await;
 
     Ok(Json(review))
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CopyButton, EmptyNote, Facts, FindingsPanel, MoreList, Panel, PanelHead, TokenHelp, age, plainText, readJson } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, FindingsPanel, MoreList, Panel, PanelHead, RelatedWork, TokenHelp, age, plainText, readJson } from "@patchhivehq/ui";
 import { LessonGraph } from "./graph.jsx";
 import { byStrength, kindLabel, plural, runMarkdown } from "./memory.js";
 
@@ -50,6 +50,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
         {unread ? <p className="comb-fine comb-after">The guardrails could not be read, so they are missing here.</p> : null}
       </Panel>
       {summary.partial_read_warnings ? <p className="comb-notice" data-tone="warn">{plural(summary.partial_read_warnings, "read")} from GitHub did not work, so lessons may be missing. Give the token more access and learn again.</p> : null}
+      <RelatedWork about={{ repo: result.repo }} product="repo-memory" />
       <div className="comb-split">
         <FindingsPanel app={app} config={config} />
         <div className="comb-stack">

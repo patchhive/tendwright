@@ -139,9 +139,25 @@ pub async fn run_github_pr_review(
 
     crate::db::save_review(&review)
         .map_err(|err| api_error(StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
-    publish_failguard_candidate(client, &review).await;
+    remember_candidate(client, &mut review).await;
 
     Ok(review)
+}
+
+/// Offers a saved review to FailGuard and keeps the id of what it became. The review stands
+/// without it, so a failure is only logged.
+pub async fn remember_candidate(client: &reqwest::Client, review: &mut ReviewResult) {
+    let Some(candidate) = publish_failguard_candidate(client, review).await else {
+        return;
+    };
+    if let Err(error) = crate::db::link_candidate(&review.id, &candidate) {
+        tracing::warn!(
+            "Review {} could not keep its FailGuard candidate: {error}",
+            review.id
+        );
+        return;
+    }
+    review.failguard_candidate_id = Some(candidate);
 }
 
 pub fn verify_webhook_signature(

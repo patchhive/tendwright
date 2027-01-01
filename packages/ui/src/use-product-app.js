@@ -34,7 +34,9 @@ export function useProductApp({ apiBase, config, fetcher, picksRepository = fals
   const tabs = [{ id: "workspace", label: config.workspaceLabel }, { id: "history", label: "History" }, ...(config.extraTabs || []).map(({ id, label }) => ({ id, label })), { id: "checks", label: "Checks" }, { id: "sources", label: "Sources" }];
   const [activeTab, setActiveTab] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
-    return tabs.some((tab) => tab.id === requested) ? requested : localStorage.getItem(`${storagePrefix}.tab`) || "workspace";
+    if (tabs.some((tab) => tab.id === requested)) return requested;
+    // A link to one run opens that run, not the page that was open last time.
+    return initialRunId.current ? "workspace" : localStorage.getItem(`${storagePrefix}.tab`) || "workspace";
   });
   const [repository, setRepository] = useRepositoryChoice(!picksRepository ? null : IN_TENDWRIGHT ? undefined : `${storagePrefix}.repository`);
   const [form, setForm] = useState(() => ({

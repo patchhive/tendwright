@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, ReportPanel, State, TokenHelp, age, saveFile } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, RelatedWork, ReportPanel, State, TokenHelp, age, saveFile } from "@patchhivehq/ui";
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { FileMap, Gate, fileTone } from "./gate.jsx";
 import { decisionMarkdown, decisionPage, diffLines, quotedLines, verdictOf } from "./review.js";
@@ -52,7 +52,7 @@ function Memory({ context }) {
     <Panel>
       <PanelHead note={context.summary || "As it was at the time of this review"} title="What RepoMemory added" />
       <ul className="comb-evidence">
-        {guardrails.map((guardrail, index) => <li key={guardrail.guardrail_id || index}><b>FailGuard: {guardrail.title}.</b> {guardrail.instruction}</li>)}
+        {guardrails.map((guardrail, index) => <li key={guardrail.guardrail_id || index}><b>FailGuard: {guardrail.title}.</b> {guardrail.instruction}{IN_TENDWRIGHT && guardrail.guardrail_id ? <> <a href={`/apps/repo-memory/?tab=failguard&guardrail=${encodeURIComponent(guardrail.guardrail_id)}`}>See the guardrail</a></> : null}</li>)}
         {entries.map((entry, index) => <li key={entry.id || index}><b>{entry.title}.</b> {entry.prompt_line || entry.detail}</li>)}
         {entries.length || guardrails.length ? null : (context.prompt_lines || []).map((line, index) => <li key={`${line}-${index}`}>{line}</li>)}
       </ul>
@@ -89,10 +89,12 @@ export function Workspace({ app, config }) {
               <CopyButton content={decisionMarkdown(result)} label="Copy the decision" onError={app.setError} />
               <button className="comb-button" data-small onClick={() => saveFile(`trustgate-${result.id}.html`, "text/html", decisionPage(result))} type="button">Save as a page</button>
               <OutsideLink href={result.github?.pr_url}>Open on GitHub</OutsideLink>
+              {IN_TENDWRIGHT && result.failguard_candidate_id ? <a className="comb-button" data-small href={`/apps/repo-memory/?tab=failguard&candidate=${encodeURIComponent(result.failguard_candidate_id)}`}>Teach FailGuard</a> : null}
             </div>
           </PanelHead>
           <Gate result={result} />
         </Panel>
+        <RelatedWork about={{ repo: result.repo, number: result.github?.pr_number }} product="trust-gate" />
         <Files key={result.id} result={result} />
         <div className="comb-split">
           <FindingsPanel app={app} config={config} />
