@@ -18,7 +18,8 @@ pub use routes::{
 #[cfg(test)]
 mod tests {
     use super::scoring::{
-        code_scanning_reachability, owner_hint_for_path, recommend, score_code_scanning,
+        code_scanning_reachability, code_scanning_score, dependency_alert_score,
+        owner_hint_for_path, recommend, total,
     };
 
     #[test]
@@ -47,8 +48,34 @@ mod tests {
 
     #[test]
     fn high_scoring_findings_get_fix_now() {
-        let score = score_code_scanning("high", "public surface", &[]);
+        let score = total(&code_scanning_score("high", "public surface", &[]));
         assert_eq!(recommend(score, "high"), "fix_now");
         assert_eq!(recommend(30, "low"), "watch");
+    }
+
+    #[test]
+    fn a_score_is_the_sum_of_its_parts_and_stops_at_100() {
+        let alert = serde_json::from_value(serde_json::json!({
+            "security_advisory": { "epss": { "percentage": 0.6 } },
+            "security_vulnerability": { "first_patched_version": { "identifier": "2.0.0" } }
+        }))
+        .expect("alert");
+        let points = |severity, reach| -> Vec<i32> {
+            dependency_alert_score(&alert, severity, reach)
+                .iter()
+                .map(|part| part.points)
+                .collect()
+        };
+        assert_eq!(points("medium", "tooling"), [38, 4, 18, 4]);
+        assert_eq!(
+            total(&dependency_alert_score(
+                &alert,
+                "critical",
+                "runtime dependency"
+            )),
+            100
+        );
+        let test_code = code_scanning_score("low", "test-only", &["test".into()]);
+        assert_eq!(total(&test_code), 3);
     }
 }

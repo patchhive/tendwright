@@ -27,15 +27,13 @@ this product could have, made from how it works: RepoReaper has its five roles a
 journey of an issue through them. Eight pages that differ only in their accent are wrong.
 
 - `ProductPage` is the Honeycomb page: a hero with the wave, sections in the sidebar,
-  history, checks and scan settings. MergeKeeper and the eight products below use it. A
+  history, checks and scan settings. Every product below uses it except RepoReaper. A
   product gives it a config with its text, form and lists, and its own `Workspace`. A product
   that works on one repository at a time gets a repository selector in the top bar. It narrows
   the lists and opens that repository's newest run. In Tendwright the choice follows from page
   to page.
 - RepoReaper has a different workflow, so it puts its own page together from the same parts:
   `AppFrame`, `Hero`, `Panel`, `Row`, `ListControls`, `SchedulePanel` and `StartupPanel`.
-- VulnTriage keeps its earlier page until it is rebuilt. `IntegratedProductApp` is the page
-  before `ProductPage`. No product uses it any more, so build nothing new on it.
 
 What only this product could show, and where it lives:
 
@@ -49,6 +47,7 @@ What only this product could show, and where it lives:
 | RepoMemory | One lesson with its roots, and FailGuard's loop | `graph.jsx`, `failguard/` |
 | FlakeSting | A heatmap of tests by scan, and the two answers of the same code | `workspace.jsx` |
 | DepTriage | A plan of version steps, and upgrades that collide | `workspace.jsx` |
+| VulnTriage | A map of how close each problem is to the outside world, and one fix for several alerts | `wall.jsx`, `workspace.jsx` |
 | RefactorScout | The files of a repository as territories | `workspace.jsx` |
 | ReleaseSentry | A launch board with Go, Wait or No go, and the road to it | `workspace.jsx` |
 

@@ -1,18 +1,18 @@
 # VulnTriage UI
 
-This is the canonical VulnTriage specialist frontend, built on the shared
-PatchHive UI system.
+The page of VulnTriage, built from the shared parts in `packages/ui`.
 
-It currently wires the Lovable visual system to VulnTriage's real API-key auth,
-health, startup checks, overview, history, scan detail, finding detail, source
-configuration, and scan dispatch endpoints.
+- `product.js`: words, form, filters and history
+- `locks.js`: what is worked out from a scan, without JSX, tested with `npm test`
+- `wall.jsx`: the map of how close each problem is to the outside world
+- `workspace.jsx`: the chosen problem, the fixes that are ready, what changed, and the whole list
 
 ```bash
 npm install
 npm run dev
 ```
 
-The development server listens on `http://127.0.0.1:5300` and talks to the
+The development server listens on `http://127.0.0.1:5181` and talks to the
 unified backend on port 8100 by default. To use the standalone backend on port
 8110, start the frontend with `VITE_API_URL=/api npm run dev`; Vite proxies
 `/api` to that backend.
@@ -24,4 +24,4 @@ docker compose up --build backend frontend
 ```
 
 The Docker UI is available at `http://localhost:5181`. The direct Vite
-development server remains available at `http://127.0.0.1:5300`.
+development server remains available at `http://127.0.0.1:5181`.
