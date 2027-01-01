@@ -6,11 +6,11 @@ mod scanning;
 mod scoring;
 pub(crate) mod utils;
 
-// Re-export route handlers for main.rs
+// Re-export route handlers for lib.rs
 pub use routes::{
     capabilities, history, history_detail, overview, report, runs, scan, smoke_check, timeline,
 };
 
-// Re-export for schedule/scheduler endpoints in main.rs
+// Re-export for schedule/scheduler endpoints in lib.rs
 pub use scanning::{run_schedule_now, start_scheduler};
 pub(crate) use scoring::weigh;

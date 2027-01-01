@@ -22,8 +22,6 @@ const WITHOUT_LABEL = ["docs/registry-hosting.md"]; // Instructions, not a desig
 const LABEL = /^\*\*Status: (built|partial|proposed)[.,]\*\*/;
 // Written like a setting, but something else.
 const NOT_SETTINGS = new Set(["PRODUCT_CATALOG"]);
-// Nothing reads these any more, and the text about them is still to be removed.
-const LEFTOVER_SETTINGS = new Set(["SIGNAL_MARKER_REPO_LIMIT"]);
 const RELEASE_DOCS = ["docs/release-checklist.md", "docs/product-export-workflow.md", "docs/releasing.md"];
 
 const problems = [];
@@ -121,7 +119,7 @@ function checkSettings() {
   }
   const all = [...known];
   // A table of one product's settings may leave out the product's prefix.
-  const exists = name => known.has(name) || NOT_SETTINGS.has(name) || LEFTOVER_SETTINGS.has(name) || all.some(other => other.endsWith(`_${name}`));
+  const exists = name => known.has(name) || NOT_SETTINGS.has(name) || all.some(other => other.endsWith(`_${name}`));
   for (const file of files.filter(name => name.endsWith(".env.example") || current.includes(name))) {
     const pattern = file.endsWith(".md") ? `\`(${NAME})(?:=[^\`]*)?\`|^(?:export )?(${NAME})=` : `^#? ?(${NAME})=()`;
     const names = [...read(file).matchAll(new RegExp(pattern, "gm"))].map(match => match[1] || match[2]);

@@ -7,9 +7,9 @@
 DepTriage turns dependency update noise into a ranked engineering queue. It reads open dependency pull requests, optionally folds in Dependabot alerts, groups activity by package, and recommends `update now`, `watch`, or `ignore for now` — without any AI for the first loop.
 
 DepTriage is mounted in the shared PatchHive backend for suite mode, while the
-standalone backend wrapper remains available during the transition. It still has
-its own frontend, SQLite tables, GitHub API integration, and a dedicated
-exported repo at [`patchhive/deptriage`](https://github.com/patchhive/deptriage).
+standalone backend wrapper remains available. It has its own frontend, SQLite
+tables, GitHub API integration, and a dedicated exported repo at
+[`patchhive/deptriage`](https://github.com/patchhive/deptriage).
 
 ---
 
@@ -74,7 +74,7 @@ DepTriage Backend
   "id": "550e8400-e29b-41d4-a716-446655440000",
   "created_at": "2026-06-28T10:30:00Z",
   "repo": "patchhive/tendwright",
-  "summary": "DepTriage ranked 5 dependency items for `patchhive/tendwright`: 2 update now, 1 watch, 2 ignore for now. Highest urgency: lodash is currently marked `update now` because DepTriage saw high severity alert, major version jump, runtime impact.",
+  "summary": "DepTriage ranked 5 dependency items for `patchhive/tendwright`: 2 update now, 1 watch, 2 ignore for now. Highest urgency: lodash is currently marked `update now` because DepTriage saw high severity alert, patch version jump, runtime impact.",
   "metrics": {
     "scanned_pull_requests": 20,
     "dependency_pull_requests": 4,
@@ -84,7 +84,7 @@ DepTriage Backend
     "watch": 1,
     "ignore_for_now": 2,
     "runtime_updates": 3,
-    "major_updates": 1
+    "major_updates": 0
   },
   "items": [
     {
@@ -92,18 +92,18 @@ DepTriage Backend
       "package_name": "lodash",
       "ecosystem": "npm",
       "recommendation": "update_now",
-      "score": 74,
-      "update_kind": "major",
+      "score": 82,
+      "update_kind": "patch",
       "runtime_impact": "runtime",
       "source": "pull request + alert",
-      "summary": "lodash is currently marked `update now` because DepTriage saw high severity alert, major version jump, runtime impact.",
+      "summary": "lodash is currently marked `update now` because DepTriage saw high severity alert, patch version jump, runtime impact.",
       "reasons": [
         "Open high severity alert is attached to this dependency.",
-        "This looks like a bot-managed major update touching 1 manifest.",
+        "This looks like a bot-managed patch update touching 2 manifests.",
         "Security severity for this dependency is high.",
         "This update has been sitting open for about 14 days."
       ],
-      "manifests": ["package.json"],
+      "manifests": ["package.json", "yarn.lock"],
       "changed_paths": ["package.json", "yarn.lock"],
       "stale_days": 14,
       "pull_requests": [
@@ -116,8 +116,8 @@ DepTriage Backend
           "source_tool": "dependabot",
           "from_version": "4.17.20",
           "to_version": "4.17.21",
-          "update_kind": "major",
-          "manifest_paths": ["package.json"],
+          "update_kind": "patch",
+          "manifest_paths": ["package.json", "yarn.lock"],
           "changed_paths": ["package.json", "yarn.lock"]
         }
       ],
@@ -141,7 +141,7 @@ DepTriage Backend
     }
   ],
   "warnings": [
-    "Could not inspect changed files for PR #150: HTTP 403 Forbidden"
+    "Could not inspect changed files for PR #150: GitHub GET /repos/patchhive/tendwright/pulls/150/files -> 403 Forbidden [forbidden]: ..."
   ]
 }
 ```
@@ -178,6 +178,8 @@ score = severity_score
 When no items are found, the summary explains the reason:
 - Dependabot permissions blocked: explains the permission gap
 - Dependabot token missing: explains alerts were skipped
+- Token rejected: asks you to check the token
+- Dependabot alerts disabled: says alert pressure is unavailable
 - Other warnings: explains sources were unreadable
 - Clean: explains no dependency PRs or alerts were found
 
@@ -194,14 +196,17 @@ DepTriage is read-only in the MVP. It does **not**:
 
 Its job is to turn dependency update noise into an explainable queue a human can act on. Future execution should flow through RepoReaper and TrustGate.
 
+It scans no repository that is on the public opt-out list or excluded by the suite's shared
+repository lists. Alone, it has only the public list, which it reads when it starts and every
+five minutes. `PATCHHIVE_OPT_OUT_LIST=off` stops that.
+
 ---
 
 ## Unified Backend Mode
 
-DepTriage is the third product engine mounted in-process inside
-`services/patchhive-backend`, after MergeKeeper and ReleaseSentry. In suite
-mode, the canonical frontend talks to the unified backend route instead of a
-separate DepTriage backend service:
+DepTriage runs inside `services/patchhive-backend`, like every other product. In suite
+mode, the page talks to the unified backend route instead of a separate DepTriage
+backend service:
 
 ```bash
 # Terminal 1
@@ -214,7 +219,7 @@ npm --prefix products/dep-triage/frontend install
 npm --prefix products/dep-triage/frontend run dev
 ```
 
-The canonical frontend default API base is:
+The page's default API base is:
 
 ```text
 http://127.0.0.1:8100/api/products/dep-triage
@@ -228,22 +233,22 @@ service-token JSON record. If the unified backend is started by shell-sourcing
 `products/dep-triage/.env`, unquoted JSON can be flattened by the shell and
 treated as a legacy token string. API-key login still works for browser testing,
 but HiveCore service-token pairing should use a properly quoted/exported value,
-the product wrapper's `dotenvy` loading path, or a regenerated scoped service
+the program's own `.env` loading, or a regenerated scoped service
 token before depending on service dispatch.
 
 ---
 
-## Canonical specialist UI
+## Web page
 
-Audited and implemented on 2026-07-11 against the prior scan, history,
-checks, and source workflows. The canonical frontend preserves the complete
-read-only dependency-triage loop while using the shared specialist shell:
+The page has four sections: Triage, History, Checks and Scan settings. It has:
 
 - repository and pull-request-limit validation, plus best-effort Dependabot
   enrichment that is disabled with guidance until GitHub is verified;
-- update-now, watch, and ignore-for-now queues with progressive expansion,
-  search, recommendation/ecosystem/impact filters, four sort modes, and saved
-  dashboard views;
+- an upgrade plan in three lanes (today, keep an eye on it, leave it), with the
+  size of each version step;
+- a table of the files that two or more open upgrades change;
+- every upgrade in one list, with search, recommendation/ecosystem/impact
+  filters, four sort orders and saved views;
 - complete per-package evidence including reasons, manifests, changed paths,
   every dependency PR, every Dependabot alert, update metadata, runtime impact,
   staleness, and source links;
@@ -251,21 +256,8 @@ read-only dependency-triage loop while using the shared specialist shell:
   scan warnings, and explicit GitHub security-permission guidance;
 - filterable, sortable, saved-view history with full scan restoration;
 - complete metrics, startup checks, database/auth/GitHub state, and the
-  read-only safety boundary on the Checks and Sources tabs; and
+  read-only safety boundary in Checks and Scan settings; and
 - the suite-wide persisted light/dark theme and specialist footer identity.
-
-Local verification passed for the DepTriage production build, every current
-shared-package consumer, suite-drift checks, the standalone DepTriage tests
-and strict Clippy run, and the unified-backend tests and strict Clippy run. The
-real-data acceptance gate described below is also complete.
-
-Final acceptance on 2026-07-12 covered a live seven-item dependency scan with
-four watch decisions and three safe defers, a detailed Django major-update
-record with its manifest and pull-request evidence, explicit degraded messaging
-for a repository with Dependabot alerts disabled, five saved history runs with
-filter/sort/saved-view controls, verified startup checks, and the complete
-read-only Sources boundary. The packaged canonical implementation is
-`products/dep-triage/frontend/`.
 
 ---
 
@@ -279,24 +271,24 @@ read-only Sources boundary. The packaged canonical implementation is
 | `GET` | `/auth/status` | Public | Whether auth is configured and enabled |
 | `POST` | `/auth/login` | Public | Verify an API key |
 | `POST` | `/auth/generate-key` | Localhost only | Generate first API key (one-shot) |
-| `POST` | `/auth/generate-service-token` | Localhost only | Generate first service token for HiveCore |
-| `POST` | `/auth/rotate-service-token` | Localhost only | Rotate service token |
+| `POST` | `/auth/generate-service-token` | API key (localhost before a key exists) | Generate first service token for HiveCore |
+| `POST` | `/auth/rotate-service-token` | API key (localhost before a key exists) | Rotate service token |
 | `GET` | `/overview` | API key | Product overview with aggregated counts and recent scans |
 | `GET` | `/history` | API key | Recent 30 scan summaries |
 | `GET` | `/history/:id` | API key | Full scan result by ID |
-| `GET` | `/runs` | API key | Same as `/history` (for HiveCore compatibility) |
-| `GET` | `/runs/:id` | API key | Same as `/history/:id` (for HiveCore compatibility) |
+| `GET` | `/runs` | API key / Service token | The same 30 scans as `/history`, in the HiveCore run format |
+| `GET` | `/runs/:id` | API key / Service token | Same as `/history/:id` (for HiveCore compatibility) |
 | `POST` | `/scan/github/dependencies` | API key / Service token | Run a dependency triage scan |
 
 ### Auth
 
-- **API key authentication** is optional. Enabled by setting `DEP_TRIAGE_API_KEY_HASH`.
-- **Service token auth** for HiveCore dispatch. Enabled by setting `DEP_TRIAGE_SERVICE_TOKEN_HASH`. Dispatch path: `/scan/github/dependencies`.
+- **An API key is required.** Generate the first one, or set `DEP_TRIAGE_API_KEY_HASH`. Until there is a key or a service token, every endpoint that is not public answers 503.
+- **Service token auth** for HiveCore dispatch. Enabled by generating a token with `POST /auth/generate-service-token`. It may call only `/scan/github/dependencies`, and `GET /runs` and `/runs/{id}`.
 - **Service-token env format:** quote JSON service-token records when exporting
   them through a shell. Unquoted JSON may be parsed as a legacy string during
   local unified-backend tests.
 - Public paths: `/health`, `/auth/*`, `/capabilities`, `/startup/checks`.
-- Key generation limited to localhost bootstrap.
+- The first API key can be created only from localhost, or with `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP=true`.
 - Unauthorized message: `"Unauthorized — provide X-API-Key or X-PatchHive-Service-Token."`
 
 ### Endpoint Details
@@ -305,8 +297,14 @@ read-only Sources boundary. The packaged canonical implementation is
 
 ```json
 {
-  "product": "dep-triage",
-  "label": "DepTriage",
+  "schema_version": "patchhive.product.contract.v1",
+  "product_slug": "dep-triage",
+  "display_name": "DepTriage",
+  "version": "0.1.0",
+  "standalone": true,
+  "hivecore": { "can_launch": true, "can_start_runs": true, "can_list_runs": true, "can_read_run_detail": true, "can_apply_settings": false },
+  "routes": { "health": "/health", "startup_checks": "/startup/checks", "capabilities": "/capabilities", "runs": "/runs", "run_detail_template": "/runs/{id}" },
+  "operating_modes": { "triggers": ["operator", "orchestration"], "target_selection": ["direct"] },
   "actions": [
     {
       "id": "scan_github_dependencies",
@@ -314,12 +312,22 @@ read-only Sources boundary. The packaged canonical implementation is
       "method": "POST",
       "path": "/scan/github/dependencies",
       "description": "Rank dependency PRs and alerts into update, watch, and ignore decisions.",
-      "requires_repo": true
+      "starts_run": true,
+      "destructive": false,
+      "effect": { "kind": "writes_local_state" },
+      "approval": "automatic",
+      "read_only": false,
+      "mutating": true,
+      "requires_approval": false,
+      "opens_pr": false,
+      "required_scopes": ["actions:dispatch"],
+      "credential_requirements": ["github:pull_requests:read", "github:dependabot:read"],
+      "operating_modes": { "triggers": ["operator", "orchestration"], "target_selection": ["direct"] }
     }
   ],
   "links": [
-    { "rel": "overview", "label": "Overview", "href": "/overview" },
-    { "rel": "history", "label": "History", "href": "/history" }
+    { "id": "overview", "label": "Overview", "path": "/overview" },
+    { "id": "history", "label": "History", "path": "/history" }
   ]
 }
 ```
@@ -336,6 +344,7 @@ read-only Sources boundary. The packaged canonical implementation is
   "db_ok": true,
   "db_path": "dep-triage.db",
   "github_ready": true,
+  "github": { "token_configured": true, "token_verified": true },
   "scan_count": 23,
   "repo_count": 5,
   "tracked_item_count": 142,
@@ -396,11 +405,12 @@ Returns the full `TriageScanResult` for the given ID. Returns `404` with `{"erro
 ```json
 {
   "checks": [
-    { "severity": "info", "message": "DepTriage DB path: dep-triage.db" },
-    { "severity": "info", "message": "API-key auth is enabled for this product starter." },
-    { "severity": "info", "message": "GitHub token is configured. DepTriage can read dependency PRs and security alerts with healthy rate limits." },
-    { "severity": "info", "message": "DepTriage is read-only..." },
-    { "severity": "info", "message": "DepTriage turns dependency update noise into update-now, watch, and ignore-for-now queues without requiring AI for the first loop." }
+    { "level": "info", "msg": "DepTriage SQLite database: dep-triage.db. Back up this file with any matching -wal and -shm files before manual migrations or cleanup." },
+    { "level": "info", "msg": "API-key auth is enabled for DepTriage." },
+    { "level": "ok", "msg": "GitHub accepted the configured token. ...", "code": "github_token", "status": "verified" },
+    { "level": "info", "msg": "DepTriage is read-only in the MVP. ..." },
+    { "level": "info", "msg": "DepTriage turns dependency update noise into update-now, watch, and ignore-for-now queues without requiring AI for the first loop." },
+    { "level": "ok", "msg": "The public opt-out list is from ...", "code": "public_opt_out_list", "status": "current" }
   ]
 }
 ```
@@ -413,6 +423,7 @@ Accepts `ScanRequest` JSON body (see Inputs section). Returns `TriageScanResult`
 |---|---|
 | 200 | Scan completed successfully |
 | 400 | Invalid repo format (must be `owner/name`) |
+| 403 | The repository is opted out, denied, or not on the allowlist |
 | 502 | Upstream GitHub API failure |
 | 500 | Database persistence failure |
 
@@ -433,12 +444,17 @@ All auth endpoints return JSON responses with appropriate messages:
 | Variable | Default | Description |
 |---|---|---|
 | `DEP_TRIAGE_PORT` | `8070` | Backend HTTP port |
-| `DEP_TRIAGE_DB_PATH` | `dep-triage.db` | SQLite database file path |
-| `DEP_TRIAGE_DB_POOL_SIZE` | — | SQLite connection pool size |
-| `DEP_TRIAGE_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
-| `DEP_TRIAGE_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
+| `DEP_TRIAGE_DB_PATH` | `dep-triage.db` | SQLite database file path. Ignored when `PATCHHIVE_DB_PATH` is set, as in the unified backend |
+| `DEP_TRIAGE_DB_POOL_SIZE` | `PATCHHIVE_DB_POOL_SIZE`, or `4` | SQLite connection pool size |
+| `DEP_TRIAGE_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key. Without it, generate the first key on the page |
+| `DEP_TRIAGE_SERVICE_TOKEN_HASH` | — | Service-token record, written by `POST /auth/generate-service-token` (optional). A SHA-256 hash set by hand also works, but its token can only read runs |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | — | GitHub personal access token for API calls (recommended) |
+| `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | — | `true` lets anyone who can reach the port create the first key |
 | `RUST_LOG` | `info` | Logging level |
+
+DepTriage also reads the shared settings in
+[CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md#shared--suite-level-variables): listen
+address, CORS, proxy trust, rate limits, database, settings file and the public opt-out list.
 
 ### GitHub Token Scope
 
@@ -456,7 +472,8 @@ DepTriage uses the suite-wide classic PAT. Reading pull requests is enough for t
 dep-triage/
 ├── backend/
 │   └── src/
-│       ├── main.rs             ── Axum router, middleware, server init
+│       ├── main.rs             ── Loads settings, starts the server
+│       ├── lib.rs              ── Router, auth settings, startup
 │       ├── models.rs           ── Request/response types (ScanRequest, TriageScanResult,
 │                                   DependencyTriageItem, DependencyPullRef, DependencyAlertRef,
 │                                   TriageMetrics, HistoryItem, OverviewPayload, OverviewCounts)
@@ -465,13 +482,13 @@ dep-triage/
 │       ├── state.rs            ── Shared AppState (reqwest Client)
 │       ├── startup.rs          ── Config validation checks
 │       └── pipeline/
-│           ├── routes.rs       ── All route handlers (health, auth, scan, history, overview)
+│           ├── routes.rs       ── All route handlers (health, auth, scan, history, overview), saves the scan
 │           ├── analysis.rs     ── Dependency PR analysis, Builder state machine
-│           ├── scoring.rs      ── Scan orchestration, grouping, scoring, recommendations, persistence
+│           ├── scoring.rs      ── Scan orchestration, grouping, scoring, recommendations
 │           └── utils.rs        ── Version parsing, ecosystem inference, manifest detection,
 │                                   severity ranking, stale-day calculation, repo validation
-├── frontend/                   ── Canonical specialist UI (Vite dev port 5180)
-├── docker-compose.yml          ── Docker deployment (backend and canonical frontend)
+├── frontend/                   ── Web page (Vite dev port 5180)
+├── docker-compose.yml          ── Docker deployment (backend and web page)
 ├── .env.example                ── Configuration template
 └── README.md                   ── Product README
 ```
@@ -489,7 +506,6 @@ dep-triage/
 - **uuid** — Scan result IDs
 - **tokio** — Async runtime
 - **tracing** — Structured logging
-- **dotenvy** — `.env` file loading
 - **once_cell** — Lazy static initialization
 
 ### Data Flow
@@ -596,6 +612,7 @@ DepTriage identifies the automation tool from PR content:
   "db_ok": true,
   "db_path": "dep-triage.db",
   "github_ready": true,
+  "github": { "token_configured": true, "token_verified": true },
   "scan_count": 23,
   "repo_count": 5,
   "tracked_item_count": 142,
@@ -632,7 +649,7 @@ DepTriage identifies the automation tool from PR content:
 |---|---|---|
 | `scan_count` | DB | Total dependency scans performed |
 | `update_now / watch / ignore_for_now` | DB | Recommendation distribution — high `ignore_for_now` rate may indicate healthy dependency posture or stale scans |
-| `github_ready` | Config | Whether `PATCHHIVE_GITHUB_TOKEN_RO` is configured |
+| `github_ready` | Startup checks | Whether GitHub accepted the token |
 | `config_errors` | Startup checks | Count of failed startup validations |
 | `tracked_item_count` | DB | Total dependency items tracked across all scans |
 | `open_alerts` | Scan result | Total Dependabot security alerts associated with tracked items |
@@ -678,7 +695,7 @@ Frontend: `http://localhost:5180`
 
 ### Docker
 
-The `docker-compose.yml` runs the backend and canonical frontend:
+The `docker-compose.yml` runs the backend and the web page:
 
 ```yaml
 services:
@@ -688,18 +705,18 @@ services:
     environment:
       - DEP_TRIAGE_DB_PATH=/data/dep-triage.db
       - DEP_TRIAGE_PORT=8000
+    env_file: [.env]
 
-  frontend:        # image: patchhive/deptriage-frontend
+  frontend:        # image: ghcr.io/patchhive/deptriage-frontend
     ports: ["5180:8080"]
 ```
 
 For production deployment:
 
 1. Set `PATCHHIVE_GITHUB_TOKEN_RO` with appropriate scopes
-2. Set `DEP_TRIAGE_API_KEY_HASH` for API auth
-3. Set `DEP_TRIAGE_SERVICE_TOKEN_HASH` for HiveCore dispatch
-4. Configure `DEP_TRIAGE_DB_PATH` to a persisted volume
-5. Bootstrap the API key via `POST /auth/generate-key` from localhost
+2. Set `DEP_TRIAGE_API_KEY_HASH` before the first start (`./scripts/set-suite-api-key.sh --products dep-triage --no-suite`)
+3. Generate a service token with `POST /auth/generate-service-token` if HiveCore must start scans
+4. Keep `./data` (Compose) or the file in `DEP_TRIAGE_DB_PATH` on persistent storage
 
 ---
 
@@ -709,10 +726,10 @@ For production deployment:
 |---|---|---|
 | `502 BAD_GATEWAY` on scan | GitHub API is unreachable or token invalid | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is set and valid; check GitHub API rate limits |
 | Scan returns zero items | No dependency PRs or alerts detected for the repo | Verify repo is correct `owner/name` format; check that dependency PRs are open and use recognized keywords |
-| Dependabot alerts not appearing | Token lacks Dependabot alerts read permission, or `include_alerts` is `false` | Set `include_alerts: true` and grant Dependabot alerts read scope to token |
+| Dependabot alerts not appearing | Token can't read Dependabot alerts, `include_alerts` is `false`, or alerts are turned off for the repository on GitHub | Set `include_alerts: true` (on the page it starts unticked) and add the `security_events` scope |
 | `400 BAD_REQUEST` on scan | `repo` field is not in `owner/name` format | Ensure the repo string has exactly one `/` separator |
-| `404 NOT_FOUND` on history | Scan ID doesn't exist | Check the ID — scan may have been pruned or never persisted |
-| Auth errors on `/scan/github/dependencies` | Service token not set or expired | Generate/renew via `/auth/rotate-service-token` |
+| `404 NOT_FOUND` on history | Scan ID doesn't exist | Check the ID. Scans are never deleted, so a missing one was not saved, or is in another database file |
+| Auth errors on `/scan/github/dependencies` | Service token missing, replaced, or a hash set by hand (403) | `/auth/generate-service-token` for a first token, `/auth/rotate-service-token` to replace one |
 | `db_ok: false` | SQLite file path wrong or disk full | Check `DEP_TRIAGE_DB_PATH` and verify filesystem space |
 | Consistently low scores / too many `ignore_for_now` | No high-severity alerts and no stale PRs | This is expected for repos with healthy dependency hygiene; scores increase with staleness and security pressure |
 | Recommendations seem misaligned | Scoring weights may not match team risk tolerance | The scoring is deterministic — review score_item() and recommend_item() weights in scoring.rs |
@@ -732,7 +749,7 @@ For production deployment:
 | Product | Relationship |
 |---|---|
 | **HiveCore** | Primary consumer — dispatches dependency scans via service token |
-| **ReleaseSentry** | Downstream — dependency health feeds into release readiness consideration |
+| **ReleaseSentry** | Future downstream — could weigh dependency health in release readiness |
 | **VulnTriage** | Parallel — security posture from different angle (code-level vs. dependency-level) |
 | **RepoReaper** | Future downstream — could execute dependency migrations after DepTriage identifies update priority and operator approves |
 | **TrustGate** | Future — could gate dependency update execution risk assessment |
@@ -753,10 +770,10 @@ For production deployment:
 | Capabilities advertisement | ✅ Implemented — `/capabilities` endpoint for HiveCore |
 | Overview API | ✅ Implemented — aggregated counts + recent scans |
 | HiveCore integration | ✅ Service token dispatch |
-| Specialist frontend | ✅ Canonical `frontend/` implementation |
+| Web page | ✅ Implemented in `frontend/` |
 | Cross-product signal export | ❌ Future — expose dependency health to ReleaseSentry, HiveCore decision engine |
 | RepoReaper execution trigger | ❌ Future — auto-create PRs or merge approved updates |
-| Scheduled scans | ✅ Implemented through shared Controls and schedule contracts |
+| Scheduled scans | ❌ Future |
 | Webhook-driven scans | ❌ Future — GitHub webhook triggers for new PRs |
 | Additional scoring factors | ❌ Future — license compliance, maintainer activity, download trends |
 | Slack/Teams notifications | ❌ Future — push recommendation summaries to communication channels |

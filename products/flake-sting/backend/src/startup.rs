@@ -32,7 +32,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
     }
 
     checks.push(StartupCheck::info(
-        "FlakeSting reads recent GitHub Actions history, looks for fail/pass swings in test jobs or steps, and ranks likely flaky CI signals without using AI.",
+        "FlakeSting reads recent GitHub Actions history, looks for tests that fail and pass on the same code, and ranks them without using AI.",
     ));
 
     checks
