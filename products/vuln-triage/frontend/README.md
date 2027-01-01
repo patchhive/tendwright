@@ -17,7 +17,8 @@ unified backend on port 8100 by default. To use the standalone backend on port
 8110, start the frontend with `VITE_API_URL=/api npm run dev`; Vite proxies
 `/api` to that backend.
 
-Docker runs this frontend by default:
+Docker runs this frontend by default. Do the one-time Docker setup in
+[../README.md](../README.md#docker) first, then run this from `products/vuln-triage`:
 
 ```bash
 docker compose up --build backend frontend

@@ -74,18 +74,18 @@ VITE_API_URL=http://127.0.0.1:8090 npm run dev
 
 | Variable | Purpose |
 | --- | --- |
-| `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT for public GitHub clone and metadata reads. Use `public_repo` for public repositories or `repo` for private repositories. |
-| `REFACTOR_SCOUT_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `REFACTOR_SCOUT_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT with `public_repo`, used to search GitHub in discovery runs. Cloning never uses it, so private repositories can't be scanned. |
+| `REFACTOR_SCOUT_API_KEY_HASH` | Pre-seeded SHA-256 hash, in hex, of the API key. Otherwise generate the first local key from the UI. |
+| `REFACTOR_SCOUT_SERVICE_TOKEN_HASH` | Pre-seeded SHA-256 hash, in hex, of a service token. Such a token can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)); to start scans, generate one via `POST /auth/generate-service-token`. |
 | `REFACTOR_SCOUT_DB_PATH` | SQLite path for scan history. |
 | `REFACTOR_SCOUT_PORT` | Backend port for split local runs. |
-| `REFACTOR_SCOUT_ALLOWED_ROOTS` | Colon-separated filesystem roots that may be scanned. |
-| `REFACTOR_SCOUT_ALLOW_REMOTE_FS` | Allows authenticated remote clients to trigger filesystem scans. Keep unset unless intentional. |
+| `REFACTOR_SCOUT_ALLOWED_ROOTS` | Colon-separated filesystem roots that may be scanned. Local scans are refused until this is set. |
+| `REFACTOR_SCOUT_ALLOW_REMOTE_FS` | Set to `true` to let signed-in callers that are not on localhost start scans, GitHub scans included. Needed with Docker. |
 | `REFACTOR_SCOUT_CLONE_TIMEOUT_SECS` | Optional timeout for temporary public GitHub clones. Defaults to 120 seconds. |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | Allows first-time key bootstrap from non-localhost clients. Keep unset for local use. |
 | `RUST_LOG` | Rust logging level. |
 
-RefactorScout scans local filesystem paths and public GitHub repositories. Set `REFACTOR_SCOUT_ALLOWED_ROOTS` before pointing it at broader checkout directories. GitHub repo inputs are cloned into a temporary directory, scanned, and removed after the scan. By default, filesystem scans are limited to localhost callers even when API-key auth is enabled.
+RefactorScout scans local filesystem paths and public GitHub repositories. GitHub repo inputs are cloned into a temporary directory, scanned, and removed after the scan. By default only localhost callers can start a scan, even when API-key auth is enabled. With Docker, set `REFACTOR_SCOUT_ALLOW_REMOTE_FS=true`.
 
 ## Unified Backend
 
@@ -106,9 +106,9 @@ cargo run --manifest-path services/patchhive-backend/Cargo.toml
 The mounted API prefix is
 `http://127.0.0.1:8100/api/products/refactor-scout`.
 
-## Canonical UI
+## UI
 
-RefactorScout's canonical specialist frontend lives in `frontend/`:
+RefactorScout's frontend lives in `frontend/`:
 
 ```bash
 cd products/refactor-scout/frontend
@@ -117,11 +117,9 @@ npm run dev
 ```
 
 It connects to the in-process API by default at
-`http://127.0.0.1:8100/api/products/refactor-scout` and preserves local-path
-and public-GitHub intake, ranked opportunity details, warnings, copyable
-Markdown, saved dashboard views, shared read-only schedules, history, startup
-diagnostics, filesystem guidance, responsive layout, and the suite-wide theme
-preference.
+`http://127.0.0.1:8100/api/products/refactor-scout`. Its tabs are Refactor map,
+History, Controls (schedules, presets, repository lists, service token), Checks
+and Scan settings.
 
 ## Safety Boundary
 

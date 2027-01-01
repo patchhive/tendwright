@@ -58,7 +58,7 @@ VulnTriage is **intentionally read-only**. It does not:
 - Open GitHub issues or publish security statuses.
 - Mutate any repository or GitHub resource.
 
-All ranking decisions are visible, product-owned, and stored locally. The product uses `patchhive-github-security` for typed GitHub security reads and leaves all write actions to separate PatchHive products (e.g. RepoReaper, IssueOps).
+All ranking decisions are visible, product-owned, and stored locally. The product uses `patchhive-github-security` for typed GitHub security reads and leaves all write actions to separate PatchHive products (e.g. RepoReaper).
 
 ### Security Feed Access Boundary
 
@@ -73,7 +73,7 @@ That means the current product is strongest for repos the operator owns, adminis
 
 ## Local Development
 
-### Docker (recommended)
+### Docker
 
 ```bash
 cd products/vuln-triage
@@ -86,10 +86,8 @@ docker compose up --build
 [Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 Defaults:
-- **Frontend** (canonical UI v3): `http://localhost:5181`
-- **Frontend Vite dev server**: `http://localhost:5181`
+- **Frontend**: `http://localhost:5181` (the Vite dev server uses the same port)
 - **Backend**: `http://localhost:8110`
-- **Suite backend route**: `http://localhost:8100/api/products/vuln-triage`
 
 Backend: `http://localhost:8110`
 Frontend: `http://localhost:5181`
@@ -134,10 +132,9 @@ http://127.0.0.1:8100/api/products/vuln-triage
 The standalone backend at `products/vuln-triage/backend` is a thin launcher
 around the same product module mounted by the unified backend.
 
-### Canonical specialist UI
+### UI
 
-The canonical `frontend/` preserves the important workflows established during
-the final parity audit:
+The page in `frontend/` covers:
 
 - API-key bootstrap/login, theme persistence, backend health, database status,
   startup checks, and GitHub-readiness guidance
@@ -168,15 +165,9 @@ What only this page shows:
 Inside Tendwright the page also links to what other products saved about the same
 repository, such as DepTriage's upgrades. Each link opens that exact run.
 
-The earlier page had an activity timeline. It was made up from the fields of one
-alert, so it is gone until real events are saved.
-
-The old radar decoration and dedicated Setup wizard were intentionally not
-retained. Setup is covered by shared authentication/readiness surfaces, and the
-new queue provides denser actionable evidence than the decorative radar.
-
-Suite-wide allowlist, denylist, opt-out, saved-scope, and schedule controls
-remain HiveCore responsibilities rather than VulnTriage frontend parity gaps.
+VulnTriage has no saved scopes or schedules. Each scan checks the allowlist,
+denylist and opt-out list that Tendwright's products share, and refuses a blocked
+repository with 403.
 
 ### Prerequisites
 
@@ -191,12 +182,14 @@ remain HiveCore responsibilities rather than VulnTriage frontend parity gaps.
 | Variable | Purpose | Required | Default |
 |---|---|---|---|
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT with `public_repo` or `repo` plus `security_events`; the token owner must have security-alert access. | No | — |
-| `VULN_TRIAGE_API_KEY_HASH` | Pre-seeded API-key hash for app authentication. If not set, the first local key can be generated via `POST /auth/generate-key`. | No | — |
-| `VULN_TRIAGE_SERVICE_TOKEN_HASH` | Pre-seeded service-token hash for HiveCore or other PatchHive product callers. | No | — |
+| `VULN_TRIAGE_API_KEY_HASH` | Pre-seeded SHA-256 hash, in hex, of the API key. If not set, the first local key can be generated via `POST /auth/generate-key`. | No | — |
+| `VULN_TRIAGE_SERVICE_TOKEN_HASH` | Pre-seeded SHA-256 hash, in hex, of a service token. Such a token can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)). To let HiveCore start scans, generate the token via `POST /auth/generate-service-token`. | No | — |
 | `VULN_TRIAGE_DB_PATH` | Path to the SQLite database file for scan history. | No | `vuln-triage.db` |
-| `VULN_TRIAGE_DB_POOL_SIZE` | SQLite connection pool size. | No | crate default |
+| `VULN_TRIAGE_DB_POOL_SIZE` | SQLite connection pool size. | No | `PATCHHIVE_DB_POOL_SIZE`, or 4 |
 | `VULN_TRIAGE_PORT` | Backend HTTP listen port. | No | `8110` |
 | `RUST_LOG` | Rust logging level. | No | `info` |
+
+`PATCHHIVE_DB_PATH`, when set, wins over `VULN_TRIAGE_DB_PATH`. Other suite-wide settings are in [CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md).
 
 VulnTriage uses the suite-wide classic PAT with `public_repo` for public repositories or `repo` for private repositories, plus `security_events` for protected alert reads. The token owner must also be able to view the repository's security alerts.
 
@@ -209,7 +202,7 @@ VulnTriage uses the suite-wide classic PAT with `public_repo` for public reposit
 VulnTriage's backend is a Rust/Axum application organised around a vulnerability analysis pipeline:
 
 ```
-main.rs (router + startup)
+lib.rs (router + startup; main.rs only starts the standalone server)
 ├── auth        — API-key and service-token authentication
 ├── db          — SQLite persistence layer
 ├── github      — GitHub security alert client (re-exported from patchhive-github-security)
@@ -225,10 +218,10 @@ main.rs (router + startup)
 
 ### Pipeline Stages
 
-1. **Alert Fetching** — `analysis::build_scan_result` calls `github::fetch_code_scanning_alerts` and/or `github::fetch_dependabot_alerts` via the `patchhive-github-security` crate. Each fetcher accepts a repo name and a limit (default 100).
+1. **Alert Fetching** — `analysis::build_scan_result` calls `github::fetch_code_scanning_alerts` and/or `github::fetch_dependabot_alerts` via the `patchhive-github-security` crate. A scan reads every open alert in each feed.
 
 2. **Alert Normalisation** — Each alert is mapped to a `VulnerabilityFinding`:
-   - **Code scanning → Finding**: Extracts rule name/ID/description, severity (from `security_severity_level` → `severity` → default `"medium"`), reachability (via path-based heuristics), owner hint (via path-based ownership inference), composite score, recommendation bucket, identifiers (alert number, rule ID, CWE tags), evidence (tool name, location, message text, observed branch ref).
+   - **Code scanning → Finding**: Extracts rule name/ID/description, severity (from `security_severity_level`, otherwise `severity` with error → high, warning → medium, note → low, otherwise `medium`), reachability (via path-based heuristics), owner hint (via path-based ownership inference), composite score, recommendation bucket, identifiers (alert number, rule ID, CWE tags), evidence (tool name, location, message text, observed branch ref).
    - **Dependabot → Finding**: Extracts package name/ecosystem, severity (from vulnerability or advisory), reachability (runtime/tooling/CI-only via manifest path + scope), EPSS-adjusted score, recommendation, identifiers (GHSA ID, CVE ID, CWEs), evidence (scope, manifest path, vulnerable range, first patched version, EPSS), and up to 6 advisory reference URLs.
 
 3. **Scoring & Ranking** — Each finding receives a composite score (0–100):
@@ -247,7 +240,7 @@ main.rs (router + startup)
 ### Key Design Decisions
 
 - **Path-based ownership inference** (no git blame or CODEOWNERS parsing in MVP): Frontend/UI → "frontend owners", backend/API → "backend owners", mobile → "mobile owners", .github/CI → "platform / CI owners", infra/terraform/k8s → "infrastructure owners", auth/security → "auth / security owners", test/spec → "quality owners", everything else → "repo maintainers".
-- **Path-based reachability** (code scanning): Routes/controllers/API → "public surface", src/app/lib/backend → "runtime path", tests → "test-only", CI workflows → "ci-only".
+- **Path-based reachability** (code scanning): Routes, controllers, handlers, server and API paths → "public surface", src/app/lib/backend → "runtime path", tests → "test-only", CI workflows → "ci-only".
 - **SQLite with pooled connections**: single-file storage via `patchhive_product_core::sqlite::SqlitePool`.
 - **No AI dependency**: the first loop is deterministic, threshold-based scoring.
 
@@ -255,20 +248,20 @@ main.rs (router + startup)
 
 ## API Endpoints
 
-All authenticated endpoints require either `X-API-Key` (prefix `vuln-triage-`) or `X-PatchHive-Service-Token` (prefix `vuln-triage-svc-`). Service-token auth is used for HiveCore inter-product calls via the dispatch path `/scan/github/findings`.
+All authenticated endpoints accept `X-API-Key` (prefix `vuln-triage-`). `GET /runs`, `GET /runs/:id` and `POST /scan/github/findings` also accept `X-PatchHive-Service-Token` (prefix `vuln-triage-svc-`), which HiveCore uses. Other endpoints answer a service token with 403.
 
 ### Public Endpoints (no auth required)
 
 | Method | Path | Handler | Description |
 |---|---|---|---|
 | `GET` | `/health` | `pipeline::health` | Health check — returns status, version, auth state, DB health, GitHub readiness, scan counts. |
-| `GET` | `/startup/checks` | `pipeline::startup_checks_route` | Returns startup validation checks (DB path, auth config, GitHub token). |
+| `GET` | `/startup/checks` | `pipeline::startup_checks_route` | Returns startup validation checks (DB path, auth config, GitHub token, opt-out list). |
 | `GET` | `/capabilities` | `pipeline::capabilities` | Advertised product capabilities for HiveCore integration. |
 | `GET` | `/auth/status` | `pipeline::auth_status` | Current auth configuration status. |
 | `POST` | `/auth/login` | `pipeline::login` | Verify an API key. Body: `{ "api_key": "..." }`. Returns `{ "ok": bool, "auth_enabled": bool, "auth_configured": bool }`. |
 | `POST` | `/auth/generate-key` | `pipeline::gen_key` | Generate first local API key (only allowed when auth not yet configured, must be localhost). Returns `{ "api_key": "...", "message": "..." }`. |
-| `POST` | `/auth/generate-service-token` | `pipeline::gen_service_token` | Generate a service token for HiveCore (only when service auth not yet configured). Returns `{ "service_token": "...", "message": "..." }`. |
-| `POST` | `/auth/rotate-service-token` | `pipeline::rotate_service_token` | Rotate an existing service token (only when service auth is already configured). Returns `{ "service_token": "...", "message": "..." }`. |
+| `POST` | `/auth/generate-service-token` | `pipeline::gen_service_token` | Generate a service token for HiveCore (only when service auth not yet configured). Needs localhost before an API key exists, `X-API-Key` afterwards. Returns `{ "service_token": "...", "message": "..." }`. |
+| `POST` | `/auth/rotate-service-token` | `pipeline::rotate_service_token` | Rotate an existing service token (409 if there is none). Needs localhost before an API key exists, `X-API-Key` afterwards. Returns `{ "service_token": "...", "message": "..." }`. |
 
 ### Authenticated Endpoints
 
@@ -278,6 +271,7 @@ All authenticated endpoints require either `X-API-Key` (prefix `vuln-triage-`) o
 | `GET` | `/history` | `pipeline::history` | Scan history — last 30 scans. Returns `Vec<HistoryItem>`. |
 | `GET` | `/history/:id` | `pipeline::history_detail` | Full scan detail by ID. Returns `VulnScanResult` or 404. |
 | `GET` | `/runs` | `pipeline::runs` | HiveCore-compatible run history. Returns `ProductRunsResponse`. |
+| `GET` | `/runs/:id` | `pipeline::history_detail` | Same as `/history/:id`. |
 | `POST` | `/scan/github/findings` | `pipeline::scan_github_findings` | **Core action.** Trigger a new scan. Body: `ScanRequest`. Returns `VulnScanResult`. |
 
 ### Request / Response Shapes
@@ -297,7 +291,7 @@ All authenticated endpoints require either `X-API-Key` (prefix `vuln-triage-`) o
   "id": "uuid-v4",
   "created_at": "2025-01-01T00:00:00+00:00",
   "repo": "owner/name",
-  "summary": "VulnTriage ranked 12 findings for owner/name: 3 fix now, 5 plan next, 4 watch. Highest urgency: SQL injection in src/api/auth.rs.",
+  "summary": "VulnTriage ranked 12 findings for `owner/name`: 3 fix now, 5 plan next, 4 watch. Highest urgency: SQL injection.",
   "metrics": {
     "code_scanning_alerts": 8,
     "dependency_alerts": 4,
@@ -365,6 +359,11 @@ what happened to it.
   "fix_now": 3,
   "plan_next": 5,
   "watch": 4,
+  "code_scanning_alerts": 8,
+  "dependency_alerts": 4,
+  "runtime_scoped": 6,
+  "owner_scoped": 10,
+  "feeds": { "code_scanning": "read", "dependency_alerts": "read" },
   "created_at": "2025-01-01T00:00:00+00:00"
 }
 ```
@@ -397,6 +396,7 @@ what happened to it.
   "db_ok": true,
   "db_path": "vuln-triage.db",
   "github_ready": true,
+  "github": { "token_configured": true, "token_verified": true },
   "scan_count": 47,
   "repo_count": 12,
   "tracked_finding_count": 384,
@@ -407,18 +407,23 @@ what happened to it.
 }
 ```
 
+Counts are `null` when the database can't be read.
+
 ### Error Responses
 
 | HTTP Status | Condition |
 |---|---|
 | `400 Bad Request` | Invalid repo format (not `owner/name`), or both feeds switched off |
 | `401 Unauthorized` | Missing or invalid API key / service token |
-| `403 Forbidden` | Service-token generation/rotation not allowed from current origin |
+| `403 Forbidden` | Repository opted out, denied or not on the allowlist; a service token on a route it can't use; or a key or token request that isn't allowed |
 | `404 Not Found` | Scan ID not found in history |
-| `502 Bad Gateway` | GitHub API returned an error (e.g. 403, rate limit, timeout) |
-| `503 Service Unavailable` | Auth not enabled when login is attempted |
+| `409 Conflict` | `/auth/rotate-service-token` when there is no token yet |
+| `429 Too Many Requests` | Rate limit reached |
+| `503 Service Unavailable` | No API key exists yet, or saved history can't be read |
 
-Error bodies return: `{ "error": "description" }`.
+Error bodies return: `{ "error": "description" }`, except `/auth/login`, whose errors have no body.
+
+GitHub errors don't fail the request. The scan returns 200 with the error in `warnings` and the feed marked `failed` in `feeds`. Check `feeds` before you read zero findings as good news.
 
 ---
 
@@ -430,17 +435,18 @@ Error bodies return: `{ "error": "description" }`.
 
 - `status`: `"ok"` or `"degraded"` (set to degraded when startup checks have errors or DB is unhealthy).
 - `db_ok`: boolean database connectivity check.
-- `github_ready`: whether a GitHub token is configured.
+- `github_ready`: whether GitHub accepted the token at the last startup check. `github.token_configured` says whether one is set.
 - `config_errors`: count of startup check failures.
 
 ### Startup Checks
 
-`GET /startup/checks` returns a detailed array of checks performed at boot:
+`GET /startup/checks` returns a detailed array of checks performed at boot, and again when settings are saved in Tendwright:
 
 - VulnTriage DB path
 - API-key auth enabled/disabled
 - GitHub token configured/unconfigured
 - Product identity strings (read-only mode, no-AI-first-loop)
+- Public opt-out list state
 
 ### Logging
 
@@ -450,7 +456,7 @@ Error bodies return: `{ "error": "description" }`.
 ### Database
 
 - SQLite file at `VULN_TRIAGE_DB_PATH` (default: `vuln-triage.db`).
-- Single table `vuln_triage_scans` with indexes on `created_at DESC` and `(repo, created_at DESC)`.
+- Scans are in `vuln_triage_scans`, with indexes on `created_at DESC` and `(repo, created_at DESC)`. The shared repository-policy and opt-out tables sit beside it.
 - Full scan payload stored as JSON in the `payload` column for complete reconstruction.
 
 ---
@@ -471,8 +477,8 @@ docker compose up --build
 The production Docker Compose topology:
 
 ```
-vuln-triage-backend  → port 8110
-vuln-triage-frontend → port 5181
+backend  → port 8110
+frontend → port 5181
 ```
 
 ### Standalone Backend
@@ -499,19 +505,19 @@ The backend binary serves all API endpoints. No external database server is requ
 
 | Symptom | Likely Cause | Resolution |
 |---|---|---|
-| `POST /scan/github/findings` returns 400 | Repo not in `owner/name` format | Ensure repo parameter is `"owner/repo-name"` with a single `/`. |
+| `POST /scan/github/findings` returns 400 | Repo not in `owner/name` format, or both feeds switched off | Ensure repo parameter is `"owner/repo-name"` with a single `/`, and turn on at least one feed. |
 | Scan returns 0 findings with a warning about `403 Forbidden` | GitHub token lacks security-read access for the target repo | Add `security_events` to the classic PAT and confirm the token owner can view repository security alerts, or verify the repo has alerts enabled. |
 | Scan returns 0 findings with a warning about "token not set" | `PATCHHIVE_GITHUB_TOKEN_RO` is not configured | Set this environment variable. Dependabot alert reads require authenticated access. |
-| `POST /auth/generate-key` returns an error | Auth is already configured or request is not from localhost | Remove `VULN_TRIAGE_API_KEY_HASH` from `.env` to reset, or make the request from localhost. |
-| `POST /auth/generate-service-token` returns an error | Service auth already configured or request origin not allowed | See rotate endpoint to change token, or remove `VULN_TRIAGE_SERVICE_TOKEN_HASH` to reset. |
+| `POST /auth/generate-key` returns an error | Auth is already configured or request is not from localhost | Remove `VULN_TRIAGE_API_KEY_HASH` from the repository-root `.env` (generated keys are saved there) and from any product `.env`, restart, then make the request from localhost. With Docker, put a new hash in `.env` instead. |
+| `POST /auth/generate-service-token` returns an error | A token already exists, or the call lacked `X-API-Key` | Use the rotate endpoint to change the token, or remove `VULN_TRIAGE_SERVICE_TOKEN_HASH` from the same files and restart. |
 | Backend won't start (DB init failed) | SQLite path is not writable | Check `VULN_TRIAGE_DB_PATH` and directory permissions. |
-| GitHub API timeouts / 502 Bad Gateway | Rate limiting or network issues | Wait for rate-limit window to reset, or provide a token with higher rate limits. |
+| Scan returns 200 with a warning and a feed marked `failed` | Rate limiting, a timeout or missing access | Wait for rate-limit window to reset, or provide a token with higher rate limits. |
 
 ### Debugging
 
 - Set `RUST_LOG=debug` (or `=trace`) for verbose pipeline logging.
 - Hit `GET /health` to verify all subsystems at a glance.
-- Check `GET /startup/checks` for the full boot-time validation report.
+- Check `GET /startup/checks` for the full startup validation report.
 - Query the SQLite database directly: `sqlite3 vuln-triage.db "SELECT id, repo, created_at, tracked_findings FROM vuln_triage_scans ORDER BY created_at DESC LIMIT 10;"`
 
 ---
@@ -530,6 +536,6 @@ The backend binary serves all API endpoints. No external database server is requ
 ## Current Status
 
 - **Version**: `0.1.0`
-- **MVP Scope**: Reads code scanning alerts + Dependabot alerts from GitHub; ranks into fix-now/plan-next/watch; persists scan history; single-table SQLite storage; path-based ownership inference (no git blame or CODEOWNERS yet); service-token auth for HiveCore integration.
-- **Planned**: Public-intelligence fallback (OSV/GHSA advisory lookup, manifest parsing, code-pattern heuristics); blame-based ownership; webhook triggers; trend analysis and MTTR metrics; additional security sources (container scanning, IaC scanners).
+- **MVP Scope**: Reads code scanning alerts + Dependabot alerts from GitHub; ranks into fix-now/plan-next/watch; persists scan history; SQLite storage; path-based ownership inference (no git blame or CODEOWNERS yet); service-token auth for HiveCore integration.
+- **Planned**: Public-intelligence fallback (OSV/GHSA advisory lookup, manifest parsing, code-pattern heuristics); blame-based ownership; webhook triggers; longer-term trend analysis and MTTR metrics; additional security sources (container scanning, IaC scanners).
 - **Known Limitation**: Public repository scanning requires privileged GitHub security access — see [Security Feed Access Boundary](#security-feed-access-boundary) above.

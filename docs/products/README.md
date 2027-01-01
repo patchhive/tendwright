@@ -8,8 +8,8 @@ These pages are written as GitHub-facing product docs. They explain what each
 Tendwright product does, where its boundaries are, how to run it, and how it fits
 into the wider suite.
 
-Every product remains independently runnable. HiveCore brings products together
-through product-owned APIs; it does not replace standalone product operation.
+Every specialist product can run on its own. HiveCore brings products
+together through product-owned APIs; it does not replace standalone product operation.
 
 ## Product Index
 
@@ -63,7 +63,8 @@ shared settings and every key in them, which is why the steps look first.
 - Products should be useful on their own.
 - Product APIs should converge toward the shared contract in
   [../product-api-contract-v1.md](../product-api-contract-v1.md).
-- Discovery products should honor allowlist, denylist, and opt-out controls.
+- Products should honor allowlist, denylist, and opt-out controls on every scan or
+  check, not only in discovery.
 - Write-capable products should prefer no action over weak output.
 - Products should separate read-only scan actions from explicit fix actions; see
   [../suite-runs-and-fix-capabilities.md](../suite-runs-and-fix-capabilities.md).

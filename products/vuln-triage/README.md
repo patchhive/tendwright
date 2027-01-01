@@ -46,7 +46,6 @@ extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5181`
 Backend: `http://localhost:8110`
-Suite backend route: `http://localhost:8100/api/products/vuln-triage`
 
 ### Split Backend and Frontend
 
@@ -77,22 +76,22 @@ npm --prefix products/vuln-triage/frontend install
 npm --prefix products/vuln-triage/frontend run dev
 ```
 
-The standalone backend is a thin launcher around the same product module.
+The API is at `http://localhost:8100/api/products/vuln-triage`. The standalone backend is a thin launcher around the same product module.
 
-> **UI:** The canonical specialist UI lives in `frontend/`, uses `@patchhivehq/ui`, and is the default Docker frontend.
+> **UI:** The UI lives in `frontend/`, uses `@patchhivehq/ui`, and is the default Docker frontend.
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT with `public_repo` or `repo` plus `security_events` for protected alert reads. |
-| `VULN_TRIAGE_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `VULN_TRIAGE_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `VULN_TRIAGE_API_KEY_HASH` | Pre-seeded SHA-256 hash, in hex, of the API key. Otherwise generate the first local key from the UI. |
+| `VULN_TRIAGE_SERVICE_TOKEN_HASH` | Pre-seeded SHA-256 hash, in hex, of a service token. Such a token can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `VULN_TRIAGE_DB_PATH` | SQLite path for vulnerability triage history. |
 | `VULN_TRIAGE_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
 
-VulnTriage works best with a classic GitHub token that has the matching security read permissions for the repositories being scanned. If `VULN_TRIAGE_API_KEY_HASH` is not set, generate the first local key from the UI (or `POST /auth/generate-key` from localhost). `VULN_TRIAGE_SERVICE_TOKEN_HASH` is the bootstrap credential used by HiveCore for inter-product calls via the `/scan/github/findings` dispatch path.
+VulnTriage works best with a classic GitHub token that has the matching security read permissions for the repositories being scanned. If `VULN_TRIAGE_API_KEY_HASH` is not set, generate the first local key from the UI (or `POST /auth/generate-key` from localhost). For HiveCore scans, generate a token via `POST /auth/generate-service-token`.
 
 ## Security Feed Access Boundary
 
