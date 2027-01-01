@@ -45,7 +45,7 @@ ReleaseSentry Backend
     ├── 1. Check repository (archived/disabled/branch mismatch)
     ├── 2. Fetch releases — check tag alignment, draft status
     ├── 3. Fetch tags — verify target tag exists
-    ├── 4. Fetch CI workflow runs — count successes/failures/pending
+    ├── 4. Fetch CI workflow runs for the newest commit, and failures nobody has run again
     ├── 5. Fetch open issues — detect release blockers by label
     ├── 6. Read CHANGELOG — verify target version/tag is mentioned
     └── 7. Scan release surface — check manifests and CI/release files
@@ -81,8 +81,8 @@ ReleaseSentry Backend
 | `target_version` | string | `""` | Version being released (e.g., `0.2.0`) |
 | `target_tag` | string | derived from `target_version` | Git tag expected for the release. If empty, prepends `v` to `target_version` |
 | `changelog_path` | string | `"CHANGELOG.md"` | Path to the changelog file in the repo |
-| `workflow_run_limit` | number | `20` | Number of recent CI runs to inspect (clamped 5–100) |
-| `blocker_labels` | string[] | `["release-blocker", "blocker", "critical", "regression"]` | Issue labels to treat as release blockers. Case-insensitive substring match |
+| `workflow_run_limit` | number | `20` | How many of the branch's newest runs to read at once when looking for older failures (clamped 5–100). A workflow that isn't among them is looked up by itself, so this changes the number of requests and not the answer |
+| `blocker_labels` | string[] | `["release-blocker", "blocker", "critical", "regression"]` | Issue labels to treat as release blockers. They match as [whole words](#5-release-blockers-key-release-blockers) |
 
 ---
 
@@ -109,9 +109,9 @@ ReleaseSentry Backend
     "passed": 5,
     "warned": 1,
     "blocked": 0,
-    "workflow_runs": 14,
-    "workflow_successes": 12,
-    "workflow_failures": 1,
+    "workflow_runs": 5,
+    "workflow_successes": 4,
+    "workflow_failures": 0,
     "workflow_pending": 1,
     "workflow_neutral": 0,
     "release_blockers": 0,
@@ -147,8 +147,8 @@ ReleaseSentry Backend
       "key": "ci-health",
       "label": "CI Health",
       "status": "warn",
-      "detail": "12 successes, 1 failing, 1 pending across 14 recent runs on main.",
-      "evidence": ["Test Suite #847 · success", "Lint #846 · failure", "Build #845 · success"],
+      "detail": "4 successful runs, 0 failed runs, 1 pending run, 0 skipped or neutral runs count for `a1b2c3d`, the newest commit of `main`.",
+      "evidence": ["Test Suite #847 · success · a1b2c3d", "Lint #846 · pending · a1b2c3d", "Build #845 · success · a1b2c3d"],
       "links": [{ "label": "Latest workflow run", "url": "https://github.com/patchhive/tendwright/actions/runs/12345" }]
     },
     {
@@ -357,8 +357,15 @@ Every check returns a `ReleaseCheck` with `key`, `label`, `status` (`pass`/`warn
 | Condition | Status |
 |---|---|
 | 1+ failing workflows | `block` |
-| 0 runs, all pending, or no successes | `warn` |
-| All runs successful | `pass` |
+| No run for the newest commit, any run still pending, or no successes | `warn` |
+| CI could not be read | `warn` |
+| 1+ successful run, and none failing or pending | `pass` |
+
+Only the latest run of each workflow counts, and only for the newest commit of the branch or
+tag. A pass on an older commit says nothing about a newer one. A failure on an older commit
+still counts until that workflow runs again, because nothing has shown that it is fixed.
+Workflows that are switched off, pull requests from forks, and older runs of GitHub's own jobs
+(such as Dependabot's) are left out.
 
 Failing conclusions: `failure`, `cancelled`, `timed_out`, `action_required`, `startup_failure`.
 
@@ -366,9 +373,14 @@ Failing conclusions: `failure`, `cancelled`, `timed_out`, `action_required`, `st
 
 | Condition | Status |
 |---|---|
-| 1+ open issue matching blocker labels (case-insensitive substring match, excludes PRs) | `block` |
+| 1+ open issue matching blocker labels (whole words, excludes PRs) | `block` |
 | Open issues could not be read | `warn` |
 | No matches | `pass` |
+
+A label matches when it has the blocker label as whole words, whatever the case and the
+punctuation. `critical` matches `critical`, `severity: critical` and `priority/critical-urgent`.
+It doesn't match `noncritical`, or a label that says the opposite, such as `non-critical` or
+`not critical`.
 
 ### 6. Changelog (`key: "changelog"`)
 
@@ -378,6 +390,8 @@ Failing conclusions: `failure`, `cancelled`, `timed_out`, `action_required`, `st
 | Changelog file not found or unreadable | `warn` |
 | File read but doesn't mention target version/tag | `warn` |
 | File mentions target version or tag | `pass` |
+
+The whole version has to be there. `1.2.10` and `1.2.1-rc.1` don't count for `1.2.1`.
 
 ### 7. Release Surface (`key: "release-surface"`)
 
@@ -563,8 +577,9 @@ with SQLite on a mounted volume. For production:
 |---|---|---|
 | `502 BAD_GATEWAY` on release check | GitHub API is unreachable or token invalid | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is set and valid; check GitHub API rate limits |
 | Repository check returns `warn` for main branch | Repository has multiple branches; `branch` field may be empty | Set explicit `branch` in request or check repo `default_branch` |
-| CI health always `warn` | No workflow runs exist, or `workflow_run_limit` is too low | Increase `workflow_run_limit` (max 100) |
-| Release blockers missing | Labels don't match exactly | Blocker labels use case-insensitive substring match — check that issue labels contain one of the configured substrings |
+| CI health always `warn` | No workflow ran for the newest commit, or one is still running | Open the commit on GitHub. If path filters skipped every workflow, run one by hand |
+| CI health `block` for an old failure | That workflow failed on an older commit and did not run since | Run the workflow again, or disable it on GitHub if it is no longer used |
+| Release blockers missing | The label isn't one of the blocker labels | Check that the issue's label has one of the blocker labels as whole words |
 | Auth errors on `/check/github/release` | Service token not set or expired | Generate/renew via `/auth/rotate-service-token` |
 | `db_ok: false` | SQLite file path wrong or disk full | Check `RELEASE_SENTRY_DB_PATH` and verify filesystem space |
 | Changelog check always `warn` | `changelog_path` misconfigured, or file doesn't mention target version | Verify file path and check changelog content for the version string |

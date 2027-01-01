@@ -1,8 +1,12 @@
+mod actions;
 mod client;
 pub mod discovery;
 mod errors;
 pub mod models;
 
+pub use actions::{
+    fetch_commit_runs, fetch_newest_commit, fetch_runs_of_workflow, fetch_workflows,
+};
 pub use client::{
     code_search_count, code_search_rate_limit, decode_content, fetch_content_file, fetch_issues,
     fetch_pull_files, fetch_pull_request, fetch_pull_requests, fetch_pull_review_comments,

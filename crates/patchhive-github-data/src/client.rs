@@ -18,7 +18,7 @@ use crate::models::{
 };
 use crate::{response_preview, GitHubApiError};
 
-const GITHUB_DATA_USER_AGENT: &str = "patchhive-github-data/0.1";
+pub(crate) const GITHUB_DATA_USER_AGENT: &str = "patchhive-github-data/0.1";
 const TRANSIENT_RETRY_DELAYS_MS: [u64; 2] = [300, 900];
 const REPOSITORY_FORMAT_ERROR: &str = "Repository must be in owner/name format";
 
@@ -125,7 +125,7 @@ fn valid_repo_segment(segment: &str) -> bool {
         })
 }
 
-fn ensure_valid_repo(repo: &str) -> Result<()> {
+pub(crate) fn ensure_valid_repo(repo: &str) -> Result<()> {
     if valid_repo(repo) {
         Ok(())
     } else {
@@ -358,7 +358,7 @@ pub async fn get_paginated_field_json<T: DeserializeOwned>(
     Ok(items)
 }
 
-async fn get_public_json<T: DeserializeOwned>(
+pub(crate) async fn get_public_json<T: DeserializeOwned>(
     client: &Client,
     path: &str,
     query: &[(&str, String)],

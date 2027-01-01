@@ -3,6 +3,7 @@ use patchhive_product_core::repo_memory::{fetch_repo_memory_context, RepoMemoryC
 use tracing::warn;
 use uuid::Uuid;
 
+use super::{ci, matching};
 use crate::{
     github,
     models::{
@@ -44,23 +45,24 @@ pub(super) async fn build_release_readiness(
     };
     checks.push(check_tags(&tags, &target_tag));
 
-    let runs = match github::fetch_workflow_runs(
-        &state.http,
-        &repo,
-        Some(branch.as_str()),
-        request.workflow_run_limit.clamp(5, 100),
-    )
-    .await
-    {
-        Ok(value) => value,
+    let limit = request.workflow_run_limit.clamp(5, 100);
+    let runs = match ci::read(&state.http, &repo, &repository.full_name, &branch, limit).await {
+        Ok(evidence) => {
+            checks.push(ci::check(&evidence, &branch));
+            evidence.runs
+        }
         Err(err) => {
             warnings.push(format!(
                 "Could not read GitHub Actions runs for {repo}: {err}"
             ));
+            checks.push(unread_check(
+                "ci-health",
+                "CI Health",
+                "GitHub Actions runs could not be read, so CI is unknown.",
+            ));
             Vec::new()
         }
     };
-    checks.push(check_workflows(&runs, &branch));
 
     let blocker_labels = normalize_blocker_labels(&request.blocker_labels);
     let issues = match github::fetch_open_issues(&state.http, &repo, u32::MAX).await {
@@ -342,98 +344,6 @@ fn check_tags(tags: &[github::GitHubTag], target_tag: &str) -> ReleaseCheck {
     }
 }
 
-fn check_workflows(runs: &[github::GitHubActionsWorkflowRun], branch: &str) -> ReleaseCheck {
-    if runs.is_empty() {
-        return ReleaseCheck {
-            key: "ci-health".into(),
-            label: "CI Health".into(),
-            status: "warn".into(),
-            detail: format!("No recent GitHub Actions runs were found for `{branch}`."),
-            ..ReleaseCheck::default()
-        };
-    }
-
-    let mut seen_workflows = std::collections::HashSet::new();
-    let current_runs = runs
-        .iter()
-        .filter(|run| seen_workflows.insert(run.name.clone()))
-        .collect::<Vec<_>>();
-    let failures = current_runs
-        .iter()
-        .filter(|run| failing_conclusion(&run.conclusion))
-        .count();
-    let pending = current_runs
-        .iter()
-        .filter(|run| run.conclusion.trim().is_empty())
-        .count();
-    let successes = current_runs
-        .iter()
-        .filter(|run| run.conclusion == "success")
-        .count();
-    let neutral = current_runs
-        .iter()
-        .filter(|run| {
-            !run.conclusion.trim().is_empty()
-                && run.conclusion != "success"
-                && !failing_conclusion(&run.conclusion)
-        })
-        .count();
-    let status = if failures > 0 {
-        "block"
-    } else if pending > 0 || successes == 0 {
-        "warn"
-    } else {
-        "pass"
-    };
-    let evidence = current_runs
-        .iter()
-        .take(6)
-        .map(|run| {
-            format!(
-                "{} #{} · {}",
-                if run.name.is_empty() {
-                    "workflow"
-                } else {
-                    &run.name
-                },
-                run.run_number,
-                if run.conclusion.is_empty() {
-                    "pending"
-                } else {
-                    &run.conclusion
-                }
-            )
-        })
-        .collect::<Vec<_>>();
-    ReleaseCheck {
-        key: "ci-health".into(),
-        label: "CI Health".into(),
-        status: status.into(),
-        detail: format!(
-            "{} successful run{}, {} failed run{}, {} pending run{}, {} skipped or neutral run{} across {} recent workflow run{} on `{branch}`.",
-            successes,
-            plural(successes as u32),
-            failures,
-            plural(failures as u32),
-            pending,
-            plural(pending as u32),
-            neutral,
-            plural(neutral as u32),
-            runs.len(),
-            plural(runs.len() as u32)
-        ),
-        evidence,
-        links: runs
-            .first()
-            .map(|run| ReleaseEvidenceLink {
-                label: "Latest workflow run".into(),
-                url: run.html_url.clone(),
-            })
-            .into_iter()
-            .collect(),
-    }
-}
-
 /// Evidence that could not be read is a warning of its own, never a pass.
 fn unread_check(key: &str, label: &str, detail: &str) -> ReleaseCheck {
     ReleaseCheck {
@@ -445,17 +355,23 @@ fn unread_check(key: &str, label: &str, detail: &str) -> ReleaseCheck {
     }
 }
 
-fn check_blockers(issues: &[github::GitHubIssue], blocker_labels: &[String]) -> ReleaseCheck {
-    let blockers = issues
+fn open_blockers<'a>(
+    issues: &'a [github::GitHubIssue],
+    blocker_labels: &[String],
+) -> Vec<&'a github::GitHubIssue> {
+    let blocks = |name: &str| {
+        let mut labels = blocker_labels.iter();
+        labels.any(|blocker| matching::label_means(name, blocker))
+    };
+    issues
         .iter()
         .filter(|issue| issue.pull_request.is_none())
-        .filter(|issue| {
-            issue.labels.iter().any(|label| {
-                let name = label.name.to_ascii_lowercase();
-                blocker_labels.iter().any(|needle| name.contains(needle))
-            })
-        })
-        .collect::<Vec<_>>();
+        .filter(|issue| issue.labels.iter().any(|label| blocks(&label.name)))
+        .collect()
+}
+
+fn check_blockers(issues: &[github::GitHubIssue], blocker_labels: &[String]) -> ReleaseCheck {
+    let blockers = open_blockers(issues, blocker_labels);
 
     let evidence = blockers
         .iter()
@@ -512,7 +428,9 @@ async fn check_changelog(
         .into_iter()
         .filter(|value| !value.is_empty())
         .collect::<Vec<_>>();
-    let mentions_target = needles.iter().any(|needle| text.contains(needle));
+    let mentions_target = needles
+        .iter()
+        .any(|needle| matching::mentions_version(&text, needle));
     let status = if needles.is_empty() || mentions_target {
         "pass"
     } else {
@@ -616,22 +534,13 @@ fn build_metrics(
             metrics.workflow_successes += 1;
         } else if run.conclusion.trim().is_empty() {
             metrics.workflow_pending += 1;
-        } else if failing_conclusion(&run.conclusion) {
+        } else if ci::failed(&run.conclusion) {
             metrics.workflow_failures += 1;
         } else {
             metrics.workflow_neutral += 1;
         }
     }
-    metrics.release_blockers = issues
-        .iter()
-        .filter(|issue| issue.pull_request.is_none())
-        .filter(|issue| {
-            issue.labels.iter().any(|label| {
-                let name = label.name.to_ascii_lowercase();
-                blocker_labels.iter().any(|needle| name.contains(needle))
-            })
-        })
-        .count() as u32;
+    metrics.release_blockers = open_blockers(issues, blocker_labels).len() as u32;
     metrics
 }
 
@@ -745,14 +654,7 @@ fn release_link(release: &github::GitHubRelease) -> Vec<ReleaseEvidenceLink> {
     }
 }
 
-fn failing_conclusion(conclusion: &str) -> bool {
-    matches!(
-        conclusion,
-        "failure" | "cancelled" | "timed_out" | "action_required" | "startup_failure"
-    )
-}
-
-fn short_sha(value: &str) -> String {
+pub(super) fn short_sha(value: &str) -> String {
     value.chars().take(7).collect::<String>()
 }
 
@@ -764,7 +666,7 @@ fn fallback_join(values: &[String], fallback: &str) -> String {
     }
 }
 
-fn plural(value: u32) -> &'static str {
+pub(super) fn plural(value: u32) -> &'static str {
     if value == 1 {
         ""
     } else {
@@ -775,11 +677,11 @@ fn plural(value: u32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_metrics, check_releases, check_tags, check_workflows, decision_for_metrics,
-        normalize_target_tag, score_for_metrics, unread_check,
+        build_metrics, check_releases, check_tags, decision_for_metrics, normalize_target_tag,
+        score_for_metrics, unread_check,
     };
     use crate::models::ReleaseReadinessMetrics;
-    use patchhive_github_data::models::{GitHubActionsWorkflowRun, GitHubRelease, GitHubTag};
+    use patchhive_github_data::models::{GitHubRelease, GitHubTag};
 
     #[test]
     fn derives_target_tag_from_version() {
@@ -851,62 +753,5 @@ mod tests {
         let metrics = build_metrics(&checks, &[], &[], &[], 0, 0);
         assert_eq!(decision_for_metrics(&metrics), "watch");
         assert!(score_for_metrics(&metrics) < 100);
-    }
-
-    #[test]
-    fn ci_detail_uses_readable_plural_words() {
-        let runs = vec![
-            GitHubActionsWorkflowRun {
-                name: "build".into(),
-                conclusion: "success".into(),
-                ..GitHubActionsWorkflowRun::default()
-            },
-            GitHubActionsWorkflowRun {
-                name: "test".into(),
-                conclusion: "success".into(),
-                ..GitHubActionsWorkflowRun::default()
-            },
-            GitHubActionsWorkflowRun {
-                name: "lint".into(),
-                conclusion: "failure".into(),
-                ..GitHubActionsWorkflowRun::default()
-            },
-            GitHubActionsWorkflowRun {
-                name: "docs".into(),
-                conclusion: "skipped".into(),
-                ..GitHubActionsWorkflowRun::default()
-            },
-        ];
-
-        let check = check_workflows(&runs, "main");
-
-        assert!(check.detail.contains("2 successful runs"));
-        assert!(check.detail.contains("1 failed run"));
-        assert!(check.detail.contains("1 skipped or neutral run"));
-        assert!(!check.detail.contains("successs"));
-    }
-
-    #[test]
-    fn ci_health_uses_only_the_latest_run_per_workflow() {
-        let runs = vec![
-            GitHubActionsWorkflowRun {
-                name: "build".into(),
-                conclusion: "success".into(),
-                run_number: 2,
-                ..GitHubActionsWorkflowRun::default()
-            },
-            GitHubActionsWorkflowRun {
-                name: "build".into(),
-                conclusion: "failure".into(),
-                run_number: 1,
-                ..GitHubActionsWorkflowRun::default()
-            },
-        ];
-
-        let check = check_workflows(&runs, "main");
-
-        assert_eq!(check.status, "pass");
-        assert!(check.detail.contains("1 successful run"));
-        assert!(check.detail.contains("0 failed runs"));
     }
 }

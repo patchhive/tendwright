@@ -1,4 +1,8 @@
 mod analysis;
+mod ci;
+mod matching;
+#[cfg(test)]
+mod release_tests;
 mod routes;
 
 pub use routes::{

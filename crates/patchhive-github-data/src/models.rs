@@ -236,6 +236,27 @@ pub struct GitHubActionsWorkflowRun {
     pub head_sha: String,
     #[serde(default)]
     pub workflow_id: i64,
+    /// Where the code came from: a fork for its pull requests, nothing once that fork is gone.
+    #[serde(default)]
+    pub head_repository: Option<GitHubHeadRepository>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GitHubHeadRepository {
+    #[serde(default)]
+    pub full_name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GitHubActionsWorkflow {
+    pub id: i64,
+    pub path: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GitHubCommit {
+    pub sha: String,
 }
 
 fn default_run_attempt() -> u32 {
