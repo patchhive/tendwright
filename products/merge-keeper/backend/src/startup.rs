@@ -39,7 +39,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
 
     if crate::github::report_publish_configured() {
         checks.push(StartupCheck::info(
-            "MERGE_KEEPER_GITHUB_TOKEN_RW is configured for explicit per-run publishing. Target write access is verified only after a successful publish.",
+            "MERGE_KEEPER_GITHUB_TOKEN_RW is configured, so webhook runs and runs that ask for it are published. Target write access is verified only after a successful publish.",
         ));
     } else {
         checks.push(StartupCheck::info(

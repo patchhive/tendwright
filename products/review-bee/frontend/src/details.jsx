@@ -14,7 +14,7 @@ export function ChecksDetails({ health }) {
 export function SourcesDetails({ health }) {
   return (
     <>
-      <NotesPanel notes={[["It reads first", "ReviewBee reads the pull request, its reviews and its threads. It never edits code, approves, resolves a thread or merges."], ["Publishing is your choice", "It keeps one checklist comment on the pull request, only when you turn it on for that run."], ["“Settled” is narrow", "It means that no reviewer is still waiting for something. Tests, risk and readiness to merge are other questions."]]} title="What a review does" />
+      <NotesPanel notes={[["It reads first", "ReviewBee reads the pull request, its reviews and its threads. It never edits code, approves, resolves a thread or merges."], ["Publishing is your choice", "It keeps one checklist comment on the pull request. Here you turn that on for each run. A review that GitHub’s webhook starts publishes without asking."], ["“Settled” is narrow", "It means that no reviewer is still waiting for something. Tests, risk and readiness to merge are other questions."]]} title="What a review does" />
       <TokenHelp health={health} missing="Add a GitHub token that can read pull requests." refused="GitHub did not accept the token. The startup checks say why." />
     </>
   );

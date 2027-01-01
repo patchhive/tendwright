@@ -90,7 +90,7 @@ The canonical frontend uses the shared PatchHive specialist UI v3 shell.
 | Variable | Purpose |
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Shared classic PAT for pull-request review reads. |
-| `REVIEW_BEE_GITHUB_TOKEN_RW` | Dedicated classic PAT for explicit maintained checklist comments. |
+| `REVIEW_BEE_GITHUB_TOKEN_RW` | Dedicated classic PAT for maintained checklist comments. With it, webhook runs publish without asking, and other runs publish when `publish_comment` is `true`. |
 | `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for review refreshes. |
 | `REVIEW_BEE_PUBLIC_URL` | Optional public URL for links from maintained comments back to saved runs. |
 | `REVIEW_BEE_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |

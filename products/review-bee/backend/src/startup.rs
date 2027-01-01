@@ -32,7 +32,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
 
     if crate::github::comment_publish_configured() {
         checks.push(StartupCheck::info(
-            "REVIEW_BEE_GITHUB_TOKEN_RW is configured for explicit per-run checklist publishing. Target write access is verified only after a successful comment write.",
+            "REVIEW_BEE_GITHUB_TOKEN_RW is configured, so webhook runs and runs that ask for it are published. Target write access is verified only after a successful comment write.",
         ));
     } else {
         checks.push(StartupCheck::info(

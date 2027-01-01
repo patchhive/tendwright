@@ -31,7 +31,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
 
     if crate::github::report_publish_configured() {
         checks.push(StartupCheck::info(
-            "TRUST_GATE_GITHUB_TOKEN_RW is configured for explicit per-run publishing. Target write access is verified only after a successful publish.",
+            "TRUST_GATE_GITHUB_TOKEN_RW is configured, so webhook reviews are published, and so are other pull request reviews unless they ask not to be. Target write access is verified only after a successful publish.",
         ));
     } else {
         checks.push(StartupCheck::info(

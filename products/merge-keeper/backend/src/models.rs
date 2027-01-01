@@ -6,11 +6,8 @@ pub struct AssessmentRequest {
     pub pr_number: i64,
     /// Write the outcome back to GitHub as a maintained comment and commit status.
     ///
-    /// Defaults to false. The `assess_github_pr` action declares itself read-only,
-    /// and it defaulted to true — so an operator dispatching it with no body got an
-    /// external write from an action labelled read-only. Publishing is a separate
-    /// decision from assessing, so it is opt-in. The webhook path still opts in
-    /// explicitly, which is how maintained comments stay current.
+    /// Defaults to false, because assessing and publishing are separate decisions.
+    /// Webhook runs always set it, which is how maintained comments stay current.
     #[serde(default)]
     pub publish_report: bool,
     #[serde(default)]
