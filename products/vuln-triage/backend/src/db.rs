@@ -96,7 +96,8 @@ pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
         [limit as i64],
         |row| {
             let payload: String = row.get(8)?;
-            let metrics = serde_json::from_str::<VulnScanResult>(&payload)?.metrics;
+            let VulnScanResult { metrics, feeds, .. } =
+                serde_json::from_str::<VulnScanResult>(&payload)?.with_known_feeds();
             Ok(HistoryItem {
                 id: row.get(0)?,
                 repo: row.get(1)?,
@@ -109,6 +110,7 @@ pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
                 dependency_alerts: metrics.dependency_alerts,
                 runtime_scoped: metrics.runtime_scoped,
                 owner_scoped: metrics.owner_scoped,
+                feeds,
                 created_at: row.get(7)?,
             })
         },
@@ -118,7 +120,7 @@ pub fn history(limit: usize) -> HistoryResult<Rows<HistoryItem>> {
 pub fn get_scan(id: &str) -> HistoryResult<Option<VulnScanResult>> {
     let conn = connect()?;
     let sql = "SELECT payload FROM vuln_triage_scans WHERE id = ?1 LIMIT 1";
-    read_saved(&conn, sql, [id])
+    Ok(read_saved::<VulnScanResult>(&conn, sql, [id])?.map(VulnScanResult::with_known_feeds))
 }
 
 pub fn overview_counts() -> HistoryResult<OverviewCounts> {

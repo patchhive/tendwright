@@ -1,5 +1,7 @@
 // scoring.rs - Scoring, severity, reachability, and ranking functions for VulnTriage
 
+use crate::models::{ScoreFactor, ScorePart};
+
 pub fn code_scanning_severity(alert: &crate::github::GitHubCodeScanningAlert) -> String {
     if !alert.rule.security_severity_level.trim().is_empty() {
         alert
@@ -82,38 +84,57 @@ pub fn dependency_reachability(manifest_path: &str, scope: &str) -> &'static str
     "unknown"
 }
 
-pub fn score_code_scanning(severity: &str, reachability: &str, classifications: &[String]) -> u32 {
-    let mut score = severity_score(severity);
-    score += match reachability {
+fn part(factor: ScoreFactor, points: i32) -> ScorePart {
+    ScorePart { factor, points }
+}
+
+pub fn total(parts: &[ScorePart]) -> u32 {
+    let sum: i32 = parts.iter().map(|part| part.points).sum();
+    sum.clamp(0, 100) as u32
+}
+
+pub fn code_scanning_score(
+    severity: &str,
+    reachability: &str,
+    classifications: &[String],
+) -> Vec<ScorePart> {
+    let reach = match reachability {
         "public surface" => 20,
         "runtime path" => 12,
         "ci-only" => 4,
         "test-only" => 1,
         _ => 6,
     };
+    let mut parts = vec![
+        part(ScoreFactor::Severity, severity_score(severity)),
+        part(ScoreFactor::Reach, reach),
+    ];
     if classifications
         .iter()
         .any(|value| value.to_ascii_lowercase().contains("test"))
     {
-        score = score.saturating_sub(18);
+        parts.push(part(ScoreFactor::TestCode, -18));
     }
-    score.min(100)
+    parts
 }
 
-pub fn score_dependency_alert(
+pub fn dependency_alert_score(
     alert: &crate::github::GitHubDependabotAlert,
     severity: &str,
     reachability: &str,
-) -> u32 {
-    let mut score = severity_score(severity);
-    score += match reachability {
+) -> Vec<ScorePart> {
+    let reach = match reachability {
         "runtime dependency" => 18,
         "tooling" => 4,
         "ci-only" => 3,
         _ => 8,
     };
+    let mut parts = vec![
+        part(ScoreFactor::Severity, severity_score(severity)),
+        part(ScoreFactor::Reach, reach),
+    ];
     if let Some(epss) = alert.security_advisory.epss.as_ref() {
-        score += if epss.percentage >= 0.5 {
+        let points = if epss.percentage >= 0.5 {
             18
         } else if epss.percentage >= 0.1 {
             10
@@ -122,20 +143,23 @@ pub fn score_dependency_alert(
         } else {
             0
         };
+        parts.push(part(ScoreFactor::AttackLikelihood, points));
     }
-    if !alert
+    if !first_patched_version(alert).is_empty() {
+        parts.push(part(ScoreFactor::FixAvailable, 4));
+    }
+    parts
+}
+
+pub fn first_patched_version(alert: &crate::github::GitHubDependabotAlert) -> &str {
+    alert
         .security_vulnerability
         .first_patched_version
         .as_ref()
-        .map(|item| item.identifier.trim().is_empty())
-        .unwrap_or(true)
-    {
-        score += 4;
-    }
-    score.min(100)
+        .map_or("", |version| version.identifier.trim())
 }
 
-pub fn severity_score(severity: &str) -> u32 {
+pub fn severity_score(severity: &str) -> i32 {
     match severity.to_ascii_lowercase().as_str() {
         "critical" => 72,
         "high" => 56,

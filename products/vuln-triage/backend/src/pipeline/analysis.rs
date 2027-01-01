@@ -5,15 +5,16 @@ use uuid::Uuid;
 
 use crate::{
     github,
-    models::{VulnMetrics, VulnScanResult, VulnerabilityFinding},
+    models::{FeedState, Feeds, VulnMetrics, VulnScanResult, VulnerabilityFinding},
     state::AppState,
 };
 
 use super::{
     scoring::{
-        code_scanning_reachability, code_scanning_severity, dependabot_severity,
-        dependency_reachability, owner_hint_for_path, recommend, recommendation_rank,
-        score_code_scanning, score_dependency_alert, severity_rank,
+        code_scanning_reachability, code_scanning_score, code_scanning_severity,
+        dependabot_severity, dependency_alert_score, dependency_reachability,
+        first_patched_version, owner_hint_for_path, recommend, recommendation_rank, severity_rank,
+        total,
     },
     utils::{location_label, push_evidence},
 };
@@ -28,26 +29,38 @@ pub async fn build_scan_result(
 ) -> Result<VulnScanResult, String> {
     let mut warnings = Vec::new();
     let mut findings = Vec::new();
+    let mut feeds = Feeds {
+        code_scanning: FeedState::NotAsked,
+        dependency_alerts: FeedState::NotAsked,
+    };
 
     if include_code_scanning {
         match github::fetch_code_scanning_alerts(&state.http, repo, u32::MAX).await {
             Ok(alerts) => {
+                feeds.code_scanning = FeedState::Read;
                 findings.extend(alerts.into_iter().map(code_scanning_to_finding));
             }
-            Err(err) => warnings.push(format!(
-                "Code scanning alerts could not be read for {repo}: {err}"
-            )),
+            Err(err) => {
+                feeds.code_scanning = FeedState::Failed;
+                warnings.push(format!(
+                    "Code scanning alerts could not be read for {repo}: {err}"
+                ));
+            }
         }
     }
 
     if include_dependency_alerts {
         match github::fetch_dependabot_alerts(&state.http, repo, u32::MAX).await {
             Ok(alerts) => {
+                feeds.dependency_alerts = FeedState::Read;
                 findings.extend(alerts.into_iter().map(dependabot_to_finding));
             }
-            Err(err) => warnings.push(format!(
-                "Dependency alerts could not be read for {repo}: {err}"
-            )),
+            Err(err) => {
+                feeds.dependency_alerts = FeedState::Failed;
+                warnings.push(format!(
+                    "Dependency alerts could not be read for {repo}: {err}"
+                ));
+            }
         }
     }
 
@@ -60,7 +73,7 @@ pub async fn build_scan_result(
     });
 
     let metrics = build_metrics(&findings);
-    let summary = build_summary(repo, &metrics, &warnings, findings.first());
+    let summary = build_summary(repo, &metrics, &warnings, feeds, findings.first());
 
     Ok(VulnScanResult {
         id: Uuid::new_v4().to_string(),
@@ -70,6 +83,7 @@ pub async fn build_scan_result(
         metrics,
         findings,
         warnings,
+        feeds,
     })
 }
 
@@ -111,6 +125,7 @@ fn build_summary(
     repo: &str,
     metrics: &VulnMetrics,
     warnings: &[String],
+    feeds: Feeds,
     top: Option<&VulnerabilityFinding>,
 ) -> String {
     if metrics.tracked_findings == 0 {
@@ -156,6 +171,16 @@ fn build_summary(
             return format!(
                 "VulnTriage did not receive actionable findings from the readable feeds for `{repo}`, but one or more GitHub security feeds could not be read."
             );
+        }
+        for (state, skipped, read) in [
+            (feeds.code_scanning, "code scanning", "dependency"),
+            (feeds.dependency_alerts, "dependency", "code scanning"),
+        ] {
+            if state == FeedState::NotAsked {
+                return format!(
+                    "VulnTriage did not find open {read} alerts in `{repo}`. This scan did not read {skipped} alerts."
+                );
+            }
         }
         return format!(
             "VulnTriage did not find open security alerts worth ranking in `{repo}` right now."
@@ -207,11 +232,12 @@ fn code_scanning_to_finding(alert: github::GitHubCodeScanningAlert) -> Vulnerabi
         &alert.most_recent_instance.classifications,
     );
     let owner_hint = owner_hint_for_path(&alert.most_recent_instance.location.path);
-    let score = score_code_scanning(
+    let score_parts = code_scanning_score(
         &severity,
         reachability,
         &alert.most_recent_instance.classifications,
     );
+    let score = total(&score_parts);
     let recommendation = recommend(score, &severity);
     let title = if !alert.rule.name.trim().is_empty() {
         alert.rule.name.clone()
@@ -270,7 +296,7 @@ fn code_scanning_to_finding(alert: github::GitHubCodeScanningAlert) -> Vulnerabi
         ecosystem: String::new(),
         reachability: reachability.into(),
         next_action: format!(
-            "Inspect {} with the {} owners, validate exploitability, and decide whether to patch immediately or add a bounded mitigation.",
+            "Inspect {} with the {}, validate exploitability, and decide whether to patch immediately or add a bounded mitigation.",
             alert.most_recent_instance.location.path.trim(),
             owner_hint
         ),
@@ -279,11 +305,14 @@ fn code_scanning_to_finding(alert: github::GitHubCodeScanningAlert) -> Vulnerabi
         created_at: if !alert.updated_at.trim().is_empty() {
             alert.updated_at
         } else {
-            alert.created_at
+            alert.created_at.clone()
         },
         identifiers,
         evidence,
         references: Vec::new(),
+        score_parts,
+        opened_at: alert.created_at,
+        ..VulnerabilityFinding::default()
     }
 }
 
@@ -303,7 +332,8 @@ fn dependabot_to_finding(alert: github::GitHubDependabotAlert) -> VulnerabilityF
         dependency_reachability(&alert.dependency.manifest_path, &alert.dependency.scope)
             .to_string();
     let owner_hint = owner_hint_for_path(&alert.dependency.manifest_path);
-    let score = score_dependency_alert(&alert, &severity, &reachability);
+    let score_parts = dependency_alert_score(&alert, &severity, &reachability);
+    let score = total(&score_parts);
     let recommendation = recommend(score, &severity);
     let summary = alert.security_advisory.summary.clone();
     let title = format!(
@@ -369,6 +399,17 @@ fn dependabot_to_finding(alert: github::GitHubDependabotAlert) -> VulnerabilityF
         }
     }
 
+    let vulnerable_range = alert
+        .security_vulnerability
+        .vulnerable_version_range
+        .clone();
+    let first_patched_version = first_patched_version(&alert).to_string();
+    let attack_likelihood = alert
+        .security_advisory
+        .epss
+        .as_ref()
+        .map(|epss| epss.percentage);
+
     VulnerabilityFinding {
         key: format!("dependency-alert:{}", alert.number),
         source: "dependency_alert".into(),
@@ -388,7 +429,7 @@ fn dependabot_to_finding(alert: github::GitHubDependabotAlert) -> VulnerabilityF
         created_at: if !alert.updated_at.trim().is_empty() {
             alert.updated_at
         } else {
-            alert.created_at
+            alert.created_at.clone()
         },
         identifiers,
         evidence,
@@ -400,6 +441,11 @@ fn dependabot_to_finding(alert: github::GitHubDependabotAlert) -> VulnerabilityF
             .filter(|value| !value.trim().is_empty())
             .take(6)
             .collect(),
+        score_parts,
+        opened_at: alert.created_at,
+        vulnerable_range,
+        first_patched_version,
+        attack_likelihood,
     }
 }
 
@@ -440,12 +486,28 @@ mod tests {
             "Dependency alerts could not be read for owner/repo: GitHub GET /repos/owner/repo/dependabot/alerts -> 403 Forbidden [feature_disabled]: Dependabot alerts are disabled for this repository.".to_string(),
         ];
 
-        let summary = build_summary("owner/repo", &VulnMetrics::default(), &warnings, None);
+        let summary = build_summary(
+            "owner/repo",
+            &VulnMetrics::default(),
+            &warnings,
+            Feeds::default(),
+            None,
+        );
 
         assert!(summary.contains("one feed needs token access"));
         assert!(summary.contains("another feed is disabled"));
         assert!(summary.contains("Code scanning alerts read"));
         assert!(summary.contains("Dependabot alerts read"));
         assert!(summary.contains("owner/repo"));
+    }
+
+    #[test]
+    fn a_feed_that_was_switched_off_is_not_reported_as_clean() {
+        let feeds = Feeds {
+            code_scanning: FeedState::NotAsked,
+            dependency_alerts: FeedState::Read,
+        };
+        let summary = build_summary("owner/repo", &VulnMetrics::default(), &[], feeds, None);
+        assert!(summary.contains("did not read code scanning alerts"));
     }
 }

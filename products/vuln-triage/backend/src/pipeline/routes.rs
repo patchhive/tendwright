@@ -197,6 +197,12 @@ pub async fn scan_github_findings(
             "Repository must be in owner/name format.",
         ));
     }
+    if !request.include_code_scanning && !request.include_dependency_alerts {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "Turn on code scanning alerts, Dependabot alerts or both.",
+        ));
+    }
     let decision = db::repository_allowed(repo)
         .map_err(|error| api_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     if !decision.allowed {

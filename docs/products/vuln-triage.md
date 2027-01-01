@@ -22,7 +22,7 @@ VulnTriage is an opinionated, read-only security triage product. It normalises a
 1. **Read** code scanning alerts and Dependabot dependency alerts for a target repository.
 2. **Normalise** findings into a common schema with severity, reachability, and ownership hints.
 3. **Rank** each finding into one of three action buckets:
-   - **Fix now** — critical/high severity or composite score ≥ 70.
+   - **Fix now** — critical severity or composite score ≥ 70.
    - **Plan next** — composite score ≥ 42.
    - **Watch** — everything else.
 4. **Highlight** the most likely owner and most useful next step for each finding.
@@ -131,7 +131,7 @@ the final parity audit:
 - API-key bootstrap/login, theme persistence, backend health, database status,
   startup checks, and GitHub-readiness guidance
 - directed repository scans with independent code-scanning and Dependabot
-  toggles
+  toggles. A scan with both switched off is refused
 - scan warnings with actionable security-permission guidance
 - fix-now, plan-next, watch, runtime-scope, owner, severity, and status evidence
 - package/manifest-level dependency remediation groups with individual alert
@@ -141,8 +141,21 @@ the final parity audit:
   history load, finding detail, identifiers, evidence, and external
   GitHub/advisory references
 - copyable Markdown scan summaries
-- progressive six-item queue display, dashboard filtering/sorting, locally
-  saved views, and filterable activity timelines
+- progressive six-item queue display, dashboard filtering/sorting, and locally
+  saved views
+
+What only this page shows:
+
+- a map of every problem: higher is more urgent, and further left is closer to
+  the outside world. One lock stands for all alerts that one update can clear
+- how the score of a problem was made, step by step
+- the updates that are ready, with the most helpful ones first
+- what is new, gone or moved since the scan before. It compares only feeds that
+  both scans read
+- the state of each feed: read, could not be read, switched off or unknown
+
+The earlier page had an activity timeline. It was made up from the fields of one
+alert, so it is gone until real events are saved.
 
 The old radar decoration and dedicated Setup wizard were intentionally not
 retained. Setup is covered by shared authentication/readiness surfaces, and the
@@ -210,7 +223,7 @@ main.rs (router + startup)
    - **Classification penalty** (code scanning): test-classified findings lose 18 points.
    - **EPSS bonus** (dependabot): ≥50% → +18, ≥10% → +10, ≥1% → +5.
    - **Patch availability bonus** (dependabot): known patched version → +4.
-   - **Recommendation**: score ≥ 70 or critical/high → `fix_now`; score ≥ 42 → `plan_next`; else `watch`.
+   - **Recommendation**: score ≥ 70 or critical → `fix_now`; score ≥ 42 → `plan_next`; else `watch`.
    - **Sort order**: recommendation rank (fix_now=3 > plan_next=2 > watch=1) → descending score → descending severity → ascending title.
 
 4. **Metric Aggregation** — `VulnMetrics` tallies code scanning vs dependency counts, bucket counts, runtime-scoped findings (classification in `["public surface", "runtime path", "runtime dependency"]`), and owner-scoped findings (owner_hint != "repo maintainers"). The runtime-scoped count is a prioritization heuristic, not a verified exploit-reachability claim.
@@ -287,7 +300,7 @@ All authenticated endpoints require either `X-API-Key` (prefix `vuln-triage-`) o
       "source": "code_scanning",
       "recommendation": "fix_now",
       "severity": "high",
-      "score": 88,
+      "score": 76,
       "title": "SQL injection",
       "summary": "User-controlled data is concatenated into a SQL query...",
       "owner_hint": "backend owners",
@@ -305,12 +318,28 @@ All authenticated endpoints require either `X-API-Key` (prefix `vuln-triage-`) o
         "User input flows unsanitised into database query",
         "Observed on refs/heads/main"
       ],
-      "references": []
+      "references": [],
+      "score_parts": [
+        { "factor": "severity", "points": 56 },
+        { "factor": "reach", "points": 20 }
+      ],
+      "opened_at": "2024-12-01T00:00:00Z",
+      "vulnerable_range": "",
+      "first_patched_version": "",
+      "attack_likelihood": null
     }
   ],
-  "warnings": []
+  "warnings": [],
+  "feeds": { "code_scanning": "read", "dependency_alerts": "read" }
 }
 ```
+
+`score_parts` add up to the score, which stays within 0 and 100. The factors are
+`severity`, `reach`, `test_code`, `attack_likelihood` and `fix_available`. `opened_at` is when
+GitHub opened the alert, and `created_at` is its last change. `attack_likelihood` is the EPSS
+estimate from 0 to 1. Each feed is `read`, `failed`, `not_asked` or `unknown`. Scans from before
+these fields were saved have empty values, and a feed is `unknown` unless the scan still shows
+what happened to it.
 
 **`HistoryItem`** (from `GET /history`):
 ```json
@@ -368,7 +397,7 @@ All authenticated endpoints require either `X-API-Key` (prefix `vuln-triage-`) o
 
 | HTTP Status | Condition |
 |---|---|
-| `400 Bad Request` | Invalid repo format (not `owner/name`) |
+| `400 Bad Request` | Invalid repo format (not `owner/name`), or both feeds switched off |
 | `401 Unauthorized` | Missing or invalid API key / service token |
 | `403 Forbidden` | Service-token generation/rotation not allowed from current origin |
 | `404 Not Found` | Scan ID not found in history |
