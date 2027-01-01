@@ -94,7 +94,7 @@ export const SCENARIOS = [
   },
   {
     name: "a second approval while RepoReaper is busy",
-    setup: { ...two, aiDelay: 3000 },
+    setup: { ...two, aiWaits: true },
     async act(world) {
       await world.mandate();
       const { items } = await world.discover();
@@ -105,6 +105,7 @@ export const SCENARIOS = [
       await world.dispatch(second);
       const { lifecycle } = await world.item(second.id);
       assert.equal(lifecycle.retryable, true, "work that never ran must get another turn");
+      await world.github({ world: { aiWaits: false } });
       await running;
     },
     today: { ...shipped, work: [...shipped.work, "beta/tool issue:8: blocked"] },
@@ -185,13 +186,13 @@ export const SCENARIOS = [
   },
   {
     name: "an issue that is closed while the patch is written",
-    setup: { ...calc, aiDelay: 3000 },
+    setup: { ...calc, aiWaits: true },
     async act(world) {
       await world.mandate();
       const { items: [item] } = await world.discover();
       await world.grant(item);
       const { running } = await dispatchUntil(world, item, PATCH);
-      await world.github({ world: { closed: [7] } });
+      await world.github({ world: { closed: [7], aiWaits: false } });
       await running;
     },
     today: { ...nothing, work: ["acme/calc issue:7: blocked"], attempts: ["acme/calc #7: issue_closed"] },
@@ -278,7 +279,7 @@ export const SCENARIOS = [
   },
   {
     name: "a crash while the patch is written",
-    setup: { ...calc, aiDelay: 60_000 },
+    setup: { ...calc, aiWaits: true },
     async act(world) {
       await world.mandate();
       const { items: [item] } = await world.discover();
