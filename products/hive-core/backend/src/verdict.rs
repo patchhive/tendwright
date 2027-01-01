@@ -79,6 +79,9 @@ pub fn of_ending(end: &Value) -> Verdict {
     match status {
         "done" | "partial" | "no_candidates" => Verdict::new(DISPATCHED, ""),
         "busy" | "refused" | "held" | "stale" | "skipped" => Verdict::new(REFUSED, reason),
+        // A person ended it early. It counts if something came of it, and is not tried again.
+        "cancelled" if end["total_fixed"].as_u64() > Some(0) => Verdict::new(DISPATCHED, ""),
+        "cancelled" => Verdict::new(REFUSED, reason),
         "failed" | "interrupted" => Verdict::new(FAILED, reason),
         "uncertain" => Verdict::new(UNCERTAIN, reason),
         _ => Verdict::new(
@@ -262,6 +265,13 @@ mod tests {
             ("run", end("skipped", 0, false), REFUSED, "blocked", Some(3)),
             ("run", end("held", 0, false), REFUSED, "blocked", Some(3)),
             ("run", end("stale", 0, false), REFUSED, "abandoned", Some(3)),
+            (
+                "run",
+                end("cancelled", 0, false),
+                REFUSED,
+                "blocked",
+                Some(3),
+            ),
             (
                 "run",
                 end("splendid", 0, false),

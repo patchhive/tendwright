@@ -48,7 +48,9 @@ POST   /schedules/:name/run
 
 `@patchhivehq/ui` provides `ProductScheduleManager` for the corresponding
 operator surface: save current inputs, load them, pause or enable the schedule,
-run now, inspect the next/last run, and delete it.
+run now, inspect the next/last run, and delete it. Honeycomb pages use `SchedulePanel` for the
+same work. RepoReaper has two of them, so a schedule that writes is never listed with one that
+only looks.
 
 Full Controls tabs use the shared `ProductControlsLayout`,
 `ProductControlsPair`, `ProductControlSection`, control field/button/title

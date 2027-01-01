@@ -141,7 +141,7 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `phase` | `{"phase":"scan"}` | Start |
 | `log` | `{"msg":"...","type":"info\|success\|warn\|error"}` | Any |
 | `agent_status` | `{"agent_id":"...","status":"idle\|working","task":"..."}` | Any |
-| `agent_log` | `{"agent_id":"...","agent":"...","role":"...","msg":"...","type":"...","ts":"..."}` | Any |
+| `agent_log` | `{"agent_id":"...","agent":"...","role":"...","msg":"...","type":"...","ts":"...","issue":{"id":"...","repo":"...","number":1}}`. `issue` is there once an agent works on one | Any |
 | `repos` | `{"repos":[{"id":...,"full_name":"...","stars":...,...}]}` | Scan |
 | `issues` | `{"issues":[...]}` | Scan/Triage |
 | `issue_assign` | `{"id":...,"score":...,"reaper":"...","judge":"...","smith":"...","gatekeeper":"..."}` | Fix |
@@ -149,7 +149,8 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `issue_result` | `{"id":...,"status":"fixed\|skipped\|rejected\|error","pr":{...}}` | Fix |
 | `cost_update` | `{"run_cost":...,"lifetime_cost":...}` | Fix |
 | `error` | `{"msg":"..."}` | Any |
-| `run_started` | `{"run_id":"..."}` | Start |
+| `run_started` | `{"run_id":"...","settings":{...}}`, the settings that the run keeps to its end | Start |
+| `failguard_lesson` | `{"issue":{...},"candidate_id":"...","title":"...","lesson":"...","status":"...","message":"..."}` | Smith rejection, with RepoMemory connected |
 | `done` | `{"status":"...","reason":"...","retry":false,"total_fixed":...,"total_attempted":...,"run_id":"...","cost":...}` | Always last |
 
 A stream that ends without `done` was cut off. A caller that sent its own id in the header
@@ -164,7 +165,8 @@ A second run with the same id does not start.
 | `no_candidates` | No open issue matched |
 | `failed` | It tried and did not manage, or GitHub could not be read |
 | `skipped` | Rules stopped every attempt, for example the release review or a pull request limit |
-| `interrupted` | RepoReaper was stopped during the run, and no pull request came of it. Only `ending` has this status |
+| `cancelled` | Somebody stopped the run. Pull requests that it opened before that stay, and are counted in the answer |
+| `interrupted` | RepoReaper itself went down during the run, and no pull request came of it. Only `ending` has this status |
 | `uncertain` | GitHub did not say if it opened a pull request. RepoReaper keeps asking for 7 days, and then changes `ending` |
 | `held` | Issues matched, and none qualified. `reason` says why |
 | `stale` | The issue in `target_issue` is closed or gone |
@@ -172,6 +174,17 @@ A second run with the same id does not start.
 | `busy` | Another run is going on. It has no `run_id` |
 
 `retry` is `true` when the same request may work later.
+
+`POST /runs/{run_id}/stop` stops the run that is going on. It answers 202 at once. The run then
+ends after the step it is in: no new issue starts, no further AI call is made, and nothing more is
+published. A pull request that is being opened at that moment still opens and is recorded. If that
+run is not going on, the answer is 409.
+
+`GET /runs/{run_id}/live` follows the run that is going on. It sends every event from the run's
+start and then the rest as it happens, so a page that was reloaded or opened late shows the same as
+one that was there. If that run is not going on, the answer is 404. Events are kept in memory only
+while the run lasts. `active_run` in `/health` has the id, and says if it is a dry run and if it is
+being stopped. A caller that goes away does not stop a run.
 
 ### Lost pull requests
 
@@ -247,7 +260,7 @@ Run history keeps these modes visible:
 - **Sandboxed execution**: Docker sandbox with `--network none`, `--cap-drop ALL`, `--pids-limit 256`, `--memory 2g`, `--cpus 2`
 - **Host execution**: requires two env vars (`REAPER_ENABLE_UNTRUSTED_TESTS=true` + `REAPER_ALLOW_HOST_TESTS=true`)
 - **Test timeout**: configurable via `REAPER_TEST_TIMEOUT_SECONDS` (default: 600s)
-- **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work.
+- **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work. A Dry Stalk keeps to the same budget.
 - **Concurrency limiting**: Semaphore-based; configurable per run
 - **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
@@ -330,28 +343,36 @@ posture, cooldown clearing, and the complete preset lifecycle.
 
 ### Specialist workflow and safety matrix
 
-RepoReaper's canonical frontend preserves every operator workflow below. The tabs are intentionally
-short so the specialist header remains usable without horizontally scrolling
-at ordinary desktop widths.
+RepoReaper's page is built from the shared Honeycomb parts and keeps every operator workflow
+below. The sections are in the sidebar.
 
-| Surface | Acceptance boundary |
-|---------|---------------------|
-| **Mission** | Explicit Target repo / Autonomous discovery mode, complete bounded inputs, preflight readiness, live SSE phase/agent/cost/issue evidence, stop reasons, and PR result links |
-| **Dry Stalk** | Same explicit target modes and filters as Mission, clear no-write boundary, live evidence, saved result, and prompt/report preview |
-| **History** | Search/filter/sort/saved views, progressive complete evidence, per-attempt stop point, copyable artifacts, rejected patches, and lifetime/run cost without losing persisted records |
-| **PRs** | State, merge/review status, source run, repository, opened/checked timestamps, direct links, and honest write/poll diagnostics |
-| **Squad** | Add/edit/remove all roles, encrypted secret behavior, provider/model refresh and test errors, starter team, save/load/delete presets, live statuses/logs, and cooldown clearing |
-| **Controls** | Shared controls hierarchy, separate `run` and `dry_run` schedules, explicit target mode, run-now/load/pause/delete, repository-policy precedence, watch-mode state, and webhook guidance |
-| **Checks** | Typed checks with actionable names, warnings visible, GitHub read/write claims distinguished, database path, auth state, worker capacity, validation states, and HiveCore/RepoMemory availability |
+| Section | What it holds |
+|---------|---------------|
+| **Mission control** | The five roles with who is working, and on which issue, the candidate queue with scores, the live log, GitHub calls left, and **Stop mission**. Picking a candidate filters the log to its journey, from its score to its result. The settings and the spending of the run that goes on are apart from the settings of the next one. A run ends with a summary: what was fixed, the pull requests, the cost and the FailGuard lessons, which link to RepoMemory inside Tendwright. A launch is reviewed in a dialog first, which names what may be written |
+| **Dry Stalk** | The same page for a run that never writes, with the Scout report. It has a neutral color, dashed borders and no launch dialog, so that nobody takes it for a mission |
+| **History** | Runs with search, filters, order and saved views, each run's attempts, steps, patch and totals, rejected patches, and outcomes per agent |
+| **Pull requests** | Open, merged, closed and tracked pull requests, their review state, and a new look at one or all of them |
+| **Squad** | Agents, a starter team, saved squads, provider and model search and test, and resting providers |
+| **Controls** | Mission and Dry Stalk schedules, kept apart, repository lists, watch mode, the service token and server settings |
+| **Checks** | Startup checks, GitHub write access, workers, lifetime cost, and the state of the server |
 
-The canonical header therefore uses **Mission**, **Dry Stalk**, **History**, **PRs**,
-**Squad**, **Controls**, and **Checks**. Intake is part of Mission and Dry Stalk;
-RepoReaper does not need a duplicate Sources tab.
+`?tab=` opens a section and `?run=` opens a run, so both can be linked. The sections are
+`mission`, `dry`, `history`, `prs`, `squad`, `controls` and `checks`. A page that opens while
+any run is going on, whoever started it, shows that run from its first event. The repository
+selector in the top bar narrows History and Pull requests. Intake is part of Mission control and
+Dry Stalk, so there is no Sources section.
 
 RepoReaper's Squad picker enables **Agent-ready only** by default. It uses
 provider capability metadata when available and remains independent from the
 optional **Free only** price filter. Manual model entry always remains usable
 as an explicit operator override.
+
+An issue has one score, which the Scout gives it before anything else and which
+alone decides whether a mission may work on it. The Scout report only names
+issues by repository and number. The server adds their titles and scores, leaves
+out issues that the run did not find, and turns advice to attempt an issue that
+is not eligible into `held`. The page shows reports from earlier versions, where
+the AI wrote a second score, with the scores of the queue.
 
 Dry Stalk validates Scout summaries against a typed report contract. A malformed
 or truncated response gets one bounded repair request; if that also fails, the
@@ -547,6 +568,7 @@ backend/src/
 ├── git_ops.rs               # Git operations (clone, branch, commit, push, apply_patch, run_tests)
 ├── agents.rs                # AI agent coordination (score, select_files, generate_patch, smith, retry)
 ├── ai_local.rs              # PatchHive AI local gateway client
+├── active_run.rs            # The one run that is going on: claim, stop, and follow
 ├── startup.rs               # Config validation and health checks
 ├── state.rs                 # AppState, AgentConfig, AgentStats types
 ├── fix_worker.rs            # Fix worker module (re-exports)
@@ -621,11 +643,12 @@ Agents are configured via the `/agents` API endpoint. Each agent has:
 All long-running operations (run, dry-run) use **Server-Sent Events**:
 
 ```
-GET /run          → text/event-stream
-GET /dry-run      → text/event-stream
+POST /run                   → text/event-stream
+POST /dry-run               → text/event-stream
+GET  /runs/{run_id}/live    → text/event-stream
 ```
 
-The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` with a `KeepAlive` every 15s. The client receives real-time `agent_log`, `agent_status`, `repos`, `issues`, `issue_result`, `cost_update`, and `done` events.
+The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` with a `KeepAlive` every 15s. The client receives real-time `agent_log`, `agent_status`, `repos`, `issues`, `issue_result`, `failguard_lesson`, `cost_update`, and `done` events.
 
 ### Database (SQLite)
 
@@ -669,7 +692,7 @@ On boot, `startup::validate_config` runs:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/health` | Health check (returns version, agent count, run status, DB status, config errors) |
+| `GET` | `/health` | Health check (returns version, agent count, the run that is going on, DB status, config errors) |
 | `GET` | `/startup/checks` | Startup check results |
 | `GET` | `/capabilities` | Product capabilities contract (for HiveCore) |
 | `GET` | `/review-rules` | Rules, defaults and rule packs of the built-in review |
@@ -683,6 +706,8 @@ On boot, `startup::validate_config` runs:
 |--------|------|-------------|
 | `POST` | `/run` | Start a full autonomous hunt (SSE stream) |
 | `POST` | `/dry-run` | Dry run — discover & score only, no patches (SSE stream) |
+| `POST` | `/runs/{run_id}/stop` | Stop the run that is going on |
+| `GET` | `/runs/{run_id}/live` | Follow the run that is going on, from its first event (SSE stream) |
 | `POST` | `/maintainer-engagements/follow-up` | Apply one exact approval-gated change request to an owned draft PR |
 | `POST` | `/maintainer-engagements/reply` | Post one exact approval-gated attributed reply on an owned PR |
 

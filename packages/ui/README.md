@@ -23,6 +23,9 @@ import "@patchhivehq/ui/styles.css";
 | `AppFrame`, `Sidebar` | The sidebar in its four forms, with the page beside it |
 | `Hero`, `Wave` | The box at the top, with the wave in the product's accent |
 | `StatTiles`, `Panel`, `PanelHead`, `PanelTabs`, `Row`, `State`, `Dialog` | The pieces of a page |
+| `Facts`, `CopyButton` | A list of figures with their names, and a button that copies text |
+| `SchedulePanel` | Schedules for one kind of run: list, add, change, pause, run now and delete |
+| `StartupPanel` | The startup checks, with unused optional connections folded away |
 | `RepositoryPicker` | The repository selector for the top bar |
 | `ListControls`, `SearchField`, `RunField` | Search, filters and form fields |
 | `ProductIcon` | A product's own drawing |

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@patchhivehq/ui/styles.css";
+@import "./reaper.css";
 @source "./";
 @source "../../../../packages/ui/src";
 @custom-variant dark (&:is(.dark, .dark *));

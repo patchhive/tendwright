@@ -1,5 +1,5 @@
-import { useLayoutEffect, useId, useRef } from "react";
-import { X } from "lucide-react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
+import { Check, Copy, X } from "lucide-react";
 import { Wave } from "./wave.jsx";
 
 /** The box at the top of a page, with the wave. `aside` sits on the wave. */
@@ -78,6 +78,25 @@ export function Row({ detail, end, href, mark, onClick, title, ...props }) {
       {end}
     </Tag>
   );
+}
+
+/** Names and values. A missing value is unknown, and is never shown as zero. */
+export function Facts({ facts }) {
+  return <dl className="comb-facts">{facts.filter(Boolean).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "Unknown"}</dd></div>)}</dl>;
+}
+
+export function CopyButton({ content, label, onError }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onError?.("The browser did not allow copying.");
+    }
+  }
+  return <button className="comb-button" data-small disabled={!content} onClick={copy} type="button">{copied ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />}{copied ? "Copied" : label}</button>;
 }
 
 export function EmptyNote({ children }) {

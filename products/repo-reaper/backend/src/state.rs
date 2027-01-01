@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::{atomic::AtomicBool, Arc};
 use tokio::sync::{RwLock, Semaphore};
 
+use crate::active_run::ActiveRun;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentConfig {
     pub id: String,
@@ -38,7 +40,7 @@ pub type AgentMap = Arc<RwLock<HashMap<String, AgentConfig>>>;
 #[derive(Clone)]
 pub struct AppState {
     pub agents: AgentMap,
-    pub run_active: Arc<AtomicBool>,
+    pub active_run: Arc<ActiveRun>,
     pub watch_mode: Arc<AtomicBool>,
     pub process_worker_semaphore: Arc<Semaphore>,
     pub process_worker_limit: usize,
@@ -58,7 +60,7 @@ impl AppState {
         let process_worker_limit = process_worker_limit();
         Self {
             agents: Arc::new(RwLock::new(HashMap::new())),
-            run_active: Arc::new(AtomicBool::new(false)),
+            active_run: Arc::default(),
             watch_mode: Arc::new(AtomicBool::new(false)),
             process_worker_semaphore: Arc::new(Semaphore::new(process_worker_limit)),
             process_worker_limit,

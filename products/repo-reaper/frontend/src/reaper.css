@@ -1,0 +1,112 @@
+/* RepoReaper's own views: the five roles, the queue with its scores, and a run's record. */
+.reaper-pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 0; padding: 0; overflow: hidden; border: 1px solid var(--surface-border); border-radius: 16px; background: var(--surface); list-style: none; }
+.reaper-pipeline li { position: relative; display: grid; }
+.reaper-pipeline li + li { border-left: 1px solid var(--surface-border); }
+.reaper-pipeline button { display: flex; align-items: center; gap: 14px; min-height: 92px; padding: 14px 20px; border: 0; background: none; color: var(--text-mute); text-align: left; }
+.reaper-pipeline button:hover { background: var(--surface-dim); }
+.reaper-pipeline button:focus-visible { outline-offset: -3px; }
+.reaper-pipeline b { display: block; color: var(--text-strong); font-size: 16px; font-weight: 650; }
+.reaper-pipeline small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; }
+.reaper-pipeline [data-off] .comb-row-mark { background: var(--surface-dim); color: var(--text-dim); }
+.reaper-pipeline [data-working] small { color: var(--tone-run); font-weight: 600; }
+.reaper-pipeline [data-working]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--tone-run); }
+@media (prefers-reduced-motion: no-preference) {
+  .reaper-active > i { animation: reaper-work 1.8s ease-in-out infinite; }
+  .reaper-pipeline [data-working]::after { animation: reaper-work 1.8s ease-in-out infinite; }
+  @keyframes reaper-work { 50% { opacity: .35; } }
+}
+
+/* A dry run has no accent and a dashed edge, so that it never looks like a mission. */
+.comb-main[data-dry] { --accent: var(--tone-neutral); --kicker: var(--tone-neutral); }
+.comb-main[data-dry] :is(.comb-hero, .reaper-pipeline) { border-style: dashed; border-color: var(--text-dim); }
+.reaper-dry-run { border: 1px solid var(--text-strong); background: transparent; }
+.comb-kicker .comb-state { margin-left: 6px; font-family: Inter, system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+
+.reaper-score { display: grid; flex: none; grid-template-columns: 26px 52px; align-items: center; gap: 8px; width: 86px; color: var(--text-mute); font-size: 13px; }
+.reaper-score:not([data-tone]) { display: block; }
+.reaper-score b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.reaper-score > i { height: 5px; overflow: hidden; border-radius: 3px; background: var(--surface-border); }
+.reaper-score > i > i { display: block; height: 100%; background: var(--tone); }
+.reaper-issue > .comb-state { width: 112px; white-space: normal; }
+.reaper-issue > svg { flex: none; color: var(--text-dim); }
+.reaper-issue[aria-pressed="true"] { width: calc(100% + 24px); margin-inline: -12px; padding-inline: 16px; background: var(--surface-dim); box-shadow: inset 3px 0 0 var(--accent); }
+.reaper-issue[aria-pressed="true"] > svg { color: var(--accent); }
+.reaper-log { scroll-margin: 90px 0 20px; }
+.reaper-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 8px; padding: 14px 16px; border-left: 3px solid var(--accent); border-radius: 4px 10px 10px 4px; background: var(--surface-dim); }
+.reaper-picked > div { flex: 1 1 240px; }
+.reaper-picked b { color: var(--text-strong); font-size: 15px; overflow-wrap: anywhere; }
+.reaper-task { display: block; }
+
+/* The run that goes on has an edge and a tint. What the next one gets is plain and dashed. */
+.reaper-now { border-color: var(--tone-run); box-shadow: inset 0 3px 0 var(--tone-run); }
+.reaper-next[data-waiting] { border-style: dashed; background: transparent; }
+.reaper-next[data-waiting] dd { color: var(--text-mute); font-weight: 500; }
+.reaper-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 24px; margin: 0 0 12px; }
+.reaper-numbers dt { color: var(--text-mute); font-size: 13px; }
+.reaper-numbers dd { margin: 2px 0 0; color: var(--text-strong); font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.reaper-learned { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--surface-border); }
+.reaper-lessons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.reaper-lessons li { display: grid; align-content: start; justify-items: start; gap: 8px; padding: 16px; border: 1px solid var(--surface-border); border-radius: 12px; background: var(--surface-dim); font-size: 14px; line-height: 1.55; }
+.reaper-lessons li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; width: 100%; }
+.reaper-lessons b { color: var(--text-strong); overflow-wrap: anywhere; }
+
+.reaper-scope { display: grid; gap: 12px; margin: 0; padding-bottom: 16px; font-size: 14px; }
+.reaper-scope > div { display: flex; justify-content: space-between; gap: 16px; }
+.reaper-scope dt { color: var(--text-mute); }
+.reaper-scope dd { margin: 0; color: var(--text-strong); font-weight: 650; text-align: right; overflow-wrap: anywhere; }
+.reaper-spend { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; padding-top: 16px; border-top: 1px solid var(--surface-border); color: var(--text-mute); font-size: 14px; }
+.reaper-spend b { color: var(--text-strong); font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.reaper-spend progress { grid-column: 1 / -1; width: 100%; height: 6px; overflow: hidden; border: 0; border-radius: 3px; appearance: none; background: var(--surface-border); }
+.reaper-spend progress::-webkit-progress-bar { background: var(--surface-border); }
+.reaper-spend progress::-webkit-progress-value { background: var(--accent); }
+.reaper-spend progress::-moz-progress-bar { background: var(--accent); }
+
+.reaper-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.reaper-blockers { display: grid; gap: 10px; }
+.reaper-blockers p { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.reaper-after { margin-top: 14px !important; }
+.reaper-problem, .comb-fine:has(+ .comb-facts) { padding-bottom: 12px; }
+.reaper-board .comb-controls .comb-search { flex-basis: 120px; }
+.reaper-active { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 12px; border: 1px solid var(--surface-border); border-radius: 999px; background: var(--surface); color: var(--text-strong); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reaper-active:hover { border-color: var(--tone-good); }
+.reaper-active > i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--tone-good); }
+.reaper-active > span { font-weight: 650; }
+.reaper-active > b { color: var(--text-mute); font-weight: 500; }
+.reaper-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 8px 0 14px; }
+.reaper-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 20px; }
+.reaper-inline { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 14px; }
+.reaper-inline input { flex: 1 1 180px; }
+.reaper-inline select { flex: 0 1 140px; }
+.reaper-inline input, .reaper-inline select { width: auto; }
+
+.reaper-attempt { display: grid; gap: 8px; padding: 16px 4px; border-top: 1px solid var(--surface-border); font-size: 14px; line-height: 1.55; }
+.reaper-attempt > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
+.reaper-attempt h3 { overflow-wrap: anywhere; }
+.reaper-report { display: grid; gap: 16px; font-size: 14px; line-height: 1.6; }
+.reaper-states { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.comb-main details > summary, .comb-dialog details > summary { cursor: pointer; }
+.comb-panel > details > summary { font-size: 14px; }
+.reaper-attempt summary, .reaper-report summary, .comb-panel > details > summary { color: var(--text-strong); font-weight: 600; }
+.reaper-timeline { display: grid; gap: 0; max-height: 720px; margin: 0; padding: 0 0 0 6px; overflow-y: auto; list-style: none; }
+.reaper-timeline li { position: relative; padding: 0 0 18px 20px; border-left: 1px solid var(--surface-border); }
+.reaper-timeline li::before { content: ""; position: absolute; top: 6px; left: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--tone, var(--accent)); }
+.reaper-timeline b { display: block; color: var(--text-strong); font-size: 14px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; }
+.reaper-timeline small { color: var(--text-mute); font-size: 13px; }
+
+@media (max-width: 1100px) {
+  .reaper-pipeline button { flex-direction: column; align-items: start; gap: 10px; padding: 14px; }
+}
+@media (max-width: 760px) {
+  /* While a run goes on, a narrow header has room for that and not for GitHub's state too. */
+  .comb-target:has(.reaper-active) { display: flex; flex: 1; min-width: 0; justify-content: flex-end; }
+  .comb-target:has(.reaper-active) + .comb-pill, .reaper-active > span { display: none; }
+  .reaper-active { gap: 6px; min-width: 0; padding: 4px 9px; }
+  .comb-repository:has(+ .comb-target .reaper-active) { max-width: 36vw; }
+  .reaper-active > b { overflow: hidden; color: var(--text-strong); text-overflow: ellipsis; }
+  .reaper-pipeline { grid-template-columns: minmax(0, 1fr); }
+  .reaper-pipeline li + li { border-top: 1px solid var(--surface-border); border-left: 0; }
+  .reaper-pipeline button { flex-direction: row; align-items: center; min-height: 62px; padding: 10px 14px; }
+  .reaper-issue { flex-wrap: wrap; row-gap: 6px; }
+  .reaper-issue > .comb-row-text { flex-basis: 100%; }
+  .reaper-issue > .comb-state { flex: 1; width: auto; }
+}

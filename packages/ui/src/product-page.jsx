@@ -136,20 +136,26 @@ function HistorySection({ app, config }) {
   );
 }
 
+/** Alone, a product keeps the others out of sight until someone asks. */
+export function StartupPanel({ checks, loading, onRefresh }) {
+  const unconnected = IN_TENDWRIGHT ? [] : checks.filter((check) => check.code === "optional_connection");
+  return (
+    <Panel>
+      <PanelHead note="What the server checked when it started, or when its settings last changed" title="Startup checks">
+        <button className="comb-button" data-small disabled={loading} onClick={onRefresh} type="button">{loading ? "Refreshing…" : "Refresh"}</button>
+      </PanelHead>
+      <StartupCheckList checks={checks.filter((check) => !unconnected.includes(check))} />
+      {unconnected.length ? <details className="comb-more-checks"><summary>Optional connections not in use ({unconnected.length})</summary><StartupCheckList checks={unconnected} /></details> : null}
+    </Panel>
+  );
+}
+
 function ChecksSection({ app, config }) {
   const { ChecksDetails } = config;
   const { health } = app;
-  // Alone, a product keeps the others out of sight until someone asks.
-  const unconnected = IN_TENDWRIGHT ? [] : app.checks.filter((check) => check.code === "optional_connection");
   return (
     <div className="comb-split">
-      <Panel>
-        <PanelHead note="What the server checked when it started, or when its settings last changed" title="Startup checks">
-          <button className="comb-button" data-small disabled={app.loading} onClick={() => app.refresh(false)} type="button">{app.loading ? "Refreshing…" : "Refresh"}</button>
-        </PanelHead>
-        <StartupCheckList checks={app.checks.filter((check) => !unconnected.includes(check))} />
-        {unconnected.length ? <details className="comb-more-checks"><summary>Optional connections not in use ({unconnected.length})</summary><StartupCheckList checks={unconnected} /></details> : null}
-      </Panel>
+      <StartupPanel checks={app.checks} loading={app.loading} onRefresh={() => app.refresh(false)} />
       <div className="comb-stack">
         <Panel>
           <PanelHead title="Server"><State tone={health.status === "ok" ? "good" : health.status ? "warn" : "neutral"}>{health.status || "unknown"}</State></PanelHead>
@@ -185,7 +191,7 @@ function SettingsSection({ app, config, onRun }) {
 }
 
 /** How many of this product's own runs failed in the last day. */
-function useFailedRuns(apiBase, fetcher, result) {
+export function useFailedRuns(apiBase, fetcher, result) {
   const [failed, setFailed] = useState(0);
   useEffect(() => {
     if (IN_TENDWRIGHT) return;

@@ -1,3 +1,4 @@
+pub mod active_run;
 pub mod agents;
 pub mod ai_local;
 patchhive_product_core::define_api_key_auth_module! {
@@ -228,6 +229,8 @@ pub fn router() -> Router {
         .route("/capabilities", get(capabilities))
         .route("/run", post(pipeline::run))
         .route("/dry-run", post(pipeline::dry_run))
+        .route("/runs/{run_id}/stop", post(active_run::stop_run))
+        .route("/runs/{run_id}/live", get(active_run::follow_run))
         .merge(routes::config::router())
         .merge(routes::history::router())
         .merge(routes::engagement::router())
@@ -329,7 +332,8 @@ async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
         "product": "RepoReaper by PatchHive",
         "bot": std::env::var("BOT_GITHUB_USER").unwrap_or_else(|_| "(not set)".into()),
         "agents": agents_count,
-        "run_active": state.run_active.load(std::sync::atomic::Ordering::SeqCst),
+        "run_active": state.active_run.is_active(),
+        "active_run": state.active_run.describe(),
         "worker_capacity": {
             "limit": state.process_worker_limit,
             "available": worker_capacity_available,

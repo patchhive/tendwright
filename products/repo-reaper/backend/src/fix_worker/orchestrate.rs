@@ -28,7 +28,7 @@ use super::memory::{submit_smith_rejection_candidate, SmithRejectionCandidateInp
 use super::patch::{
     apply_patch_with_self_heal, publish_pull_request, PatchSelfHealInput, PullRequestPublishInput,
 };
-use super::sse::{alog, astatus, sse_ev};
+use super::sse::{alog, astatus, on_issue, sse_ev};
 use super::types::{
     build_attempt_target, build_issue_scope, cancelled, cfg, cleanup_work_path, pick_fix_agents,
     AttemptFinisher, FixIssueJob, IssueScope, SmithReviewOutcome,
@@ -59,6 +59,25 @@ fn artifact(
             "could not persist run artifact: {error:#}"
         );
     }
+}
+
+/// What FailGuard learned from a rejected patch. RepoMemory keeps the lesson itself, and a person
+/// decides there what comes of it.
+fn failguard_lesson(
+    issue: &serde_json::Value,
+    answer: &patchhive_product_core::repo_memory::FailGuardCandidateResponse,
+) -> serde_json::Value {
+    let candidate = &answer.candidate;
+    json!({
+        "issue": { "id": issue["id"], "repo": issue["repo"], "number": issue["number"] },
+        "candidate_id": candidate["id"],
+        "title": candidate["title"],
+        "lesson": candidate["lesson"],
+        "prevention": candidate["prevention"],
+        "status": candidate["status"],
+        "occurrence_count": candidate["occurrence_count"],
+        "message": answer.message,
+    })
 }
 
 fn compact_no_change_detail(test: &crate::git_ops::TestResult) -> String {
@@ -257,6 +276,11 @@ enum Covered {
 }
 
 pub async fn fix_one(job: FixIssueJob) {
+    let issue = job.issue.clone();
+    on_issue(&issue, work_on(job)).await;
+}
+
+async fn work_on(job: FixIssueJob) {
     let FixIssueJob {
         issue,
         idx,
@@ -616,6 +640,25 @@ pub async fn fix_one(job: FixIssueJob) {
     .inspect_err(|error| tracing::warn!("could not read what {} says: {error:#}", scope.repo))
     .ok();
 
+    // Between two steps of the attempt: end it here if the run was stopped.
+    let stopped = async |cost: f64, patch: Option<&str>, confidence: i32| {
+        if !cancelled(&params) {
+            return false;
+        }
+        update_issue_status_comment(
+            &http,
+            &issue,
+            &scope,
+            &bot_token,
+            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
+        )
+        .await;
+        attempt_finisher
+            .skipped("cancelled", cost, patch, confidence)
+            .await;
+        true
+    };
+
     let issue_ctx = match clone_issue_repo(
         &http,
         &tx,
@@ -642,16 +685,7 @@ pub async fn fix_one(job: FixIssueJob) {
         }
     };
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher.skipped("cancelled", cost, None, 0).await;
+    if stopped(cost, None, 0).await {
         return;
     }
 
@@ -668,16 +702,7 @@ pub async fn fix_one(job: FixIssueJob) {
     )
     .await;
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher.skipped("cancelled", cost, None, 0).await;
+    if stopped(cost, None, 0).await {
         return;
     }
 
@@ -931,23 +956,7 @@ pub async fn fix_one(job: FixIssueJob) {
     };
 
     {
-        if cancelled(&params) {
-            update_issue_status_comment(
-                &http,
-                &issue,
-                &scope,
-                &bot_token,
-                issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-            )
-            .await;
-            attempt_finisher
-                .skipped(
-                    "cancelled",
-                    cost,
-                    Some(&smith_review.final_patch),
-                    confidence,
-                )
-                .await;
+        if stopped(cost, Some(&smith_review.final_patch), confidence).await {
             return;
         }
         let _ = tx
@@ -1042,14 +1051,19 @@ pub async fn fix_one(job: FixIssueJob) {
                     )
                     .await
                     {
-                        Ok(Some(_)) => {
-                            let _ = tx
-                                .send(alog(
-                                    smith,
-                                    "Queued FailGuard lesson candidate from Smith rejection",
-                                    "info",
-                                ))
-                                .await;
+                        Ok(Some(answer)) => {
+                            let _ = tx.send(alog(smith, &answer.message, "info")).await;
+                            let lesson = failguard_lesson(&issue, &answer);
+                            artifact(
+                                &params.run_id,
+                                &attempt_id,
+                                "failguard",
+                                "failguard.candidate",
+                                "recorded",
+                                &answer.message,
+                                lesson.clone(),
+                            );
+                            let _ = tx.send(sse_ev("failguard_lesson", lesson)).await;
                         }
                         Ok(None) => {}
                         Err(e) => {
@@ -1180,23 +1194,7 @@ pub async fn fix_one(job: FixIssueJob) {
         let _ = tx.send(astatus(&smith.id, "idle", "")).await;
     }
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher
-            .skipped(
-                "cancelled",
-                cost,
-                Some(&smith_review.final_patch),
-                confidence,
-            )
-            .await;
+    if stopped(cost, Some(&smith_review.final_patch), confidence).await {
         return;
     }
 
@@ -1401,23 +1399,7 @@ pub async fn fix_one(job: FixIssueJob) {
         json!({"runner": test.runner, "status": test.status.as_str()}),
     );
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher
-            .skipped(
-                "cancelled",
-                cost,
-                Some(&smith_review.final_patch),
-                confidence,
-            )
-            .await;
+    if stopped(cost, Some(&smith_review.final_patch), confidence).await {
         return;
     }
 
@@ -1573,6 +1555,10 @@ pub async fn fix_one(job: FixIssueJob) {
         return;
     }
 
+    // The last moment to stop: from here on a pull request may exist.
+    if stopped(cost, Some(&smith_review.final_patch), confidence).await {
+        return;
+    }
     if let Err(reason) = place.still_free().await {
         artifact(
             &params.run_id,

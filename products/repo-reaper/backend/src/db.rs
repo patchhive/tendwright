@@ -559,7 +559,7 @@ pub fn pending_pr_reservation_commits(limit: u32) -> Result<Vec<PendingPrReserva
 
 pub fn get_lifetime_cost() -> Result<f64> {
     let cost = get_conn()?.query_row(
-        "SELECT COALESCE(SUM(total_cost_usd), 0.0) FROM repo_reaper_runs WHERE status IN ('done', 'partial', 'failed')",
+        "SELECT COALESCE(SUM(total_cost_usd), 0.0) FROM repo_reaper_runs WHERE status<>'running'",
         [],
         |r| r.get(0),
     )?;
@@ -812,6 +812,8 @@ pub enum RunStatus {
     /// A gate deliberately refused the work. Distinct from `Failed`, which
     /// means RepoReaper tried and something broke.
     Skipped,
+    /// A person stopped it before it was through.
+    Cancelled,
 }
 
 impl RunStatus {
@@ -822,6 +824,7 @@ impl RunStatus {
             Self::Partial => "partial",
             Self::Failed => "failed",
             Self::Skipped => "skipped",
+            Self::Cancelled => "cancelled",
         }
     }
 }

@@ -73,6 +73,8 @@ pub struct World {
     /// The repository that the bot does not administer.
     pub foreign: &'static str,
     pub clone_url: String,
+    /// The AI keeps its answer back while this is the role and how often it was asked.
+    pub pause: Option<(&'static str, usize)>,
     /// Database connections that RepoReaper can't get.
     pub held: Vec<PooledSqliteConnection<'static>>,
 }
@@ -197,6 +199,20 @@ pub async fn answer(
     uri: Uri,
     body: String,
 ) -> Result<Json<Value>, StatusCode> {
+    if uri.path() == "/ai/chat/completions" {
+        let body = serde_json::from_str(&body).unwrap();
+        let (answer, asked) = {
+            let world = &mut *shared.lock().unwrap();
+            let answer = ai(world, &body);
+            let role = world.asked.last().unwrap().0;
+            let times = world.asked.iter().filter(|(who, _)| *who == role).count();
+            (answer, Some((role, times)))
+        };
+        while shared.lock().unwrap().pause == asked {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        return answer.map(Json);
+    }
     let world = &mut *shared.lock().unwrap();
     let body: Value = serde_json::from_str(&body).unwrap_or_default();
     let path = uri.path();
@@ -206,7 +222,6 @@ pub async fn answer(
             return Ok(Json(json!({ "items": found })));
         }
         "/user" => return Ok(Json(json!({ "login": BOT }))),
-        "/ai/chat/completions" => return ai(world, &body).map(Json),
         "/memory/context" => {
             return match world.memory {
                 "down" => Err(StatusCode::BAD_GATEWAY),

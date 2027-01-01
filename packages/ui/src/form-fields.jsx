@@ -23,7 +23,7 @@ export function RunField({ field, form, inputRef, setForm }) {
         ? <select {...common}>{(field.options || []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
         : field.type === "textarea"
           ? <textarea {...common} placeholder={field.placeholder || ""} rows={field.rows || 10} />
-          : <input {...common} max={field.max} min={field.min} placeholder={field.placeholder || ""} type={field.type || "text"} />}
+          : <input {...common} max={field.max} min={field.min} autoComplete={field.type === "password" ? "new-password" : undefined} disabled={field.disabled} placeholder={field.placeholder || ""} step={field.step} type={field.type || "text"} />}
       {help}
     </label>
   );

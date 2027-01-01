@@ -132,7 +132,7 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
     } else {
         results.push(StartupCheck::info(
             "RepoMemory is not configured — RepoReaper will skip automatic FailGuard candidate submission and promoted preflight constraints until PATCHHIVE_REPO_MEMORY_URL is set",
-        ));
+        ).with_identity("optional_connection", "not_connected"));
     }
 
     if let Some(url) = hivecore_url() {
@@ -145,7 +145,7 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
                 "RepoReaper runs without HiveCore, so no central policy or budget applies. Its own limit on open pull requests for each owner is {limit} ({}).",
                 crate::pr_limit::SETTING
             ))
-            .with_identity("hivecore", "missing"),
+            .with_identity("optional_connection", "not_connected"),
             Err(error) => StartupCheck::error(error),
         });
     }
@@ -157,7 +157,7 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
     } else {
         results.push(match patchhive_trust_gate_engine::review::self_test() {
             Ok(()) => StartupCheck::ok(
-                "RepoReaper reviews every patch itself, with TrustGate's engine and the rules saved here. Set PATCHHIVE_TRUST_GATE_URL to let a TrustGate decide instead.",
+                "RepoReaper reviews every patch itself, with the rules saved here.",
             ),
             Err(error) => StartupCheck::error(format!(
                 "The built-in review does not work, so nothing can be published: {error:#}"

@@ -149,6 +149,16 @@ description = "Read how the run ended that a caller started with this operation 
 
 [[routes]]
 method = "GET"
+path = "/api/products/repo-reaper/runs/{run_id}/live"
+description = "Follow the run that is going on, from its first event."
+
+[[routes]]
+method = "POST"
+path = "/api/products/repo-reaper/runs/{run_id}/stop"
+description = "Stop the run that is going on."
+
+[[routes]]
+method = "GET"
 path = "/api/products/repo-reaper/runs/{run_id}/artifacts"
 description = "Read durable ordered diagnostic artifacts for one RepoReaper run."
 
