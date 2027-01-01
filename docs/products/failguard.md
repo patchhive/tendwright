@@ -347,29 +347,33 @@ misrepresenting a guardrail match as a repeated failure.
 
 ## API
 
-All routes are mounted inside RepoMemory and require its API-key or service-token
-authentication unless otherwise noted.
+All routes are mounted inside RepoMemory. The `GET` routes need the API key. The `POST`
+routes also accept a service token, unless the table says otherwise.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `POST` | `/failguard/candidates` | Submit or correlate an evidence-backed candidate. |
 | `GET` | `/failguard/candidates` | List candidates; supports `repo` and `status`. |
-| `POST` | `/failguard/candidates/:id/promote` | Edit, promote, and compile an open candidate. |
-| `POST` | `/failguard/candidates/:id/dismiss` | Dismiss an open candidate with a resolution note. |
-| `POST` | `/failguard/candidates/:id/reopen` | Put a dismissed candidate back in the review queue. |
+| `POST` | `/failguard/candidates/:id/promote` | Edit, promote, and compile an open candidate. Refuses service tokens. |
+| `POST` | `/failguard/candidates/:id/dismiss` | Dismiss an open candidate with a resolution note. Refuses service tokens. |
+| `POST` | `/failguard/candidates/:id/reopen` | Put a dismissed candidate back in the review queue. Refuses service tokens. |
 | `POST` | `/failguard/candidates/:id/interpret` | Retry bounded AI interpretation for an open candidate. |
 | `GET` | `/failguard/outcomes` | List outcome records and their counts; supports `repo`, `guardrail_id`, and bounded `limit`. |
 | `POST` | `/failguard/outcomes/:id` | Record a person's decision: `state` and an optional `note`. Refuses service tokens. |
 | `POST` | `/failguard/changes/result` | Record that a pull request was `merged`, `closed_unmerged` or `reopened`. |
 | `POST` | `/failguard/changes/checks` | Report what a commit did to the lessons' tests: `repo`, `change`, and `results` with `guardrail_id`, `guard` and `check`. |
 | `POST` | `/failguard/simulate` | Show which reviewed changes a lesson would have applied to. Saves nothing. |
-| `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. |
+| `POST` | `/failguard/lessons` | Capture an already-reviewed lesson and compile it. Refuses service tokens. |
 | `GET` | `/failguard/guardrails` | List compiled guardrails; supports `repo` and `status`. |
-| `POST` | `/failguard/guardrails/:id/retire` | Retire a guardrail and suppress its memory. |
+| `POST` | `/failguard/guardrails/:id/retire` | Retire a guardrail and suppress its memory. Refuses service tokens. |
 | `POST` | `/failguard/guardrails/:id/guard` | Set or remove the test that guards a lesson. Refuses service tokens. |
-| `POST` | `/failguard/guardrails/:id/restore` | Make a retired guardrail and its memory active again. |
+| `POST` | `/failguard/guardrails/:id/restore` | Make a retired guardrail and its memory active again. Refuses service tokens. |
 | `GET` | `/failguard/matches` | List match records; supports `repo`, `consumer`, and bounded `limit`. |
 | `POST` | `/context` | Retrieve RepoMemory context, evaluate guardrails, and record matches. |
+
+Inside Tendwright, HiveCore can also promote, dismiss, reopen, retire, restore and capture a
+lesson, each time after an operator approves it there. A HiveCore that runs on its own sends
+you to RepoMemory's page instead.
 
 There is no candidate-detail GET route. Clients retain the selected object from
 the candidate list or refresh the list after a mutation.
@@ -403,7 +407,8 @@ make that degraded integration visible.
 
 ## Safety boundaries
 
-- Automatic producers may suggest; they may not promote.
+- Automatic producers may suggest; they may not promote. RepoMemory refuses it from their
+  service tokens.
 - Only open candidates may be promoted or dismissed.
 - Dismissal never creates product context or enforcement.
 - Evidence and path collections are normalized, deduplicated, and bounded.

@@ -9,6 +9,7 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use patchhive_product_core::approvals::{ApprovalOrigin, ApprovalState, ApprovalSubject};
+use patchhive_product_core::auth::SERVICE_SCOPE_DECISIONS_WRITE;
 use patchhive_product_core::contract::{self, ActionEffect};
 use patchhive_product_core::history::flagged;
 use reqwest::Method;
@@ -201,7 +202,8 @@ pub(crate) async fn dispatch_with_approval(
         ));
     }
 
-    if auth.service_token_configured() && !action.required_scopes.is_empty() {
+    // What the product says about its tokens is about the saved one, not about this process's.
+    if auth.service_token_configured() && !auth.in_process && !action.required_scopes.is_empty() {
         let auth_status = fetch_product_auth_status(&state.client, &api_url)
             .await
             .map_err(|message| {
@@ -343,15 +345,8 @@ pub(crate) async fn dispatch_with_approval(
                             "approval_claim_failed",
                             format!("HiveCore could not claim the approval: {error}"),
                         )
-                    })?
-                    .ok_or_else(|| {
-                        api_error(
-                            StatusCode::NOT_FOUND,
-                            "approval_not_found",
-                            "Approval was not found.",
-                        )
                     })?;
-                if !matches!(claimed.lifecycle, ApprovalState::Consuming { .. }) {
+                if !claimed {
                     event.status = verdict::FAILED.into();
                     event.error = "Not sent: another request used this approval first.".into();
                     if let Err(error) = db::record_action_event(&event) {
@@ -578,6 +573,14 @@ pub(super) fn dispatch_service_token_issue(
 
     if missing_scopes.is_empty() {
         None
+    } else if missing_scopes
+        .iter()
+        .any(|scope| scope == SERVICE_SCOPE_DECISIONS_WRITE)
+    {
+        Some((
+            "operator_decision_required",
+            format!("Only a person can decide this. Open {product_title} and do it there."),
+        ))
     } else {
         Some((
             "service_token_scope_missing",

@@ -97,7 +97,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Turn a painful outcome into a curated failure-pattern policy memory.",
                 true,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
             contract::action(
                 "simulate_failguard_lesson",
                 "Simulate FailGuard lesson",
@@ -133,7 +134,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Pin, soften, or suppress a stored repo memory.",
                 false,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
             contract::action(
                 "promote_failguard_candidate",
                 "Promote FailGuard candidate",
@@ -142,7 +144,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Promote an operator-reviewed candidate into durable memory.",
                 true,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
             contract::action(
                 "dismiss_failguard_candidate",
                 "Dismiss FailGuard candidate",
@@ -151,7 +154,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Dismiss a noisy candidate without adding durable memory.",
                 false,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
             contract::action(
                 "reopen_failguard_candidate",
                 "Reopen FailGuard candidate",
@@ -160,7 +164,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Put a dismissed candidate back in the review queue.",
                 false,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
             contract::action(
                 "retire_failguard_guardrail",
                 "Retire FailGuard guardrail",
@@ -169,7 +174,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Stop a promoted lesson from applying to any change.",
                 false,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
             contract::action(
                 "restore_failguard_guardrail",
                 "Restore FailGuard guardrail",
@@ -178,7 +184,8 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
                 "Make a retired guardrail and its memory active again.",
                 false,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
-            ),
+            )
+            .decision(),
         ],
         vec![
             contract::link("overview", "Overview", "/overview"),

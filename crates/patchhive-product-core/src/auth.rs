@@ -29,6 +29,9 @@ pub const SETUP_CODE_HEADER: &str = "X-PatchHive-Setup-Code";
 pub const SUITE_BOOTSTRAP_HEADER: &str = "X-PatchHive-Suite-Secret";
 pub const SERVICE_SCOPE_RUNS_READ: &str = "runs:read";
 pub const SERVICE_SCOPE_ACTIONS_DISPATCH: &str = "actions:dispatch";
+/// For what a person decides. A generated service token never has it. Inside Tendwright,
+/// HiveCore does, and it asks an operator to approve each of these actions first.
+pub const SERVICE_SCOPE_DECISIONS_WRITE: &str = "decisions:write";
 const SERVICE_TOKEN_EXPIRY_WARN_DAYS: i64 = 7;
 
 #[derive(Clone, Debug)]
@@ -38,6 +41,7 @@ pub struct ServiceTokenAuthConfig {
     pub default_name: String,
     pub default_scopes: Vec<String>,
     pub dispatch_paths: Vec<String>,
+    pub decision_paths: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -130,6 +134,7 @@ impl ApiKeyAuthConfig {
                 SERVICE_SCOPE_ACTIONS_DISPATCH.into(),
             ],
             dispatch_paths: Vec::new(),
+            decision_paths: Vec::new(),
         });
         self
     }
@@ -162,6 +167,18 @@ impl ApiKeyAuthConfig {
         }
         self
     }
+
+    /// Routes that need `SERVICE_SCOPE_DECISIONS_WRITE` from a service token.
+    pub fn with_service_decision_paths<I, S>(mut self, paths: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        if let Some(service) = self.service.as_mut() {
+            service.decision_paths = paths.into_iter().map(Into::into).collect();
+        }
+        self
+    }
 }
 
 fn now_rfc3339() -> String {
@@ -183,19 +200,41 @@ fn runtime_env_values() -> &'static RwLock<HashMap<String, String>> {
     RUNTIME_VALUES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn in_process_service_tokens() -> &'static RwLock<HashMap<String, InProcessServiceTokenRecord>> {
-    static TOKENS: OnceLock<RwLock<HashMap<String, InProcessServiceTokenRecord>>> = OnceLock::new();
+/// Who holds a token that this process made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InProcessCaller {
+    Product,
+    HiveCore,
+}
+
+type InProcessTokens = HashMap<(String, InProcessCaller), InProcessServiceTokenRecord>;
+
+fn in_process_service_tokens() -> &'static RwLock<InProcessTokens> {
+    static TOKENS: OnceLock<RwLock<InProcessTokens>> = OnceLock::new();
     TOKENS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn in_process_service_token_records(config: &ApiKeyAuthConfig) -> Vec<InProcessServiceTokenRecord> {
+    let Some(service) = config.service.as_ref() else {
+        return Vec::new();
+    };
+    let Ok(tokens) = in_process_service_tokens().read() else {
+        return Vec::new();
+    };
+    tokens
+        .iter()
+        .filter(|((env_var, _), _)| *env_var == service.hash_env_var)
+        .map(|(_, record)| record.clone())
+        .collect()
 }
 
 fn in_process_service_token_record(
     config: &ApiKeyAuthConfig,
+    token: &str,
 ) -> Option<InProcessServiceTokenRecord> {
-    let service = config.service.as_ref()?;
-    in_process_service_tokens()
-        .read()
-        .ok()
-        .and_then(|tokens| tokens.get(&service.hash_env_var).cloned())
+    in_process_service_token_records(config)
+        .into_iter()
+        .find(|record| verify_hash(token, record.hash.clone()))
 }
 
 /// Whether a request carries a credential this process issued to its own engines.
@@ -214,6 +253,18 @@ pub(crate) fn is_in_process_service_request(headers: &HeaderMap) -> bool {
 /// token is returned to the caller configuration and disappears on restart.
 /// Requests still pass through the normal service-token scope checks.
 pub fn configure_in_process_service_token(config: &ApiKeyAuthConfig) -> Result<String> {
+    configure_in_process_token(config, InProcessCaller::Product)
+}
+
+/// The same for HiveCore, which may also pass on what an operator approved.
+pub fn configure_in_process_hivecore_token(config: &ApiKeyAuthConfig) -> Result<String> {
+    configure_in_process_token(config, InProcessCaller::HiveCore)
+}
+
+fn configure_in_process_token(
+    config: &ApiKeyAuthConfig,
+    caller: InProcessCaller,
+) -> Result<String> {
     let service = config
         .service
         .as_ref()
@@ -223,20 +274,25 @@ pub fn configure_in_process_service_token(config: &ApiKeyAuthConfig) -> Result<S
         service.key_prefix,
         uuid::Uuid::new_v4().to_string().replace('-', "")
     );
+    let mut scopes = service.default_scopes.clone();
+    if caller == InProcessCaller::HiveCore {
+        scopes.push(SERVICE_SCOPE_DECISIONS_WRITE.into());
+    }
     let record = InProcessServiceTokenRecord {
         hash: hash_token(&token),
-        scopes: service.default_scopes.clone(),
+        scopes,
     };
+    let key = (service.hash_env_var.clone(), caller);
     let mut tokens = in_process_service_tokens()
         .write()
         .map_err(|_| anyhow!("in-process service-token lock is poisoned"))?;
-    if tokens.contains_key(&service.hash_env_var) {
+    if tokens.contains_key(&key) {
         return Err(anyhow!(
             "in-process service token for {} is already configured",
             service.hash_env_var
         ));
     }
-    tokens.insert(service.hash_env_var.clone(), record);
+    tokens.insert(key, record);
     Ok(token)
 }
 
@@ -492,7 +548,7 @@ pub fn verify_service_token(config: &ApiKeyAuthConfig, token: &str) -> bool {
 }
 
 fn verify_in_process_service_token(config: &ApiKeyAuthConfig, token: &str) -> bool {
-    in_process_service_token_record(config).is_some_and(|record| verify_hash(token, record.hash))
+    in_process_service_token_record(config, token).is_some()
 }
 
 pub fn generate_and_save_key(config: &ApiKeyAuthConfig) -> Result<String> {
@@ -946,11 +1002,12 @@ pub fn auth_status_payload(config: &ApiKeyAuthConfig) -> serde_json::Value {
         "service_auth_expired": service_expiry.expired,
         "service_auth_expires_soon": service_expiry.expires_soon,
         "service_auth_token": service_token,
-        "in_process_service_auth_enabled": in_process_service_token_record(config).is_some(),
+        "in_process_service_auth_enabled": !in_process_service_token_records(config).is_empty(),
         "suite_bootstrap_enabled": suite_bootstrap_enabled(),
         "service_auth_known_scopes": [
             SERVICE_SCOPE_RUNS_READ,
             SERVICE_SCOPE_ACTIONS_DISPATCH,
+            SERVICE_SCOPE_DECISIONS_WRITE,
         ],
     })
 }
@@ -1018,12 +1075,15 @@ fn required_service_scope(
     }
 
     let service = config.service.as_ref()?;
+    let listed = |paths: &[String]| {
+        paths
+            .iter()
+            .any(|template| path_matches_template(template, path))
+    };
 
-    if service
-        .dispatch_paths
-        .iter()
-        .any(|template| path_matches_template(template, path))
-    {
+    if listed(&service.decision_paths) {
+        Some(SERVICE_SCOPE_DECISIONS_WRITE)
+    } else if listed(&service.dispatch_paths) {
         Some(SERVICE_SCOPE_ACTIONS_DISPATCH)
     } else {
         None
@@ -1054,12 +1114,9 @@ fn in_process_service_token_allows_request(
     method: &Method,
     path: &str,
 ) -> bool {
-    let Some(record) = in_process_service_token_record(config) else {
+    let Some(record) = in_process_service_token_record(config, token) else {
         return false;
     };
-    if !verify_hash(token, record.hash) {
-        return false;
-    }
     required_service_scope(config, method, path)
         .map(|scope| record.scopes.iter().any(|item| item == scope))
         .unwrap_or(false)
@@ -1104,7 +1161,7 @@ pub async fn auth_middleware(
 
     let operator_enabled = auth_enabled(config);
     let service_enabled = service_auth_enabled(config);
-    let in_process_service_enabled = in_process_service_token_record(config).is_some();
+    let in_process_service_enabled = !in_process_service_token_records(config).is_empty();
 
     if !operator_enabled && !service_enabled && !in_process_service_enabled {
         warn_auth_unconfigured(config);
@@ -1183,6 +1240,10 @@ macro_rules! define_api_key_auth_module {
 
             pub fn configure_in_process_service_token() -> ::anyhow::Result<String> {
                 $crate::auth::configure_in_process_service_token(&AUTH_CONFIG)
+            }
+
+            pub fn configure_in_process_hivecore_token() -> ::anyhow::Result<String> {
+                $crate::auth::configure_in_process_hivecore_token(&AUTH_CONFIG)
             }
 
             pub fn auth_status_payload() -> ::serde_json::Value {
@@ -1264,7 +1325,7 @@ mod tests {
 
     fn clear_in_process_service_token(service_env_var: &str) {
         if let Ok(mut tokens) = in_process_service_tokens().write() {
-            tokens.remove(service_env_var);
+            tokens.retain(|(env_var, _), _| env_var != service_env_var);
         }
     }
 
@@ -1277,6 +1338,7 @@ mod tests {
             .with_env_path(env_path)
             .with_service_token(service_env_var, "svc_")
             .with_service_dispatch_paths(["/run", "/review", "/schedules/{name}/run"])
+            .with_service_decision_paths(["/lessons/{id}/promote"])
     }
 
     #[test]
@@ -1674,6 +1736,39 @@ mod tests {
         ));
 
         clear_runtime_env_value(&env_var);
+        clear_runtime_env_value(&service_env_var);
+        let _ = fs::remove_file(env_path);
+    }
+
+    #[test]
+    fn only_hivecore_carries_decisions_and_no_generated_token_does() {
+        let env_var = format!("PATCHHIVE_TEST_AUTH_{}", uuid::Uuid::new_v4().simple());
+        let service_env_var = format!("{env_var}_SERVICE");
+        let env_path = std::env::temp_dir().join(format!("{env_var}.env"));
+        let config = test_config_with_service(&env_var, &service_env_var, env_path.clone());
+        let decide = (&Method::POST, "/lessons/7/promote");
+
+        for token in [
+            generate_and_save_service_token(&config).unwrap(),
+            rotate_and_save_service_token(&config).unwrap(),
+        ] {
+            assert!(!token.is_empty());
+            assert!(service_token_allows_request(&config, &Method::POST, "/run"));
+            assert!(!service_token_allows_request(&config, decide.0, decide.1));
+        }
+
+        let product = configure_in_process_service_token(&config).unwrap();
+        let hivecore = configure_in_process_hivecore_token(&config).unwrap();
+        assert!(configure_in_process_hivecore_token(&config).is_err());
+        for (token, decides) in [(&product, false), (&hivecore, true)] {
+            let allows = |(method, path)| {
+                in_process_service_token_allows_request(&config, token, method, path)
+            };
+            assert!(allows((&Method::POST, "/run")));
+            assert_eq!(allows(decide), decides);
+        }
+
+        clear_in_process_service_token(&service_env_var);
         clear_runtime_env_value(&service_env_var);
         let _ = fs::remove_file(env_path);
     }
