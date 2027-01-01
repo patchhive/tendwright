@@ -109,7 +109,8 @@ fn interrupted(mut event: ProductActionEvent, approval_id: &str) -> anyhow::Resu
     event.error = RESTARTED.into();
     let origin = approval.map(|approval| approval.subject.origin);
     if let Some(ApprovalOrigin::WorkItem { work_item_id }) = origin {
-        db::charge_abandoned_work(&work_item_id, verdict::charged_cents(&event), RESTARTED)?;
+        let cents = |reserved| verdict::charged_cents(&event, reserved);
+        db::charge_abandoned_work(&work_item_id, cents, RESTARTED)?;
     }
     settle(&event, approval_id, "dispatch_interrupted")
 }

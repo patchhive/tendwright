@@ -136,8 +136,9 @@ export function needsYou(home: SuiteHome, now = Date.now()): Entry[] {
   const { down = [], failed = [] } = attentionOf(home);
   return [
     ...(home.approvals ?? []).map((approval): Entry => ({
-      key: approval.id, product: approval.product, title: approval.action,
-      detail: [nameOf(approval.product), approval.repository].filter(Boolean).join(" · "),
+      key: approval.id, product: approval.product, // The title is never cut short, and what an approval may write to has to be readable.
+      title: [approval.action, approval.repository].filter(Boolean).join(", "),
+      detail: nameOf(approval.product),
       at: approval.created_at, href: "/control/#approvals", state: "awaiting approval", tone: "warn",
     })),
     ...(home.messages ?? []).map((message): Entry => ({

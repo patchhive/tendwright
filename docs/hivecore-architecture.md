@@ -274,7 +274,7 @@ scope        = { topics = ["cli", "rust"], languages = ["rust"], min_stars = 50 
 allowlist    = "saved:vetted-orgs"
 autonomy     = "act_with_approval"   # observe | propose | act_with_approval | act
 pr_budget    = 3                      # under the suite ceiling, never over
-cost_budget  = { usd_per_day = 5.0 }
+cost_budget  = { usd_per_day = 5.0, usd_per_run = 1.0 }
 politeness   = { per_owner_open_prs = 1, cooldown_after_close = "14d" }
 ```
 

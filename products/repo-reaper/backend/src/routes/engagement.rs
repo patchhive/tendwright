@@ -38,6 +38,9 @@ pub struct FollowUpActionRequest {
     pub pull_request_title: String,
     pub maintainer_message: String,
     pub maintainer_login: String,
+    /// The most that this may spend on AI, in dollars. Zero leaves it to the settings.
+    #[serde(default)]
+    pub cost_budget_usd: f64,
 }
 
 async fn follow_up(
@@ -52,7 +55,7 @@ async fn follow_up(
             "A positive pull-request number and non-empty maintainer message are required.",
         ));
     }
-    run_follow_up(
+    let (outcome, cost) = run_follow_up(
         state,
         FollowUpRequest {
             repo: request.repository,
@@ -60,11 +63,19 @@ async fn follow_up(
             issue_title: request.pull_request_title,
             comment_body: request.maintainer_message,
             comment_author: request.maintainer_login,
+            cost_budget_usd: request.cost_budget_usd,
         },
     )
-    .await
-    .map_err(|refusal| api_error(StatusCode::CONFLICT, refusal.reason(), refusal.detail()))?;
-    Ok(Json(json!({"status": "accepted"})))
+    .await;
+    match outcome {
+        Ok(()) => Ok(Json(json!({"status": "accepted", "cost": cost}))),
+        Err(refusal) => {
+            let (status, Json(mut body)) =
+                api_error(StatusCode::CONFLICT, refusal.reason(), refusal.detail());
+            body["cost"] = cost.into();
+            Err((status, Json(body)))
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

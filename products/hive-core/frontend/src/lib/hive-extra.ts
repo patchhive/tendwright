@@ -152,13 +152,13 @@ export const DEPENDENCIES: Dependency[] = [
   {
     from: "repo-reaper", to: "trust-gate", kind: "gate", need: "required",
     asks: "Requests a risk review of the generated patch, and publishes only after a safe verdict.",
-    unavailable: "It fails closed. The hunt is refused before any AI is used, and no patch is published.",
+    unavailable: "It fails closed. The hunt is refused before any AI is used. If it stops during a hunt, no further patch is paid for and none is published.",
     standalone: "It reviews the patch with the same engine, built in, and the same safe verdict is required.",
   },
   {
     from: "repo-reaper", to: "repo-memory", kind: "context", need: "required",
     asks: "Reads lessons before it writes and reviews a patch, and submits rejected patches as lesson candidates.",
-    unavailable: "Patches can still be written, but each review ends in a warning instead of safe, so nothing is published.",
+    unavailable: "It fails closed. The hunt is refused before any AI is used. If it stops during a hunt, no further patch is paid for and none is published.",
     standalone: "It works without lessons and can still publish.",
   },
   {

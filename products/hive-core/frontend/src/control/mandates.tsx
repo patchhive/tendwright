@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Archive, Pause, Pencil, Play, Plus, RefreshCw } from "lucide-react";
 import { Dialog, EmptyNote, Facts, MoreList, Panel, PanelHead, State } from "@patchhivehq/ui";
 
-import { changeMandateState, fetchConductorTicks, fetchMandates, runConductorTick, type ConductorDecision, type ConductorTickRecord, type DiscoveryCapacity, type MandateRecord } from "@/lib/mandates";
+import { changeMandateState, fetchConductorTicks, fetchMandates, inOrder, runConductorTick, type ConductorDecision, type ConductorTickRecord, type DiscoveryCapacity, type MandateRecord } from "@/lib/mandates";
 import { messageOf, tell } from "@/shell/notices";
 import { remember } from "@/shell/session-log";
 import { AUTONOMY, MandateForm } from "./mandate-form";
@@ -95,7 +95,9 @@ function Spend({ mandate: { ai_today: today, config } }: { mandate: MandateRecor
       <span>AI spending today (UTC)</span>
       <meter aria-label="Spent and reserved, of the daily budget" max={Math.max(limit, used, 1)} min={0} value={used} />
       <b>{dollars(today.spent_cents)} of {dollars(limit)}{today.reserved_cents ? `, ${dollars(today.reserved_cents)} reserved` : ""}{used > limit ? ", over budget" : ""}</b>
-      <small>The budget is checked before a run starts. A single run can still exceed it.</small>
+      <small>{config.limits.run_cost_limit_cents
+        ? "Each run's limit is reserved before it starts. RepoReaper then stops before any AI request that could exceed it. Costs are estimates."
+        : "There is no limit per run, so a single run can exceed the budget. Costs are estimates."}</small>
     </div>
   );
 }
@@ -125,7 +127,7 @@ function Card({ mandate, onDone }: { mandate: MandateRecord; onDone: () => void 
       <Facts facts={[
         ["Looks for", [...scope.languages, ...scope.topics].join(", ") || "Anything the search finds"], ["Search", scope.search_query || "None"], ["Stars", scope.min_stars ? `${scope.min_stars} or more` : "Any"],
         ["Per run", `${count(scope.max_repositories, "repository", "repositories")}, ${scope.issues_per_repository} issues in each, stale after ${count(scope.stale_days, "day")}`],
-        ["Autonomy", AUTONOMY[config.requested_autonomy] ?? config.requested_autonomy], ["Pull requests", `${limits.pr_budget} open, ${limits.per_owner_open_prs} for each owner`], ["Cooldown after a rejection", count(limits.cooldown_after_close_days, "day")], ["AI budget per day", dollars(limits.cost_budget_cents_per_day)],
+        ["Autonomy", AUTONOMY[config.requested_autonomy] ?? config.requested_autonomy], ["Pull requests", `${limits.pr_budget} open, ${limits.per_owner_open_prs} for each owner`], ["Cooldown after a rejection", count(limits.cooldown_after_close_days, "day")], ["AI budget per day", dollars(limits.cost_budget_cents_per_day)], ["AI limit per run", limits.run_cost_limit_cents ? dollars(limits.run_cost_limit_cents) : "None"],
       ]} />
       <Spend mandate={mandate} />
       {over ? null : <div className="comb-actions">
@@ -171,7 +173,7 @@ export function Mandates() {
       <Head actions={<><button className="comb-button" data-main onClick={() => setMaking(true)} type="button"><Plus aria-hidden="true" size={16} />New mandate</button><button className="comb-button" disabled={busy} onClick={tick} type="button"><RefreshCw aria-hidden="true" size={15} />{busy ? "Running…" : "Run now"}</button></>} label="Mandates" title={title}>A mandate defines what to look for, how much autonomy it has and what it may cost. The conductor starts only what there is capacity for.</Head>
       <ReadNote of="Mandates" read={read} />
       {read.data ? all.length ? <div className="mandates">{[...all].sort((left, right) => order.indexOf(left.lifecycle.state) - order.indexOf(right.lifecycle.state)).map((mandate) => <Card key={mandate.id} mandate={mandate} onDone={done} />)}</div> : <Panel><EmptyNote>No mandate yet. Create one, and the suite keeps looking for that kind of work.</EmptyNote></Panel> : null}
-      <Panel><PanelHead note="Each decision with its reason" title="Conductor runs" /><ReadNote of="Conductor runs" read={ticks} />{ticks.data ? <MoreList empty="The conductor has not run yet." first={6} items={ticks.data} noun="runs" renderItem={(item: ConductorTickRecord) => <Tick key={item.id} names={Object.fromEntries(all.map((mandate) => [mandate.id, mandate.config.name]))} tick={item} />} /> : null}</Panel>
+      <Panel><PanelHead note="Each decision with its reason" title="Conductor runs" /><ReadNote of="Conductor runs" read={ticks} />{ticks.data ? <MoreList empty="The conductor has not run yet." first={6} items={inOrder(ticks.data)} noun="runs" renderItem={(item: ConductorTickRecord) => <Tick key={item.id} names={Object.fromEntries(all.map((mandate) => [mandate.id, mandate.config.name]))} tick={item} />} /> : null}</Panel>
       {making ? <MandateForm onClose={() => setMaking(false)} onSaved={done} /> : null}
     </>
   );

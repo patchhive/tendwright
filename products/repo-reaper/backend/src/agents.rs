@@ -48,6 +48,11 @@ impl AiCostBudget {
         })
     }
 
+    /// What was spent or set aside so far, in dollars.
+    pub fn used_usd(&self) -> f64 {
+        self.used_micros.load(Ordering::SeqCst) as f64 / 1_000_000.0
+    }
+
     pub fn is_exhausted(&self) -> bool {
         self.exhausted.load(Ordering::SeqCst)
     }
@@ -111,6 +116,34 @@ impl Drop for CostReservation {
             );
         }
     }
+}
+
+/// The cap for one run from `COST_BUDGET_USD`, in dollars. Zero means that there is none. A value
+/// that is no amount is an error, because it must not quietly mean "no cap".
+pub fn configured_cost_cap() -> Result<f64> {
+    parse_cost_cap(&std::env::var("COST_BUDGET_USD").unwrap_or_default())
+}
+
+pub fn parse_cost_cap(text: &str) -> Result<f64> {
+    let amount = text.trim();
+    let amount = amount.strip_prefix('$').unwrap_or(amount).trim_start();
+    if amount.is_empty() {
+        return Ok(0.0);
+    }
+    amount
+        .parse()
+        .ok()
+        .filter(|dollars: &f64| dollars.is_finite() && *dollars >= 0.0)
+        .ok_or_else(|| anyhow!("COST_BUDGET_USD is not an amount in dollars, such as 5 or 0.50"))
+}
+
+/// The lower of two limits, where zero means none.
+pub fn lower_cost_cap(requested: f64, configured: f64) -> f64 {
+    [requested, configured]
+        .into_iter()
+        .filter(|limit| limit.is_finite() && *limit > 0.0)
+        .reduce(f64::min)
+        .unwrap_or(0.0)
 }
 
 fn usd_to_micros(value: f64) -> i64 {
@@ -975,6 +1008,26 @@ mod tests {
     };
     use serde_json::json;
     use std::sync::{atomic::AtomicI64, Arc};
+
+    #[test]
+    fn configured_cost_budget_is_a_hard_ceiling() {
+        assert_eq!(super::lower_cost_cap(5.0, 1.0), 1.0);
+        assert_eq!(super::lower_cost_cap(0.25, 1.0), 0.25);
+        assert_eq!(super::lower_cost_cap(0.25, 0.0), 0.25);
+        assert_eq!(super::lower_cost_cap(0.0, 1.0), 1.0);
+        assert_eq!(super::lower_cost_cap(0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_cap_that_is_no_amount_is_refused() {
+        for (text, cap) in [("", 0.0), ("0", 0.0), (" $5 ", 5.0), ("$ 0.50", 0.5)] {
+            assert_eq!(super::parse_cost_cap(text).unwrap(), cap, "{text}");
+        }
+        for text in ["5,00", "5 USD", "-1", "NaN", "inf", "$"] {
+            let refused = super::parse_cost_cap(text).is_err();
+            assert_eq!(refused, text != "$", "{text}");
+        }
+    }
 
     #[test]
     fn ai_budget_reservations_are_atomic_and_fail_closed() {

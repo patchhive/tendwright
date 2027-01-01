@@ -33,3 +33,9 @@
 .entry-group > .comb-row .comb-row-mark { display: none; }
 .entry-group > p { padding: 10px 4px 14px; border-top: 1px solid var(--surface-border); }
 .entry-group a { color: var(--text-strong); }
+/* On a phone the state goes below, so that the name of a repository has the whole line. */
+@media (max-width: 560px) {
+  .comb-row:has(> .comb-state) { flex-wrap: wrap; }
+  .comb-row:has(> .comb-state) .comb-row-text { flex-basis: calc(100% - 60px); }
+  .comb-row > .comb-state { margin-left: 52px; }
+}

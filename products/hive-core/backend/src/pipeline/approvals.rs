@@ -118,7 +118,12 @@ async fn dispatch_to_the_end(state: AppState, id: String) -> ApiResult<DispatchA
             })?;
         let github_rate =
             super::governance::observe_github_rate(&state, crate::models::now_rfc3339()).await;
-        match db::claim_work_resources(&item, github_rate, 100, 900)
+        // Nothing is reserved for an approval that is already used or no longer holds.
+        if !matches!(approval.lifecycle, ApprovalState::Granted { .. }) {
+            return Err(approval_state_conflict(&approval, "dispatched"));
+        }
+        let limit = crate::work_engine::approved_limit_cents(&approval.dispatch.payload);
+        match db::claim_work_resources(&item, github_rate, limit, 900)
             .map_err(|error| approval_store_error("claim resources for", error))?
         {
             Ok(resources) => Some(resources),
@@ -151,7 +156,6 @@ async fn dispatch_to_the_end(state: AppState, id: String) -> ApiResult<DispatchA
                             Ok(false) => break,
                             Err(error) => {
                                 tracing::error!(%approval_id, %error, "could not renew approved work resource lease");
-                                break;
                             }
                         }
                     }
@@ -174,12 +178,11 @@ async fn dispatch_to_the_end(state: AppState, id: String) -> ApiResult<DispatchA
     }
     if let Some(resources) = &work_resources {
         let actual = match dispatch_result.as_ref() {
-            Ok(DispatchActionResponse::Dispatched { event, .. }) => {
-                crate::verdict::charged_cents(event)
-            }
-            Ok(DispatchActionResponse::PersistenceUncertain { .. })
-            | Ok(DispatchActionResponse::ApprovalRequired { .. })
-            | Err(_) => None,
+            Ok(
+                DispatchActionResponse::Dispatched { event, .. }
+                | DispatchActionResponse::PersistenceUncertain { event, .. },
+            ) => crate::verdict::charged_cents(event, resources.reserved_ai_cents),
+            Ok(DispatchActionResponse::ApprovalRequired { .. }) | Err(_) => None,
         };
         if let Err(error) = db::settle_work_resources(
             resources,

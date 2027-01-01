@@ -4,30 +4,22 @@ import { Dialog, EmptyNote, Facts, MoreList, OutsideLink, Panel, PanelHead, Row,
 import { inRepository } from "@patchhivehq/ui/repository-choice";
 
 import { fetchFindingReceipts, fetchWorkItems, type FindingReceipt, type WorkItem, type WorkLifecycle, type WorkOrigin } from "@/lib/work-ledger";
+import { ALL, OFF, STATIONS, TONES, stationOf } from "@/lib/work-states";
 import { Evidence, Head, ProductMark, ReadNote, age, count, nameOf, useRead, when, words } from "./parts";
 
-/** The lifecycle of a work item. Exceptions are counted apart. */
-const STATIONS = [
-  { id: "found", label: "Discovered", states: ["discovered"], note: "Not dispatched yet" },
-  { id: "sending", label: "Dispatching", states: ["dispatching"], note: "Being sent to a product" },
-  { id: "asking", label: "Awaiting approval", states: ["awaiting_approval"], note: "See Approvals" },
-  { id: "reviewed", label: "In review", states: ["gated"], note: "Under review by TrustGate" },
-  { id: "working", label: "In progress", states: ["dispatched"], note: "A specialist is working on it" },
-  { id: "shipped", label: "Pull request open", states: ["shipped"], note: "Awaiting its maintainers" },
-  { id: "done", label: "Completed", states: ["completed"], note: "Finished" },
-] as const;
-const OFF = [
-  { id: "stopped", label: "Blocked", states: ["blocked"] }, { id: "failed", label: "Failed", states: ["failed"] },
-  { id: "dropped", label: "Abandoned", states: ["abandoned"] }, { id: "unknown", label: "Unknown", states: ["unknown"] },
-] as const;
-const ALL = [...STATIONS, ...OFF];
-const TONES: Record<string, string> = { found: "neutral", sending: "run", asking: "warn", reviewed: "run", working: "run", shipped: "run", done: "good", stopped: "warn", failed: "bad", dropped: "neutral", unknown: "bad" };
-
-export const stationOf = (item: Pick<WorkItem, "lifecycle">) => ALL.find((station) => (station.states as readonly string[]).includes(item.lifecycle.state)) ?? OFF[3];
+/** Who put the work in the ledger, short enough for a row. */
+function sourceOf(origin: WorkOrigin): string {
+  switch (origin.origin) {
+    case "operator": return "Added by an operator";
+    case "product_run": return `From ${nameOf(origin.product_slug)}`;
+    case "suite_run": return "From a suite run";
+    case "conductor_tick": return "From the conductor";
+  }
+}
 
 function originOf(origin: WorkOrigin): string {
   switch (origin.origin) {
-    case "operator": return "Added by hand";
+    case "operator": return sourceOf(origin);
     case "product_run": return `${nameOf(origin.product_slug)}, run ${origin.run_id}`;
     case "suite_run": return `Suite run ${origin.run_id}`;
     case "conductor_tick": return `Conductor, tick ${origin.tick_id}`;
@@ -66,7 +58,7 @@ function Work({ item, onClose, receipts }: { item: WorkItem; onClose: () => void
         {origin.origin === "product_run" ? <a className="comb-button" data-small href={`/apps/${origin.product_slug}/?run=${encodeURIComponent(origin.run_id)}`}>Open the run that found it</a> : null}
       </div>
       <Facts facts={[["Kind", words(identity.kind)], ["Assigned to", `${nameOf(next.product_slug)}, ${words(next.action_id)}`], ["Origin", originOf(origin)], ["Mandate", mandate ?? "None"], ["Attempts", item.attempts], ["Findings", receipts.length]]} />
-      {receipts.length ? <ul className="comb-evidence">{receipts.slice(0, 12).map((receipt) => <li key={receipt.finding_fingerprint}><b>{nameOf(receipt.finding.source.product_slug)}</b>, {when(receipt.ingested_at)}<p>{receipt.finding.rationale}</p></li>)}</ul> : <p className="comb-fine">No finding is attached. It was proposed directly.</p>}
+      {receipts.length ? <ul className="comb-evidence">{receipts.slice(0, 12).map((receipt) => <li key={receipt.finding_fingerprint}><b>{nameOf(receipt.finding.source.product_slug)}</b>, {when(receipt.ingested_at)}<p>{receipt.finding.rationale}</p></li>)}</ul> : <p className="comb-fine">No finding is attached. {origin.origin === "operator" ? "An operator added this work directly." : `It was added directly. Origin: ${originOf(origin)}.`}</p>}
       <Evidence value={{ proposal: item.proposal, lifecycle: life, finding_receipts: receipts }} />
       <p className="comb-fine comb-path">Work {item.id}, fingerprint {item.fingerprint.slice(0, 20)}</p>
     </Dialog>
@@ -77,6 +69,17 @@ const readLedger = async (signal: AbortSignal) => {
   const [items, receipts] = await Promise.all([fetchWorkItems(signal), fetchFindingReceipts(signal)]);
   return { items, receipts };
 };
+
+/** How many work items the server lists. */
+const LISTED = 200;
+
+/** Work and findings are counted apart: one item can have several findings, or none. */
+function sources(items: WorkItem[], receipts: Map<string, FindingReceipt[]>): string {
+  const found = items.filter((item) => receipts.has(item.id));
+  const findings = found.reduce((sum, item) => sum + receipts.get(item.id)!.length, 0);
+  const direct = items.length - found.length;
+  return [found.length && `${found.length} from ${count(findings, "finding")}`, direct && `${direct} added directly`].filter(Boolean).join(", ");
+}
 
 export function Ledger({ find, repository }: { find: string; repository: string }) {
   const read = useRead(readLedger);
@@ -109,10 +112,10 @@ export function Ledger({ find, repository }: { find: string; repository: string 
           <div className="track-off"><span>Exceptions:</span>{OFF.map((station) => { const here = number(station.id); return <button aria-pressed={at === station.id} className="comb-button" data-small data-tone={here ? TONES[station.id] : "neutral"} key={station.id} onClick={() => choose(station.id)} type="button"><span className="comb-tone" />{station.label} {here}</button>; })}</div>
         </Panel>
         <Panel>
-          <PanelHead note={`${visible.length} of ${items.length} shown${read.data.receipts.length ? `, backed by ${count(read.data.receipts.length, "finding")}` : ""}`} title={at ? ALL.find(({ id }) => id === at)!.label : "All work"}><SearchField label="Search work items" onChange={setQuery} value={query} /></PanelHead>
+          <PanelHead note={`${visible.length} of ${read.data.items.length >= LISTED ? `the newest ${items.length}` : items.length} shown. ${sources(items, receipts)}`} title={at ? ALL.find(({ id }) => id === at)!.label : "All work"}><SearchField label="Search work items" onChange={setQuery} value={query} /></PanelHead>
           {items.length ? <MoreList empty="No work matches." first={8} items={visible} noun="work items" renderItem={(item: WorkItem) => {
             const station = stationOf(item);
-            return <Row data-product={item.proposal.proposed_dispatch.product_slug} detail={<>{item.proposal.rationale}<br />{standing(item.lifecycle)}</>} end={<State tone={TONES[station.id]}>{station.label}</State>} key={item.id} mark={<ProductMark slug={item.proposal.proposed_dispatch.product_slug} />} onClick={() => setShown(item.id)} title={`${item.proposal.identity.repository}, ${item.proposal.identity.subject_ref}`} />;
+            return <Row data-product={item.proposal.proposed_dispatch.product_slug} detail={<>{item.proposal.rationale}<br />{standing(item.lifecycle)} · {sourceOf(item.proposal.origin)}</>} end={<State tone={TONES[station.id]}>{station.label}</State>} key={item.id} mark={<ProductMark slug={item.proposal.proposed_dispatch.product_slug} />} onClick={() => setShown(item.id)} title={`${item.proposal.identity.repository}, ${item.proposal.identity.subject_ref}`} />;
           }} resetKey={`${at}|${needle}|${repository}`} /> : <EmptyNote>{repository ? `No work about ${repository}.` : <><span>Work starts with a mandate, or with a specialist that finds a real problem in a real repository.</span><a className="comb-button" data-small href="/control/#mandates">Open mandates</a></>}</EmptyNote>}
         </Panel>
       </> : null}

@@ -14,7 +14,7 @@ const EMPTY: MandateConfig = {
   name: "", objective: "",
   scope: { search_query: "archived:false", topics: [], languages: ["rust"], min_stars: 25, max_repositories: 8, issues_per_repository: 30, stale_days: 45 },
   requested_autonomy: "propose",
-  limits: { pr_budget: 3, cost_budget_cents_per_day: 500, per_owner_open_prs: 1, cooldown_after_close_days: 14 },
+  limits: { pr_budget: 3, cost_budget_cents_per_day: 500, run_cost_limit_cents: 100, per_owner_open_prs: 1, cooldown_after_close_days: 14 },
 };
 const list = (text: string) => [...new Set(text.split(",").map((item) => item.trim()).filter(Boolean))];
 
@@ -23,6 +23,7 @@ export function MandateForm({ mandate, onClose, onSaved }: { mandate?: MandateRe
   const [topics, setTopics] = useState(form.scope.topics.join(", "));
   const [languages, setLanguages] = useState(form.scope.languages.join(", "));
   const [cost, setCost] = useState(String(form.limits.cost_budget_cents_per_day / 100));
+  const [runCost, setRunCost] = useState(String(form.limits.run_cost_limit_cents / 100));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const scope = (patch: Partial<MandateConfig["scope"]>) => setForm((now) => ({ ...now, scope: { ...now.scope, ...patch } }));
@@ -30,7 +31,7 @@ export function MandateForm({ mandate, onClose, onSaved }: { mandate?: MandateRe
   const number = (label: string, value: number, min: number, max: number, set: (value: number) => void, note?: ReactNode) => <label className="comb-field"><span>{label}</span><input className="comb-input" max={max} min={min} onChange={(event) => set(event.target.valueAsNumber)} required type="number" value={Number.isNaN(value) ? "" : value} />{note ? <small className="comb-fine">{note}</small> : null}</label>;
 
   async function save() {
-    const config: MandateConfig = { ...form, name: form.name.trim(), objective: form.objective.trim(), scope: { ...form.scope, search_query: form.scope.search_query.trim(), topics: list(topics), languages: list(languages) }, limits: { ...form.limits, cost_budget_cents_per_day: Math.round(Number(cost) * 100) } };
+    const config: MandateConfig = { ...form, name: form.name.trim(), objective: form.objective.trim(), scope: { ...form.scope, search_query: form.scope.search_query.trim(), topics: list(topics), languages: list(languages) }, limits: { ...form.limits, cost_budget_cents_per_day: Math.round(Number(cost) * 100), run_cost_limit_cents: Math.round(Number(runCost) * 100) } };
     if (!config.scope.search_query && !config.scope.topics.length && !config.scope.languages.length) return setProblem("Enter a search, a topic or a language.");
     if (config.scope.search_query.startsWith("repo:")) return setProblem("A mandate searches across repositories, so the search cannot start with repo:.");
     setBusy(true);
@@ -69,6 +70,7 @@ export function MandateForm({ mandate, onClose, onSaved }: { mandate?: MandateRe
             {number("Maximum open per owner", form.limits.per_owner_open_prs, 1, 20, (per_owner_open_prs) => limits({ per_owner_open_prs }))}
             {number("Cooldown after a rejection (days)", form.limits.cooldown_after_close_days, 0, 365, (cooldown_after_close_days) => limits({ cooldown_after_close_days }))}
             <label className="comb-field"><span>AI budget per day (US$)</span><input className="comb-input" max={10_000} min={0} onChange={(event) => setCost(event.target.value)} required step="0.01" type="number" value={cost} /></label>
+            <label className="comb-field"><span>AI limit per run (US$)</span><input className="comb-input" max={10_000} min={0} onChange={(event) => setRunCost(event.target.value)} required step="0.01" type="number" value={runCost} /><small className="comb-fine">Reserved before the run starts. RepoReaper stops before a request that could exceed it. 0 sets no hard limit.</small></label>
           </div>
         </fieldset>
         {problem ? <p className="comb-notice" data-tone="bad" role="alert">{problem}</p> : null}

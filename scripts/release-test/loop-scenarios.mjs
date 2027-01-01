@@ -110,10 +110,10 @@ export const SCENARIOS = [
     today: { ...shipped, work: [...shipped.work, "beta/tool issue:8: blocked"] },
   },
   {
-    name: "a day's AI budget that is too small",
+    name: "no AI budget for the day",
     setup: calc,
     async act(world) {
-      await world.mandate({ cost_budget_cents_per_day: 50 });
+      await world.mandate({ cost_budget_cents_per_day: 0 });
       const { items: [item] } = await world.discover();
       assert.match(`${item.lifecycle.reason}`, /^Resource admission denied/);
     },

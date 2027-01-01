@@ -74,11 +74,8 @@ export interface WorkHandoffEdge {
   from_product: string;
   to_product: string;
   work_items: number;
-  active_work_items: number;
-  delivered: number;
-  failed: number;
-  /** Null when nothing was delivered yet. */
-  last_delivered_at: string | null;
+  /** The same work items by state. They add up to `work_items`. */
+  by_state: Partial<Record<WorkLifecycle["state"], number>>;
   last_observed_at: string;
 }
 

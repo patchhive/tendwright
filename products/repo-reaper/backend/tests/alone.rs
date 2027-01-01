@@ -138,6 +138,8 @@ async fn alone() {
     a_reviewed_draft_is_opened(&night).await;
     a_person_stops_a_webhook_run(&night).await;
     a_bad_review_stops_the_pull_request(&night).await;
+    no_patch_is_paid_for_once_the_review_stops(&night).await;
+    a_follow_up_keeps_to_its_limit(&night).await;
     an_owner_gets_a_limited_number_of_pull_requests(&night).await;
     std::fs::remove_dir_all(night.folder).unwrap();
 }
@@ -308,13 +310,88 @@ async fn a_bad_review_stops_the_pull_request(night: &Night) {
     held("failguard_policy").await;
 
     night.world().memory = "";
-    night.world().memory_dies = true;
+    night.world().memory_dies_after = "reaper";
     held("repo_memory_unavailable").await;
+}
+
+/// RepoMemory answered when the run began, and stops before a patch is asked for.
+async fn no_patch_is_paid_for_once_the_review_stops(night: &Night) {
+    for (after, may_ask) in [("scout", 0), ("judge", 1)] {
+        night.world().memory = "";
+        night.world().memory_dies_after = after;
+        forget_pushed_branches(night);
+        let asked = night.world().asked.len();
+        let shown = night.press_run("direct", REPO).await;
+        let world = night.world();
+        let roles: Vec<_> = world.asked[asked..].iter().map(|(role, _)| *role).collect();
+        let judges = roles.iter().filter(|role| **role == "judge").count();
+        assert_eq!(judges, may_ask, "after the {after}: {roles:?}");
+        assert!(!roles.contains(&"reaper"), "after the {after}: {roles:?}");
+        assert!(world.pulls.is_empty());
+        assert!(shown.contains("review_unavailable"), "{shown}");
+    }
+    night.world().memory = "";
+    night.world().memory_dies_after = "";
+}
+
+async fn a_follow_up_keeps_to_its_limit(night: &Night) {
+    let branch = std::process::Command::new("git")
+        .args(["branch", "reaper/follow-up", "main"])
+        .current_dir(night.folder.join("app"))
+        .status();
+    assert!(branch.unwrap().success());
+    night.world().pull_state = "open";
+    let ask = async |limit: f64| {
+        let request = json!({
+            "repository": REPO, "pull_request_number": 99, "pull_request_title": "fixable",
+            "maintainer_message": "Please change it", "maintainer_login": "maintainer",
+            "cost_budget_usd": limit,
+        });
+        let asked = night.world().asked.len();
+        let path = "/maintainer-engagements/follow-up";
+        let answer: Value = serde_json::from_str(&post(night, path, &[], request).await).unwrap();
+        let asked = night.world().asked.len() - asked;
+        (asked, answer["cost"].as_f64().unwrap())
+    };
+    let (asked, cost) = ask(0.000001).await;
+    assert_eq!(
+        (asked, cost),
+        (0, 0.0),
+        "the limit holds before the first call"
+    );
+    let (asked, cost) = ask(5.0).await;
+    assert!(
+        asked > 0 && cost > 0.0 && cost < 5.0,
+        "{asked} calls, {cost}"
+    );
+
+    night.world().pull_state = "";
+
+    std::env::set_var("COST_BUDGET_USD", "0.000001");
+    let before = night.world().asked.len();
+    night.press_dry_run(REPO).await;
+    night.press_run("direct", REPO).await;
+    assert_eq!(night.world().asked.len(), before, "a run with no room");
+    std::env::set_var("COST_BUDGET_USD", "5");
+    night.press_dry_run(REPO).await;
+    assert!(night.world().asked.len() > before);
+
+    std::env::set_var("COST_BUDGET_USD", "5 USD");
+    let before = traces(night);
+    for entry in ENTRIES {
+        begin(night, entry).await;
+        assert_eq!(
+            traces(night),
+            before,
+            "{entry} with a cap that can't be read"
+        );
+    }
+    std::env::remove_var("COST_BUDGET_USD");
 }
 
 async fn an_owner_gets_a_limited_number_of_pull_requests(night: &Night) {
     night.world().memory = "";
-    night.world().memory_dies = false;
+    night.world().memory_dies_after = "";
     std::env::set_var("REAPER_MAX_OPEN_PRS_PER_OWNER", "1");
     let conn = db::get_conn().unwrap();
     conn.execute("DELETE FROM repo_reaper_pr_tracking", [])

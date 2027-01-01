@@ -18,7 +18,9 @@ use std::{
 };
 use uuid::Uuid;
 
-use crate::agents::{ai_call, clear_cooldown, get_cooldowns, AgentCallParams, DEFAULT_MAX_TOKENS};
+use crate::agents::{
+    ai_call, clear_cooldown, get_cooldowns, parse_cost_cap, AgentCallParams, DEFAULT_MAX_TOKENS,
+};
 use crate::db::{
     agents_from_storage_json, agents_to_storage_json, get_conn, get_lifetime_cost,
     normalize_codex_agent, normalize_openrouter_agent, save_active_agents, set_setting,
@@ -311,6 +313,9 @@ fn config_updates(body: ConfigSave) -> Vec<(String, String)> {
 }
 
 async fn save_config(Json(body): Json<ConfigSave>) -> Json<Value> {
+    if let Err(error) = parse_cost_cap(body.cost_budget.as_deref().unwrap_or_default()) {
+        return Json(json!({ "saved": false, "error": error.to_string() }));
+    }
     let updates = config_updates(body);
     let saved = persist_env_updates(&canonical_env_path(), &updates).is_ok();
     Json(json!({

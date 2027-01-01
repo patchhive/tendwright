@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 pub use patchhive_product_core::hivecore_kernel::AutonomyLevel as MandateAutonomy;
@@ -251,16 +251,6 @@ impl WorkLifecycle {
         }
     }
 
-    /// When the receiving product took the work, if it did.
-    pub fn delivered_at(&self) -> Option<&str> {
-        match self {
-            Self::Dispatched { dispatched_at, .. } => Some(dispatched_at),
-            Self::Shipped { shipped_at, .. } => Some(shipped_at),
-            Self::Completed { completed_at, .. } => Some(completed_at),
-            _ => None,
-        }
-    }
-
     pub fn is_terminal(&self) -> bool {
         matches!(
             self,
@@ -300,13 +290,9 @@ pub struct WorkHandoffEdge {
     pub from_product: String,
     pub to_product: String,
     pub work_items: u32,
-    pub active_work_items: u32,
-    /// Work that reached the second product and was not turned down.
-    pub delivered: u32,
-    /// Work that ended without reaching a result there.
-    pub failed: u32,
-    /// When the newest delivery was. Empty when nothing was delivered yet.
-    pub last_delivered_at: Option<String>,
+    /// The same work items by their state. Each counts once, so these add up to `work_items`.
+    pub by_state: BTreeMap<String, u32>,
+    /// When the newest finding arrived.
     pub last_observed_at: String,
 }
 
@@ -544,17 +530,38 @@ impl MandateScope {
 pub struct MandateLimits {
     pub pr_budget: u32,
     pub cost_budget_cents_per_day: u64,
+    /// The most that one run may spend on AI. HiveCore reserves it in full before the run
+    /// starts, and the product is held to it. Zero means that only an estimate is reserved.
+    #[serde(default = "default_run_cost_limit_cents")]
+    pub run_cost_limit_cents: u64,
     pub per_owner_open_prs: u32,
     pub cooldown_after_close_days: u32,
 }
 
+/// What HiveCore always reserved for a run, so older mandates admit as many runs as before.
+fn default_run_cost_limit_cents() -> u64 {
+    crate::verdict::ESTIMATED_AI_CENTS
+}
+
 impl MandateLimits {
+    /// The hard limit for one run, which is never more than the day's budget.
+    pub fn run_limit_cents(&self) -> Option<u64> {
+        Some(
+            self.run_cost_limit_cents
+                .min(self.cost_budget_cents_per_day),
+        )
+        .filter(|cents| *cents > 0)
+    }
+
     fn validated(self) -> Result<Self, String> {
         if self.pr_budget > 100 {
             return Err("pr_budget must not exceed 100".into());
         }
         if self.cost_budget_cents_per_day > 1_000_000 {
             return Err("cost_budget_cents_per_day must not exceed 1000000".into());
+        }
+        if self.run_cost_limit_cents > 1_000_000 {
+            return Err("run_cost_limit_cents must not exceed 1000000".into());
         }
         if self.per_owner_open_prs == 0 || self.per_owner_open_prs > 20 {
             return Err("per_owner_open_prs must be between 1 and 20".into());

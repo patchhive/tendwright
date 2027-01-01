@@ -95,7 +95,10 @@ pub fn of_ending(end: &Value) -> Verdict {
 }
 
 /// What to charge for a dispatch, or None if it cost nothing.
-pub fn charged_cents(event: &ProductActionEvent) -> Option<u64> {
+///
+/// A cost that is not known counts as everything that was reserved, because the product may have
+/// spent it and may still be waiting for an answer that it has to pay for.
+pub fn charged_cents(event: &ProductActionEvent, reserved_cents: u64) -> Option<u64> {
     let answer = answer(&event.response_json);
     let named = ["cost", "cost_usd", "total_cost_usd"]
         .iter()
@@ -104,8 +107,8 @@ pub fn charged_cents(event: &ProductActionEvent) -> Option<u64> {
         .map(|cost| (cost * 100.0).ceil() as u64);
     match event.status.as_str() {
         // It was working when it was interrupted, so it did spend something.
-        _ if answer["status"] == "interrupted" => named.or(Some(ESTIMATED_AI_CENTS)),
-        DISPATCHED | UNCERTAIN => named.or(Some(ESTIMATED_AI_CENTS)),
+        _ if answer["status"] == "interrupted" => named.or(Some(reserved_cents)),
+        DISPATCHED | UNCERTAIN => named.or(Some(reserved_cents)),
         _ => named.filter(|cents| *cents > 0),
     }
 }
@@ -233,7 +236,7 @@ mod tests {
             "error": verdict.reason, "created_at": "",
         }));
         let event = event.unwrap();
-        let cents = charged_cents(&event);
+        let cents = charged_cents(&event, ESTIMATED_AI_CENTS);
         (verdict.status.into(), lifecycle(action, &event), cents)
     }
 
@@ -357,7 +360,7 @@ mod tests {
         assert_eq!(lifecycle("run", &event).kind(), "failed");
         event.status = FAILED.into();
         event.response_json = json!({ "status": "interrupted", "retry": true });
-        assert_eq!(charged_cents(&event), Some(ESTIMATED_AI_CENTS));
+        assert_eq!(charged_cents(&event, 250), Some(250));
     }
 
     #[test]
