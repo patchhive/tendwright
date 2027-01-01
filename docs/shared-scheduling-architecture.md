@@ -46,10 +46,9 @@ DELETE /schedules/:name
 POST   /schedules/:name/run
 ```
 
-`@patchhivehq/ui` provides `ProductScheduleManager` for the corresponding
-operator surface: save current inputs, load them, pause or enable the schedule,
-run now, inspect the next/last run, and delete it. Honeycomb pages use `SchedulePanel` for the
-same work. RepoReaper has two of them, so a schedule that writes is never listed with one that
+`@patchhivehq/ui` provides `SchedulePanel` for the corresponding
+operator surface: save inputs, change them, pause or enable the schedule,
+run now, inspect the next/last run, and delete it. RepoReaper has two of them, so a schedule that writes is never listed with one that
 only looks.
 
 Full Controls sections use the shared `PresetPanel`, `SchedulePanel`,

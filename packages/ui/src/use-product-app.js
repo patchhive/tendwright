@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NO_HISTORY_READ, historyNotice, historyReadFailed, historyWasRead, knownMetric } from "./history-read.js";
+import { NO_HISTORY_READ, historyNotice, historyReadFailed, historyWasRead } from "./history-read.js";
 import { inRepository, useRepositoryChoice } from "./repository-choice.js";
 import { IN_TENDWRIGHT } from "./tendwright.js";
 import { useSavedDashboardViews } from "./workspace.jsx";
@@ -202,17 +202,7 @@ export function useProductApp({ apiBase, config, fetcher, picksRepository = fals
     return config.historyDashboard?.sortEntries ? [...next].sort((left, right) => config.historyDashboard.sortEntries(left, right, historyDashboard.view.sort)) : next;
   }, [config, history, historyDashboard.view, historyQuery]);
   const historyFilters = config.historyDashboard?.filters?.(history, historyDashboard.view) || [];
-  const metrics = (config.metrics?.(result, overview, health) || []).map((metric) => knownMetric(metric, historyRead));
   const notice = historyNotice(historyRead);
-  const hero = config.hero?.(result, overview);
-  const status = config.status?.(result, overview);
-  const priorityItems = useMemo(() => {
-    if (config.priorityItems) return config.priorityItems(items, result).slice(0, 3);
-    return [...items]
-      .filter((item) => ["hot", "warn"].includes(item.tone))
-      .sort((left, right) => Number(right.score || 0) - Number(left.score || 0))
-      .slice(0, 3);
-  }, [config, items, result]);
   const formFields = typeof config.fields === "function" ? config.fields(health, form) : config.fields;
   const connectionLabel = config.connectionLabel?.(health) || githubStatusLabel(health, true);
   const connectionValue = config.connectionValue?.(health) || githubStatusLabel(health);
@@ -223,7 +213,6 @@ export function useProductApp({ apiBase, config, fetcher, picksRepository = fals
     || (config.requiresRepo === false ? "discovery scope" : "no repository selected");
   const canRun = config.canRun ? config.canRun(form, health) : config.requiresRepo === false || Boolean(form.repo?.trim());
   const queueTotal = config.queueTotal?.(result, items) ?? items.length;
-  const queueTotalLabel = config.queueTotalLabel?.(result, items) || "tracked";
   const hasActiveDashboardFilter = Boolean(query.trim())
     || Object.entries(dashboardDefaultView).some(
       ([key, defaultValue]) => dashboard.view[key] !== defaultValue,
@@ -239,9 +228,9 @@ export function useProductApp({ apiBase, config, fetcher, picksRepository = fals
 
   return {
     activeTab, allHistory, canRun, chooseRepository, checks, connectionLabel, connectionName, connectionValue, dashboard, dashboardFilters, enterRepository, error, filtered,
-    filteredHistory, form, formFields, health, hero, hiddenQueueCount, history, historyDashboard, historyFilters, historyQuery, historyRead, inputRef,
-    items, load, loading, metrics, notice, overview, priorityItems, query, queueTotal, queueTotalLabel, refresh, repository,
-    result, run, running, selected, setActiveTab, setError, setForm, setHistoryQuery, setQuery, setSelected, showAllQueueItems, status, tabs,
+    filteredHistory, form, formFields, health, hiddenQueueCount, history, historyDashboard, historyFilters, historyQuery, historyRead, inputRef,
+    items, load, loading, notice, overview, query, queueTotal, refresh, repository,
+    result, run, running, selected, setActiveTab, setError, setForm, setHistoryQuery, setQuery, setSelected, showAllQueueItems, tabs,
     targetLabel, open,
   };
 }

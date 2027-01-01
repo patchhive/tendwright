@@ -122,7 +122,7 @@ sections, and no page names another product before someone opens the optional co
 - Use status colors only for a state, and always with a word or a sign.
 - Put wide content in its own scrolling box. Give that box `position: relative`, or hidden text
   for screen readers inside it makes the whole page scroll sideways.
-- Use saved dashboard views, shared filter/sort controls, and activity timelines
+- Use saved dashboard views and the shared filter/sort controls
   for repeatable investigation.
 - Put presets, schedules, target selection, repository controls, and suite
   service integration in a **Controls** section when supported. A section can have a name of

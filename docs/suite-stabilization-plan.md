@@ -50,7 +50,7 @@ Extract a backend or frontend seam when the same stable behavior appears in two
 products, before a third private copy lands. Good shared seams include auth,
 rate limiting, SQLite pooling, startup diagnostics, schedules, repository
 policy, GitHub transport, model discovery, shell layout, dashboard controls,
-progressive lists, and activity timelines. Product scoring, evidence meaning,
+and progressive lists. Product scoring, evidence meaning,
 report voice, and safety decisions remain product-owned.
 
 ## 5. Exercise the real suite

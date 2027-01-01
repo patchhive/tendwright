@@ -22,7 +22,7 @@ export const NEIGHBORS = [
   { slug: "release-sentry", state: (entry) => said({ hold: { label: "No go", tone: "bad" }, watch: { label: "Wait", tone: "warn" }, ready: { label: "Go", tone: "good" } }, entry, "decision") },
   { slug: "flake-sting", state: (entry) => found(entry.flaky_signals, "flaky signal") },
   { slug: "dep-triage", state: (entry) => ({ label: `${count(entry.update_now, "upgrade")} for today`, tone: entry.update_now ? "warn" : "good" }) },
-  { slug: "vuln-triage", state: (entry) => ({ label: `${count(entry.fix_now, "finding")} to fix now`, tone: entry.fix_now ? "bad" : "good" }) },
+  { slug: "vuln-triage", state: (entry) => ({ label: `${count(entry.fix_now, "alert")} to fix now`, tone: entry.fix_now ? "bad" : "good" }) },
   { slug: "repo-memory", items: (data) => data.history, state: (entry) => ({ label: count(entry.memories_created, "lesson"), tone: "neutral" }) },
 ];
 

@@ -26,8 +26,13 @@ export function historyNotice(read) {
   return "";
 }
 
-/** A zero on a card is only shown when it is known to be one. */
-export function knownMetric(metric, read) {
-  if (!historyUnknown(read) || Number(metric.value) !== 0) return metric;
-  return { ...metric, value: "—", footerRight: "unavailable" };
+function defaultPlural(noun) {
+  return /[^aeiou]y$/i.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`;
+}
+
+/** A number with its noun. A count that could not be read is null, and not zero. */
+export function countLabel(value, noun, plural = defaultPlural(noun)) {
+  if (value === null) return `unknown ${plural}`;
+  const count = Number(value || 0);
+  return `${count} ${count === 1 ? noun : plural}`;
 }

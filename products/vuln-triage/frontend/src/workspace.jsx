@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { KeyRound } from "lucide-react";
-import { CopyButton, EmptyNote, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, Row, State, TokenHelp, WarningsPanel, age, inRepository, plainText, useSavedRuns } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, RelatedWork, Row, State, TokenHelp, WarningsPanel, age, inRepository, plainText, useSavedRuns } from "@patchhivehq/ui";
 import { BANDS, FEEDS, FEED_STATES, TOKEN_HELP, bandOf, casesOf, changes, cureOf, daysOpen, feedOf, fullyRead, isDependency, keyOf, likelihoodOf, nameOf, ownerOf, plural, rangeOf, readyFixes, roomOf, scanMarkdown, scoreParts, severityOf, severityTone, trendOf, warningLabel } from "./locks.js";
 import { Lock, Wall } from "./wall.jsx";
 
@@ -201,6 +201,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
         <FeedsPanel result={result} />
       </div>
       {cases.some((entry) => isDependency(entry.top)) ? since : null}
+      <RelatedWork about={{ repo: result.repo }} product="vuln-triage" />
       <Queue app={app} change={change} config={config} loading={loading} />
       {help}
     </>

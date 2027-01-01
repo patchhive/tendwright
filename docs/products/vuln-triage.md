@@ -154,6 +154,9 @@ What only this page shows:
   both scans read
 - the state of each feed: read, could not be read, switched off or unknown
 
+Inside Tendwright the page also links to what other products saved about the same
+repository, such as DepTriage's upgrades. Each link opens that exact run.
+
 The earlier page had an activity timeline. It was made up from the fields of one
 alert, so it is gone until real events are saved.
 

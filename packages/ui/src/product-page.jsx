@@ -1,5 +1,5 @@
-// A specialist's page in the Honeycomb look. IntegratedProductApp draws the same things for
-// the products that have not moved here yet.
+// A specialist's page in the Honeycomb look. The config says what it reads, and the product's
+// own Workspace draws what only that product can show.
 import { useCallback, useEffect, useState } from "react";
 import { FileSliders, Gauge, History, Play, ShieldCheck } from "lucide-react";
 import { AppFrame } from "./app-frame.jsx";
