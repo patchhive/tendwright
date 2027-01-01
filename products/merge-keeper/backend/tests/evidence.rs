@@ -51,7 +51,19 @@ async fn only_complete_evidence_makes_a_pull_request_ready() {
     assert_eq!((readiness.as_str(), keys.len()), ("ready", 0), "{keys:?}");
     assert!(summary.contains("1 check passed"), "{summary}");
 
+    // Feedback that was given and resolved is no reason to wait.
+    let (readiness, keys, _) = verdict(&hub, |world| {
+        world.peers[REVIEW_BEE] = json!({ "status": "resolved" });
+    })
+    .await;
+    assert_eq!((readiness.as_str(), keys.len()), ("ready", 0), "{keys:?}");
+
     let cases: Vec<(&str, &str, Change)> = vec![
+        (
+            "not-reviewed",
+            "hold",
+            Box::new(|world| world.peers[REVIEW_BEE] = json!({ "status": "quiet" })),
+        ),
         ("no-checks", "hold", Box::new(|world| world.runs.clear())),
         (
             "checks-pending",

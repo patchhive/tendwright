@@ -100,7 +100,7 @@ function opinionsOf(result, linked) {
   return [
     {
       name: "ReviewBee", product: "review-bee", linked: linked.review_bee_configured, given: review,
-      verdict: review?.status, tone: { clear: "good", "follow-up": "warn", attention: "bad" }[review?.status],
+      verdict: review?.status, tone: { clear: "good", resolved: "good", "follow-up": "warn", attention: "bad" }[review?.status],
       facts: [[review?.open_items, "open item"], [review?.actionable_threads, "thread to act on", "threads to act on"]], lines: review?.top_items,
     },
     {

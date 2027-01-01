@@ -22,7 +22,7 @@ export function latestChecks(history) {
 }
 
 const GATES = [
-  { id: "approvals", label: "Approvals", keys: ["changes-requested", "no-approval"] },
+  { id: "approvals", label: "Approvals", keys: ["changes-requested", "no-approval", "not-reviewed"] },
   { id: "checks", label: "Checks", keys: ["checks-failing", "checks-pending", "checks-unknown", "no-checks"] },
   { id: "threads", label: "Threads", keys: ["open-review-threads", "open-threads", "review-bee-pressure", "review-bee-follow-up"] },
   { id: "merge", label: "Mergeable", keys: ["pr-closed", "already-merged", "draft-pr", "merge-conflict", "merge-state-uncertain", "merge-rules-unreadable", "merge-policy-hold"] },
