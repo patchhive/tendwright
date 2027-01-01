@@ -251,9 +251,13 @@ Repository safety controls (applied before direct reads and retained during disc
 
 ```bash
 cd products/signal-hive
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products signal-hive --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 ### Default Ports
 
@@ -268,12 +272,15 @@ Frontend: `http://localhost:5174`
 ### Split Workflow
 
 ```bash
+# Terminal 1
 cd products/signal-hive/backend
+[ -e .env ] || cp ../.env.example .env
 cargo run
 
-cd ../frontend
+# Terminal 2
+cd products/signal-hive/frontend
 npm install
-npm run dev
+VITE_API_URL=http://127.0.0.1:8010 npm run dev
 ```
 
 ---

@@ -90,9 +90,14 @@ refactor is safe or even necessary.
 
 ```bash
 cd products/refactor-scout
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products refactor-scout --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
+echo "REFACTOR_SCOUT_ALLOW_REMOTE_FS=true" >> .env   # without it, Docker's requests can't start a scan
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 | Service | URL |
 |---------|-----|
@@ -105,16 +110,15 @@ Frontend: `http://localhost:5182`
 ### Split backend and frontend
 
 ```bash
-cp .env.example .env
-
-# Terminal 1 — backend
+# Terminal 1
 cd products/refactor-scout/backend
+[ -e .env ] || cp ../.env.example .env
 cargo run
 
-# Terminal 2 — frontend
+# Terminal 2
 cd products/refactor-scout/frontend
 npm install
-npm run dev
+VITE_API_URL=http://127.0.0.1:8090 npm run dev
 ```
 
 ### Unified backend
@@ -122,6 +126,7 @@ npm run dev
 The RefactorScout engine is also mounted in-process by the shared suite backend:
 
 ```bash
+mkdir -p data
 PATCHHIVE_DB_PATH="$PWD/data/patchhive.db" \
 PATCHHIVE_PRODUCTS=refactor-scout \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml

@@ -64,25 +64,32 @@ CI/check status context, and explicit handoffs to TrustGate and MergeKeeper.
 ### Docker
 
 ```bash
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products review-bee --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](../../docs/products/README.md#running-one-product-alone) explains the
+extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5177`
 Backend: `http://localhost:8040`
 
 ### Split Backend and Frontend
 
-Run these in separate terminals:
-
 ```bash
-cp .env.example .env
+# Terminal 1
+cd backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cargo run --manifest-path backend/Cargo.toml
-npm --prefix frontend install && npm --prefix frontend run dev
+# Terminal 2
+cd frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8040 npm run dev
 ```
 
-Run the backend command from `products/review-bee` so it loads the product-root `.env`.
 The canonical frontend uses the shared PatchHive specialist UI v3 shell.
 
 ## Configuration

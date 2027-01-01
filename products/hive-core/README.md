@@ -59,24 +59,23 @@ This is intentionally narrower than full orchestration. HiveCore should earn tha
 
 ## Quick Start
 
-### Docker
+HiveCore's page needs Tendwright's backend, which runs HiveCore and the other products together.
+To use it, run [Tendwright](../../docs/image-distribution.md). To work on it from source:
 
 ```bash
-cp .env.example .env
-docker compose up --build
+# Terminal 1, from the repository root
+PATCHHIVE_PRODUCTS=all cargo run --manifest-path services/patchhive-backend/Cargo.toml
+
+# Terminal 2, from the repository root
+npm --prefix products/hive-core/frontend install
+npm --prefix products/hive-core/frontend run dev
 ```
 
 Frontend: `http://localhost:5183`
 Backend: `http://localhost:8100`
 
-### Split Backend and Frontend
-
-```bash
-cp .env.example .env
-
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
-```
+Settings come from the `.env` in the repository's root. The `docker-compose.yml` and the program in
+this folder start HiveCore's API alone, without the addresses that the page calls.
 
 The canonical HiveCore cockpit is a standalone React/Vite application with its own
 honey/amber control-plane design. Generate the first local API key from

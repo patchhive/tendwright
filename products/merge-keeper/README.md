@@ -38,9 +38,14 @@ It reads a pull request the way a strong reviewer or engineering lead would: wha
 ### Docker
 
 ```bash
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products merge-keeper --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](../../docs/products/README.md#running-one-product-alone) explains the
+extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5178`
 Backend: `http://localhost:8050`
@@ -48,10 +53,15 @@ Backend: `http://localhost:8050`
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8050 npm run dev
 ```
 
 The canonical specialist UI lives in `frontend/`.
