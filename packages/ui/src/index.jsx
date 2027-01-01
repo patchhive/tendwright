@@ -196,7 +196,7 @@ export { inRepository, useRepositoryChoice } from "./repository-choice.js";
 export { suiteProduct } from "./suite-products.js";
 export { StatusDot } from "./sidebar.jsx";
 export { CopyButton, Dialog, EmptyNote, Facts, Hero, Panel, PanelHead, PanelTabs, Row, State, StatTiles } from "./page-parts.jsx";
-export { FindingsPanel, MoreList, OutsideLink, ProductPage, StartupPanel, age, toneOf, useFailedRuns } from "./product-page.jsx";
+export { FindingsPanel, MoreList, OutsideLink, ProductPage, StartupPanel, age, plainText, toneOf, useFailedRuns } from "./product-page.jsx";
 export { RunField } from "./form-fields.jsx";
 export { ProductIcon } from "./honeycomb.jsx";
 export { SchedulePanel } from "./schedules.jsx";

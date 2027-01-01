@@ -33,6 +33,9 @@ export function age(value) {
   return `${Math.floor(minutes / 1440)} days ago`;
 }
 
+/** Text from a server without its Markdown code marks, which a page does not draw. */
+export const plainText = (text) => (typeof text === "string" ? text.replaceAll("`", "") : text);
+
 /** Shows a few, then more on request. */
 export function MoreList({ empty, first = 6, items, more = 60, noun, renderItem, resetKey }) {
   const [shown, setShown] = useState(first);
@@ -87,7 +90,7 @@ export function FindingsPanel({ app, config, renderItem }) {
         first={config.dashboard.initialCount}
         items={app.filtered}
         noun={config.dashboard.itemLabel}
-        renderItem={renderItem || ((item) => <Row detail={item.summary || item.meta} end={<State tone={toneOf(item.tone)}>{item.status}</State>} key={`${item.id}-${item.title}`} onClick={() => app.open(item)} title={item.title} />)}
+        renderItem={renderItem || ((item) => <Row detail={plainText(item.summary || item.meta)} end={<State tone={toneOf(item.tone)}>{item.status}</State>} key={`${item.id}-${item.title}`} onClick={() => app.open(item)} title={plainText(item.title)} />)}
         resetKey={`${app.result?.id}|${app.query}|${JSON.stringify(app.dashboard.view)}`}
       />
     </Panel>
