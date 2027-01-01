@@ -37,8 +37,24 @@ export interface RunEvent {
   durationMs: number | null;
   /** Human-relative age, rendered directly. */
   ts: string;
-  /** ISO start, for windowing and sorting. Empty on seed rows. */
+  /** ISO start, for windowing and sorting. Empty when the product gave none. */
   startedAt: string;
+  slug: string;
+  /** The state in words. A product's own word stands in for one that the suite does not know. */
+  word: string;
+  /** The product's own sentence about the run. */
+  summary: string;
+  /** Null when the run is not about one repository. */
+  repository: string | null;
+  /** What a failed run says about itself. Null when the product did not say. */
+  errorCode: string | null;
+  stage: string | null;
+}
+
+/** Some products give a run its own id as a title. That says nothing, so it gets a plain name. */
+export function runTitle(run: { id: string; title: string; summary: string }, product: string): string {
+  const title = run.title.trim();
+  return title && !run.id.startsWith(title) ? title : title ? `${product} run` : run.summary || `${product} run`;
 }
 
 export type RunLifecycleStatus =

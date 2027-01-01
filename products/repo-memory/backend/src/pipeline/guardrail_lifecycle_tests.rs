@@ -30,6 +30,9 @@ pub(super) fn database() {
         std::env::set_var("REPO_MEMORY_DB_PATH", &path);
         // Tests run in parallel, and each may hold a connection.
         std::env::set_var("REPO_MEMORY_DB_POOL_SIZE", "64");
+        // They also queue to write to this one file. On a slow disk the last in line waits
+        // longer than the product's 250 ms limit.
+        std::env::set_var("PATCHHIVE_DB_BUSY_TIMEOUT_MS", "10000");
         db::init_db().unwrap();
     });
 }
@@ -292,24 +295,29 @@ async fn a_lesson_applies_under_every_spelling_of_the_repository() {
     }
 
     // Older versions kept the capitals, and could save one choice under each spelling.
-    let conn = rusqlite::Connection::open(db::db_path()).unwrap();
+    // All at once, because another test may repair this file's spellings at any time.
+    let mut conn = rusqlite::Connection::open(db::db_path()).unwrap();
+    let old = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
     for table in [
         "memory_runs",
         "memory_entries",
         "failguard_guardrails",
         "memory_curations",
     ] {
-        conn.execute(
+        old.execute(
             &format!("UPDATE {table} SET repo = 'Spelled/App' WHERE repo = 'spelled/app'"),
             [],
         )
         .unwrap();
     }
-    conn.execute(
+    old.execute(
         "INSERT INTO memory_curations VALUES ('spelled/app', ?1, 'suppressed', 0, '2020-01-01 00:00:00')",
         [&guardrail.memory_ref],
     )
     .unwrap();
+    old.commit().unwrap();
     db::init_db().unwrap();
     backfill_promoted_guardrails().unwrap();
     assert_eq!(applied("spelled/app", "a.rs").await, (1, 1));

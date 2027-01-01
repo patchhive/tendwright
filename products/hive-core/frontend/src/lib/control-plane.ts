@@ -102,7 +102,7 @@ export function describeRuns(health: ProductRuntimeDetail["health"]): string {
 export function describeOptOutList(sync: Observation<OptOutListStatus>): { text: string; warn: boolean } {
   if (sync.state !== "observed") return { text: sync.reason, warn: true };
   const list = sync.value;
-  const age = list.list_from ? `The stored list is from ${new Date(list.list_from).toLocaleString()}.` : "There is no stored list.";
+  const age = list.list_from ? `The stored list is from ${new Date(list.list_from).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.` : "There is no stored list.";
   const hold = list.current ? "" : " RepoReaper writes nothing to GitHub until there is a recent one.";
   switch (list.state) {
     case "off":
@@ -333,18 +333,15 @@ export function saveResourcePolicy(policy: ResourcePolicy): Promise<ResourcePoli
   });
 }
 
-export function pauseSuite(reason: string): Promise<PauseRecord> {
-  return request<PauseRecord>("/governance/pause", {
-    method: "POST",
-    body: JSON.stringify({ target: { scope: "suite" }, reason }),
-  });
+export type PauseTarget = PauseRecord["target"];
+
+/** HiveCore starts nothing new for the target until it is resumed. */
+export function pauseTarget(target: PauseTarget, reason: string): Promise<PauseRecord> {
+  return request<PauseRecord>("/governance/pause", { method: "POST", body: JSON.stringify({ target, reason }) });
 }
 
-export function resumeSuite(): Promise<PauseRecord> {
-  return request<PauseRecord>("/governance/resume", {
-    method: "POST",
-    body: JSON.stringify({ target: { scope: "suite" }, reason: "" }),
-  });
+export function resumeTarget(target: PauseTarget): Promise<PauseRecord> {
+  return request<PauseRecord>("/governance/resume", { method: "POST", body: JSON.stringify({ target, reason: "" }) });
 }
 
 export function savePrBudgets(value: PrBudgetStatus): Promise<PrBudgetStatus> {

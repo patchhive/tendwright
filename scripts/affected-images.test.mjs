@@ -68,7 +68,7 @@ test("a locked npm version matters only to the pages that use it", () => {
     writeFileSync(file, `${JSON.stringify(lock, null, 2)}\n`);
   };
   // Only HiveCore's page uses it.
-  assert.deepEqual(affected("package-lock.json", bump("node_modules/@radix-ui/react-alert-dialog")), [suite]);
+  assert.deepEqual(affected("package-lock.json", bump("node_modules/typescript")), [suite]);
   assert.deepEqual(affected("package-lock.json", bump("products/signal-hive/frontend/node_modules/react")), [suite, "signalhive"]);
   assert.deepEqual(affected("package-lock.json", bump("products/merge-keeper/frontend/node_modules/react")), both);
   // Vite's own dependency, so it takes two steps to find.

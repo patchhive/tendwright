@@ -103,7 +103,11 @@ export function EmptyNote({ children }) {
   return <div className="comb-empty">{children}</div>;
 }
 
-/** A window over the page. The browser keeps focus inside it and gives it back afterwards. */
+/**
+ * A window over the page. The browser keeps focus inside it and gives it back afterwards.
+ * Mark the field to start in with `data-autofocus`. React's own autoFocus runs before the
+ * window is open, so it does nothing here.
+ */
 export function Dialog({ children, onClose, title }) {
   const box = useRef(null);
   const heading = useId();
@@ -112,6 +116,7 @@ export function Dialog({ children, onClose, title }) {
   useLayoutEffect(() => {
     const dialog = box.current;
     if (!dialog.open) dialog.showModal();
+    dialog.querySelector("[data-autofocus]")?.focus();
     return () => dialog.close();
   }, []);
   return (

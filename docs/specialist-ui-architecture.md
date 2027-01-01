@@ -35,10 +35,17 @@ journey of an issue through them. Eight pages that differ only in their accent a
 - RepoReaper has a different workflow, so it puts its own page together from the same parts:
   `AppFrame`, `Hero`, `Panel`, `Row`, `ListControls`, `SchedulePanel` and `StartupPanel`.
 
+- HiveCore is the control plane, so it also puts its own pages together from these parts. A
+  page outside `AppFrame`, such as its sign-in, gets the colors of states from the class
+  `comb-tones`.
+- In a `Dialog`, mark the field to start in with `data-autofocus`. React's own `autoFocus` runs
+  before the window is open and does nothing there.
+
 What only this product could show, and where it lives:
 
 | Product | Its own view | In `frontend/src/` |
 |---|---|---|
+| HiveCore | The honeycomb of specialists, and who needs whom | `home/`, `control/` |
 | MergeKeeper | The queue and why each pull request waits | `workspace.jsx` |
 | RepoReaper | Five roles and the journey of an issue | `squad.jsx`, `pipeline.jsx` |
 | SignalHive | A radar, with the most urgent repository nearest the middle | `workspace.jsx` |

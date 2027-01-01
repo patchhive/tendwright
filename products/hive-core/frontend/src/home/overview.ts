@@ -2,6 +2,7 @@
 import { statusWord, type StatusWord } from "@patchhivehq/ui/sidebar";
 import { inRepository } from "@patchhivehq/ui/repository-choice";
 import { productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
+import { runTitle } from "@/lib/hive-data";
 import type { HomeJob, HomeProduct, HomeRun, RunCounts, SuiteHome } from "@patchhivehq/ui/suite-home";
 
 export interface Count {
@@ -92,7 +93,7 @@ export function runEntry(run: HomeRun): Entry {
   return {
     key: `run-${run.product}-${run.id}`,
     product: run.product,
-    title: run.title || run.summary || "A run without a title",
+    title: runTitle(run, nameOf(run.product)),
     detail: [nameOf(run.product), run.summary !== run.title && run.summary].filter(Boolean).join(" · "),
     at: run.created_at,
     href: `${productAddress(run.product)}?run=${encodeURIComponent(run.id)}`,

@@ -78,16 +78,3 @@ export async function fetchRunbookRuns(signal?: AbortSignal): Promise<RunbookRun
   const body = (await response.json()) as Envelope<RunbookRun[]>;
   return body.data ?? [];
 }
-
-export const STEP_TONE: Record<string, string> = {
-  ok: "text-[var(--ok)] border-[var(--ok)]/40",
-  warn: "text-[var(--warn)] border-[var(--warn)]/40",
-  fail: "text-[var(--crit)] border-[var(--crit)]/40",
-  skipped: "text-muted-foreground border-border",
-};
-
-export const RUN_TONE: Record<string, string> = {
-  ok: "text-[var(--ok)] border-[var(--ok)]/40",
-  degraded: "text-[var(--warn)] border-[var(--warn)]/40",
-  failed: "text-[var(--crit)] border-[var(--crit)]/40",
-};

@@ -8,6 +8,8 @@ export interface Incident {
   from: string; // ISO
   to: string | null; // null = ongoing
   severity: IncidentSeverity;
+  /** How many runs failed in a row. */
+  failures: number;
   summary: string;
   resolution?: string;
 }
@@ -92,13 +94,14 @@ function close(
     // Severity is streak length, and nothing else. It is a statement about how
     // many runs failed, not a judgement about impact the deck cannot make.
     severity: count >= CRITICAL_STREAK ? "crit" : "warn",
+    failures: count,
     summary:
       count === 1
-        ? `Failed ${subject} run`
-        : `${count} consecutive failed runs · ${subject}`,
+        ? `${/\brun$/i.test(subject) ? subject : `${subject} run`} failed`
+        : `${count} failed runs in a row, ${subject}`,
     // Recovery is observed, not explained. There is no resolution text because the
     // suite records none; a later success is the whole of what is known.
-    resolution: to ? `Recovered on the next successful ${subject} run` : undefined,
+    resolution: to ? "The next successful run closed it" : undefined,
   };
 }
 
@@ -130,13 +133,6 @@ export interface SafetyEdge {
   /** false = documented intent, not yet wired. */
   live: boolean;
 }
-
-export const EDGE_LABEL: Record<EdgeKind, string> = {
-  authority: "authorises",
-  gate: "gates",
-  context: "informs",
-  handoff: "feeds",
-};
 
 export const DEPENDENCIES: SafetyEdge[] = [
   {
@@ -196,8 +192,6 @@ export const DEPENDENCIES: SafetyEdge[] = [
     live: false,
   },
 ];
-
-
 
 // Schemas for capability inputs/outputs, surfaced in the run drawer.
 // CAPABILITY_SCHEMAS lived here: hand-written input/output schemas per capability,

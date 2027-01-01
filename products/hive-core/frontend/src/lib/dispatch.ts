@@ -108,16 +108,6 @@ export function isMutatingAction(action: DispatchableAction): boolean {
   return action.effect.kind !== "read_only";
 }
 
-export function actionOpensPullRequest(action: DispatchableAction): boolean {
-  return (
-    action.effect.kind === "mutates_repository" && action.effect.opens_pull_request
-  );
-}
-
-export function actionRequiresApproval(action: DispatchableAction): boolean {
-  return action.approval === "operator_required";
-}
-
 export async function fetchDispatchableActions(
   signal?: AbortSignal,
 ): Promise<ProductActions[]> {

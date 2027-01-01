@@ -1,39 +1,27 @@
 import { useEffect, useState } from "react";
-import {
-  Activity, ClipboardCheck, Command, Coins, FileClock, Flame, ListTodo, MessagesSquare, OctagonPause, Play, Radar, Radio, Settings,
-} from "lucide-react";
-import { AppFrame, Dialog, EmptyNote, Hero, Panel, PanelTabs, RepositoryPicker, Row, SearchField, State, StatTiles, StatusDot, age } from "@patchhivehq/ui";
+import { Play } from "lucide-react";
+import { AppFrame, EmptyNote, Hero, Panel, PanelTabs, RepositoryPicker, Row, SearchField, State, StatTiles, StatusDot, age } from "@patchhivehq/ui";
 import { ProductIcon } from "@patchhivehq/ui/honeycomb";
 import { statusWord } from "@patchhivehq/ui/sidebar";
 import { useRepositoryChoice } from "@patchhivehq/ui/repository-choice";
 import { SUITE_PRODUCTS, productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 import { useSuiteHome, type SuiteHome } from "@patchhivehq/ui/suite-home";
 
-import { pauseSuite, resumeSuite } from "@/lib/control-plane";
+import { resumeWork } from "@/shell/pause";
+import { SECTIONS } from "@/shell/sections";
+import { Shell, ShellBar } from "@/shell/shell";
 import { Comb } from "./comb";
-import { Problem, messageOf } from "./frame";
 import { countRuns, countStatuses, countWaitingForYou, delay, jobEntries, needsYou, onlyRepository, repositoriesOf, runEntry, unreadParts, type Entry } from "./overview";
 import { readGitHub, type GitHubConnection } from "./setup-api";
+import { Ticker } from "./ticker";
 
 const CORE = suiteProduct("hive-core");
 
-const SECTIONS = [
-  { id: "deck", label: "Command deck", icon: Command, href: "/#home" },
-  { id: "approvals", label: "Approvals", icon: ClipboardCheck },
-  { id: "runs", label: "Runs", icon: Activity },
-  { id: "suite-runs", label: "Suite runs", icon: Play },
-  { id: "mandates", label: "Mandates", icon: Radar },
-  { id: "ledger", label: "Work ledger", icon: ListTodo },
-  { id: "engagements", label: "Engagements", icon: MessagesSquare },
-  { id: "incidents", label: "Incidents", icon: Flame },
-  { id: "registry", label: "Fleet", icon: Radio },
-  { id: "controls", label: "Controls", icon: Settings },
-  { id: "tokens", label: "Setup", icon: Coins },
-  { id: "audit", label: "Change log", icon: FileClock },
-].map((section) => ({ href: `/control/#${section.id}`, ...section }));
-
 type Tab = "needs-you" | "activity" | "specialists";
 type Filter = "" | "running" | "queued" | "completed";
+
+/** The suite reading is all that this page shows, and the shell reads that one itself. */
+const nothing = () => {};
 
 const matches = (query: string, ...texts: (string | null)[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
@@ -113,33 +101,6 @@ function Lists({ filter, home, onFilter, onTab, repository, tab }: { filter: Fil
   );
 }
 
-function PauseDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  async function pause() {
-    setBusy(true);
-    try {
-      await pauseSuite(reason.trim() || "Paused from Tendwright's front page.");
-      onDone();
-    } catch (cause) {
-      setProblem(messageOf(cause));
-      setBusy(false);
-    }
-  }
-  return (
-    <Dialog onClose={onClose} title="Pause all work?">
-      <p>HiveCore starts nothing new until you resume. Reading and looking around still work.</p>
-      <label className="comb-field"><span>Reason (optional)</span><input className="comb-input" onChange={(event) => setReason(event.target.value)} value={reason} /></label>
-      <Problem>{problem}</Problem>
-      <div className="comb-actions">
-        <button className="comb-button" data-danger disabled={busy} onClick={pause} type="button"><OctagonPause aria-hidden="true" size={16} />{busy ? "Pausing…" : "Pause all work"}</button>
-        <button className="comb-button" onClick={onClose} type="button">Keep working</button>
-      </div>
-    </Dialog>
-  );
-}
-
 /** Tendwright's front page: the honeycomb, four numbers, and what needs someone. */
 export function Home() {
   // Often, so that a cell starts and stops with the work.
@@ -149,8 +110,6 @@ export function Home() {
   const home = suite.home && onlyRepository(suite.home, repository);
   const [tab, setTab] = useState<Tab>("needs-you");
   const [filter, setFilter] = useState<Filter>("");
-  const [pausing, setPausing] = useState(false);
-  const [problem, setProblem] = useState("");
   const [github, setGitHub] = useState<GitHubConnection | null>(null);
   const specialists = suite.products.filter((product) => product.enabled && product.slug !== "hive-core");
   const paused = home?.pause;
@@ -163,15 +122,6 @@ export function Home() {
   function show(next: Tab, only: Filter = "") {
     setTab(next);
     setFilter(only);
-  }
-  async function resume() {
-    setProblem("");
-    try {
-      await resumeSuite();
-      await refresh();
-    } catch (cause) {
-      setProblem(messageOf(cause));
-    }
   }
 
   const needs = home && countWaitingForYou(home);
@@ -186,12 +136,13 @@ export function Home() {
   const words = specialists.length === 1 ? "One specialist" : `${specialists.length} specialists`;
 
   return (
+    <Shell onRefresh={nothing} suite={suite}>
     <AppFrame
       activeSection="deck"
       header={<>
         <RepositoryPicker chosen={repository} names={suite.home ? repositoriesOf(suite.home) : []} onChoose={chooseRepository} />
         <div className="comb-target"><small>{home?.observed_at ? `Specialists last asked ${age(home.observed_at)}` : ""}</small></div>
-        {home && paused === "" ? <button aria-label="Pause all work" className="comb-button" data-danger data-small onClick={() => setPausing(true)} type="button"><OctagonPause aria-hidden="true" size={16} /><span className="pause-words">Pause all work</span></button> : null}
+        <ShellBar />
       </>}
       name="HiveCore"
       productKey="hive-core"
@@ -209,15 +160,14 @@ export function Home() {
           label="Tendwright / Suite control plane"
           title="HiveCore"
         >{suite.products.length ? `${words}. One control plane. Pick a cell to open one, or run the whole suite.` : "One control plane for your specialists."}</Hero>
-        {paused ? <div className="comb-notice notice-action" data-tone="bad" role="status"><span><b>All work is paused.</b> {paused}</span><button className="comb-button" data-small onClick={resume} type="button">Resume</button></div> : null}
+        {paused ? <div className="comb-notice notice-action" data-tone="bad" role="status"><span><b>All work is paused.</b> {paused}</span><button className="comb-button" data-small onClick={() => void resumeWork({ scope: "suite" }, () => void refresh())} type="button">Resume</button></div> : null}
         {home && paused === null ? <div className="comb-notice" data-tone="warn" role="status">HiveCore could not read whether work is paused.</div> : null}
         {github && !github.login ? <div className="comb-notice notice-action" data-tone="warn" role="status"><span>{github.configured ? "GitHub does not accept the token right now, so most specialists cannot work." : "GitHub is not connected yet, so most specialists have nothing to read."}</span><a className="comb-button" data-small href="/?setup=github">Connect GitHub</a></div> : null}
-        <Problem>{problem}</Problem>
         {suite.failed ? <div className="comb-notice notice-action" data-tone="bad" role="alert"><span>HiveCore does not answer, so its numbers and lists are unknown. This page keeps trying.</span><button className="comb-button" data-small onClick={refresh} type="button">Try now</button></div> : null}
-        {home ? <><StatTiles tiles={tiles} /><Lists filter={filter} home={home} onFilter={setFilter} onTab={setTab} repository={repository} tab={tab} /></> : suite.failed ? null : <p className="comb-fine" role="status">Asking the specialists…</p>}
+        {home ? <><Ticker entries={[...jobEntries(home), ...home.runs.map(runEntry)].slice(0, 12)} /><StatTiles tiles={tiles} /><Lists filter={filter} home={home} onFilter={setFilter} onTab={setTab} repository={repository} tab={tab} /></> : suite.failed ? null : <p className="comb-fine" role="status">Asking the specialists…</p>}
         <footer className="comb-footer"><b>HiveCore by PatchHive</b><span>suite control plane</span><span>Autonomous maintenance suite</span></footer>
       </main>
-      {pausing ? <PauseDialog onClose={() => setPausing(false)} onDone={() => { setPausing(false); refresh(); }} /> : null}
     </AppFrame>
+    </Shell>
   );
 }

@@ -27,6 +27,8 @@ interface AuthStatusBody {
   service_auth_scopes?: string[];
   service_auth_known_scopes?: string[];
   suite_bootstrap_enabled?: boolean;
+  /** HiveCore and the product are one program, so HiveCore signs in without a token. */
+  in_process_service_auth_enabled?: boolean;
   service_auth_token?: {
     name?: string | null;
     created_at?: string | null;
@@ -39,6 +41,7 @@ interface AuthStatusBody {
 
 export type TokenState =
   | "broker"
+  | "built_in"
   | "rate_limited"
   | "healthy"
   | "legacy"
@@ -66,7 +69,8 @@ export interface TokenStatus {
 }
 
 export const TOKEN_STATE_LABEL: Record<TokenState, string> = {
-  broker: "broker",
+  broker: "makes them",
+  built_in: "not needed",
   rate_limited: "rate limited",
   healthy: "scoped",
   legacy: "legacy",
@@ -77,32 +81,35 @@ export const TOKEN_STATE_LABEL: Record<TokenState, string> = {
   unreachable: "unreachable",
 };
 
-function classify(body: AuthStatusBody): { state: TokenState; detail: string } {
+export function classify(body: AuthStatusBody): { state: TokenState; detail: string } {
   if (!body.service_auth_supported) {
     return {
       state: "unsupported",
-      detail: "Product does not advertise service-token auth.",
+      detail: "It does not take service tokens.",
     };
+  }
+  if (body.in_process_service_auth_enabled && !body.service_auth_enabled) {
+    return { state: "built_in", detail: "It runs inside the same program as HiveCore, which needs no token to send it work." };
   }
   if (!body.service_auth_configured || !body.service_auth_enabled) {
     return {
       state: "missing",
-      detail: "No service token provisioned. HiveCore cannot read protected runs or dispatch actions.",
+      detail: "It has no token, so HiveCore cannot read its runs or send it work.",
     };
   }
   if (body.service_auth_expired) {
-    return { state: "expired", detail: "Token has expired. Rotate before dispatching." };
+    return { state: "expired", detail: "Its token ran out. Renew it before you send work." };
   }
   if (body.service_auth_legacy || !body.service_auth_scoped) {
     return {
       state: "legacy",
-      detail: "Legacy token grants runs:read only. Rotate to gain actions:dispatch.",
+      detail: "Its token is of the old kind and only reads runs. Renew it to send work.",
     };
   }
   if (body.service_auth_expires_soon) {
-    return { state: "expiring", detail: "Token expires soon. Rotate before it lapses." };
+    return { state: "expiring", detail: "Its token runs out soon." };
   }
-  return { state: "healthy", detail: "Scoped token active." };
+  return { state: "healthy", detail: "Its token works." };
 }
 
 function blank(productId: string, productName: string): Omit<TokenStatus, "state" | "detail"> {
@@ -135,25 +142,9 @@ interface AggregateRow {
 }
 
 export async function fetchTokenStatuses(signal?: AbortSignal): Promise<TokenStatus[]> {
-  let rows: AggregateRow[];
-  try {
-    const response = await apiFetch("/api/products/runtime", { signal });
-    if (!response.ok) {
-      return PRODUCTS.map((product) => ({
-        ...blank(product.id, product.name),
-        state: "unreachable" as const,
-        detail: `HTTP ${response.status} from /api/products/runtime.`,
-      }));
-    }
-    rows = (await response.json()) as AggregateRow[];
-  } catch (cause) {
-    if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
-    return PRODUCTS.map((product) => ({
-      ...blank(product.id, product.name),
-      state: "unreachable" as const,
-      detail: "Could not reach the control plane.",
-    }));
-  }
+  const response = await apiFetch("/api/products/runtime", { signal });
+  if (!response.ok) throw new Error(`HTTP ${response.status} from /api/products/runtime.`);
+  const rows = (await response.json()) as AggregateRow[];
 
   return rows.map((row) => {
     const slug = row.slug;
@@ -177,7 +168,7 @@ export async function fetchTokenStatuses(signal?: AbortSignal): Promise<TokenSta
         ...base,
         state: "broker" as const,
         detail:
-          "HiveCore issues service tokens; it does not hold one for itself. Operators authenticate to it with the suite key.",
+          "HiveCore makes the tokens and needs none for itself. People sign in to it.",
         knownScopes: row.auth_status.value.service_auth_known_scopes ?? [],
       };
     }
