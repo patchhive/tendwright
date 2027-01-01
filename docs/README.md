@@ -58,9 +58,8 @@ The product documentation set is in [products/](products/).
 - [SQLite connection strategy](sqlite-connection-strategy.md)
 - [Product export workflow](product-export-workflow.md)
 - [Product starter workflow](product-starter-workflow.md)
-- [Release checklist](release-checklist.md)
+- [Release checklist](release-checklist.md): npm packages, shared crates and standalone mirrors
+- [Releasing the images](releasing.md)
 - [Security, performance, and safety review — 2026-08-03](security-performance-safety-review-2026-08-03.md)
-- [UI release workflow](ui-release-workflow.md)
 - [Specialist UI architecture](specialist-ui-architecture.md)
-- [Product shell release workflow](product-shell-release-workflow.md)
 - Suite drift guard: `npm run check:suite-drift`

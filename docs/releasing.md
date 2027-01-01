@@ -1,7 +1,8 @@
 # Releasing Images
 
 How a tested image becomes a release that people install, check, update and roll back.
-[Image distribution](image-distribution.md) covers what is in the images.
+[Image distribution](image-distribution.md) covers what is in the images. npm packages and the
+standalone mirrors have steps of their own, in the [release checklist](release-checklist.md).
 
 **Nothing is published yet.** The Release workflow publishes only the images named in the
 repository variable `APPROVED_IMAGES`, which only the owner can set. Without it, every run is a
