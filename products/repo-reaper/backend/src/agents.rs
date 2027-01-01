@@ -1,6 +1,6 @@
 // agents.rs — Multi-provider AI calls for all RepoReaper agent roles
 // Uses direct HTTP (reqwest) for full provider control.
-// yoagent is used in Praxis for the full agent loop; here we do one-shot completions.
+// Every call here is a one-shot completion.
 
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;

@@ -6,8 +6,9 @@
 // budget, split the review thread, and read as spam.
 //
 // Because no pull request is created, no PR budget reservation applies. Every
-// other gate does: watch mode, ownership of the pull request, a per-PR cap,
-// repository policy, review confidence, TrustGate, and recorded run evidence.
+// other gate does: an exact operator approval, ownership of the pull request, a
+// per-PR cap, repository policy, review confidence, the release review, and
+// recorded run evidence.
 
 use patchhive_github_pr::GitHubPrClient;
 use patchhive_product_core::emergency_stop::Started;
@@ -108,7 +109,7 @@ impl FollowUpRefusal {
             }
             Self::SmithRejected => "Smith rejected the corrected patch as unsafe or incomplete.".into(),
             Self::TrustGateRejected => {
-                "TrustGate did not authorize the corrected patch for publication.".into()
+                "The release review did not find the corrected patch safe to publish.".into()
             }
             Self::EmergencyStop => {
                 "HiveCore's emergency stop cancelled this follow-up. Nothing was pushed.".into()
@@ -568,7 +569,7 @@ async fn deliver(
             "policy",
             "follow_up.trust_gate_blocked",
             "blocked",
-            &format!("TrustGate blocked the post-test diff: {error:#}"),
+            &format!("The release review blocked the post-test diff: {error:#}"),
         );
         FollowUpRefusal::TrustGateRejected
     })?;
@@ -578,7 +579,7 @@ async fn deliver(
         "follow_up.trust_gate_safe",
         "succeeded",
         &format!(
-            "TrustGate authorized final diff review {} with risk score {}.",
+            "Release review {} found the final diff safe, with risk score {}.",
             trust_gate_review.id, trust_gate_review.risk_score
         ),
     );
