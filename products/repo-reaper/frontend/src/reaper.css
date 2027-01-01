@@ -6,7 +6,7 @@
 .reaper-pipeline button:hover { background: var(--surface-dim); }
 .reaper-pipeline button:focus-visible { outline-offset: -3px; }
 .reaper-pipeline b { display: block; color: var(--text-strong); font-size: 16px; font-weight: 650; }
-.reaper-pipeline small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.35; }
+.reaper-pipeline small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; }
 .reaper-pipeline [data-off] .comb-row-mark { background: var(--surface-dim); color: var(--text-dim); }
 .reaper-pipeline [data-working] small { color: var(--tone-run); font-weight: 600; }
 .reaper-pipeline [data-working]::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--tone-run); }

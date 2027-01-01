@@ -25,7 +25,7 @@
   background: var(--accent-tint);
 }
 .honeycomb-cell > * { position: relative; }
-.honeycomb-name { color: var(--text-strong); font-size: 11px; font-weight: 600; letter-spacing: -.02em; }
+.honeycomb-name { color: var(--text-strong); max-width: calc(var(--cell) - 5px); font-size: 12px; font-weight: 600; letter-spacing: -.04em; line-height: 1.1; text-align: center; }
 /* The cell's own edge is cut away, so focus is drawn inside it. */
 .honeycomb-cell:is(a, button):hover { background: var(--accent); }
 .honeycomb-cell:is(a, button):focus-visible { outline: none; background: var(--text-strong); }

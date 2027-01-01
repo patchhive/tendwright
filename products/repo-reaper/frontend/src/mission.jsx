@@ -2,7 +2,7 @@
 // things, but only a mission may write, so a dry run never looks like one.
 import { useEffect, useState } from "react";
 import { Crosshair, Play, SlidersHorizontal, Square } from "lucide-react";
-import { CopyButton, Facts, Hero, Panel, PanelHead, State } from "@patchhivehq/ui";
+import { CopyButton, Facts, Hero, Panel, PanelHead, RelatedWork, State } from "@patchhivehq/ui";
 import { Log } from "./log.jsx";
 import { Pipeline } from "./pipeline.jsx";
 import { Queue } from "./queue.jsx";
@@ -11,7 +11,7 @@ import { budgetOf, scopeProblem, toRequest, whereLabel } from "./scope.js";
 import { LaunchDialog, ScopeDialog } from "./scope-dialogs.jsx";
 import { NextPanel, RunningPanel } from "./scope-panels.jsx";
 import { ScoutReport } from "./scout-report.jsx";
-import { NO_RUN, fromSaved, issueKey } from "./stream.js";
+import { NO_RUN, fromSaved, issueKey, subjectsOf } from "./stream.js";
 import { Summary } from "./summary.jsx";
 import { ROLES, phaseLabel, plural, when } from "./words.js";
 
@@ -111,7 +111,7 @@ export default function Mission({ dry, editing, go, icon, missions, onDryCopy, o
       {isOpened ? <div className="comb-notice reaper-error" data-tone="neutral" role="status"><span>This is a saved run from {when(run.saved.started_at)}.</span><button className="comb-button" data-small onClick={() => openRun("")} type="button">Show the newest</button></div> : null}
 
       <Pipeline agents={agents} dry={dry} run={run} />
-      {run.done || (run.saved && !run.running) ? <Summary dry={dry} run={run} /> : null}
+      {run.done || (run.saved && !run.running) ? <><Summary dry={dry} run={run} /><RelatedWork about={subjectsOf(run.issues)} product="repo-reaper" /></> : null}
 
       <div className="comb-split reaper-board">
         <div className="comb-stack">

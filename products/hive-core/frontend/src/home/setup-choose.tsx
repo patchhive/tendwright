@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Honeycomb, ProductIcon } from "@patchhivehq/ui/honeycomb";
+import { Honeycomb, HoneycombName, ProductIcon } from "@patchhivehq/ui/honeycomb";
 import { HONEYCOMB_ROWS, suiteProduct } from "@patchhivehq/ui/suite-products";
 
 import { fetchSettings, saveSettings, type SettingsResponse } from "@/lib/control-plane";
@@ -62,7 +62,7 @@ export function ChooseStep({ onDone }: { onDone: () => void }) {
                 type="button"
               >
                 <ProductIcon product={product} size={24} />
-                <span className="honeycomb-name">{product.name}</span>
+                <HoneycombName name={product.name} />
               </button>
             );
           }}

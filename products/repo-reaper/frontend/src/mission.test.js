@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evidenceMarkdown, runMarkdown } from "./reports.js";
 import { DEFAULTS, DRY_DEFAULTS, budgetOf, fromRequest, scopeProblem, toRequest } from "./scope.js";
-import { LINE_LIMIT, NO_RUN, applyEvent, fromSaved, journeyOf, progressLabel, readEvents, withQueueScores, workOf } from "./stream.js";
+import { LINE_LIMIT, NO_RUN, applyEvent, fromSaved, journeyOf, progressLabel, readEvents, subjectsOf, withQueueScores, workOf } from "./stream.js";
 import { inOrder, missingRoles, toSave, withDefaults, withProvider } from "./team.js";
 import { reasonLabel, reasonLines, statusLabel } from "./words.js";
 
@@ -156,4 +156,12 @@ test("a run keeps the settings it was started with and the lessons it gave", () 
   assert.deepEqual([live.where, live.budget, live.settings.concurrency, live.lessons], ["one/a", 0.25, 2, [lesson]]);
   const saved = fromSaved({ id: "r1", settings, events: [{ source: "failguard.candidate", artifact: { metadata: lesson }, created_at: "2027-01-01T00:00:00Z" }] });
   assert.deepEqual([saved.budget, saved.lessons], [0.25, [lesson]]);
+});
+
+test("a run leads to other products by its pull requests, or by its only repository", () => {
+  const issue = (repo, prNumber) => ({ repo, prNumber });
+  assert.deepEqual(subjectsOf([issue("acme/calc", 3), issue("acme/web"), issue("acme/web", 4)]), [{ repo: "acme/calc", number: 3 }, { repo: "acme/web", number: 4 }]);
+  assert.deepEqual(subjectsOf([issue("acme/calc"), issue("acme/calc", null)]), [{ repo: "acme/calc" }]);
+  assert.deepEqual(subjectsOf([issue("acme/calc"), issue("acme/web")]), []);
+  assert.deepEqual(subjectsOf([]), []);
 });

@@ -1,10 +1,10 @@
 // What RepoReaper has done: its runs, the patches it rejected, and how each agent did.
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { CopyButton, EmptyNote, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, PanelTabs, Row, State, historyUnknown, inRepository, useSavedDashboardViews } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, PanelTabs, RelatedWork, Row, State, historyUnknown, inRepository, useSavedDashboardViews } from "@patchhivehq/ui";
 import { runMarkdown } from "./reports.js";
 import { ScoutReport } from "./scout-report.jsx";
-import { liveIssue, savedLessons, withQueueScores } from "./stream.js";
+import { fromSaved, liveIssue, savedLessons, subjectsOf, withQueueScores } from "./stream.js";
 import { Lessons } from "./summary.jsx";
 import { attemptStatus, money, phaseLabel, plural, reasonLabel, roleName, statusLabel, statusTone, when } from "./words.js";
 
@@ -104,6 +104,7 @@ function Dossier({ go, onClose, reaper, run }) {
       </Panel>
       {report ? <Panel><PanelHead title="Scout report" /><ScoutReport report={report} /></Panel> : null}
       {lessons.length ? <Panel><PanelHead note="From patches that were rejected" title="FailGuard lessons" /><Lessons lessons={lessons} /></Panel> : null}
+      {ended ? <RelatedWork about={subjectsOf(fromSaved(run).issues)} product="repo-reaper" /> : null}
       <div className="comb-split reaper-board">
         {run.dry_run
           ? <Panel><PanelHead note="What the Scout found and how it scored" title="Issues" /><MoreList empty="This run found no issue." items={issues} noun="issues" renderItem={(issue) => <Row detail={<>{issue.repo} #{issue.number}<br />{issue.eligibility_reason || issue.fixability_reason}</>} end={<State tone={statusTone(issue.status)}>{issue.fixability_score == null ? "No score" : `${issue.fixability_score} / 100`}</State>} href={issue.url} key={issue.id} rel="noreferrer" target="_blank" title={issue.title} />} /></Panel>
