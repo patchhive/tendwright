@@ -67,9 +67,10 @@ async fn get_operation(Path(operation_id): Path<String>) -> (StatusCode, Json<Va
 
 fn run_target_repo(config_json: &str) -> Option<String> {
     let value: Value = serde_json::from_str(config_json).ok()?;
-    value
-        .get("target_repo")
-        .and_then(Value::as_str)
+    // A follow-up, and a webhook run of an earlier version, name their repository differently.
+    ["target_repo", "repo"]
+        .iter()
+        .find_map(|key| value[*key].as_str())
         .map(str::trim)
         .filter(|target| !target.is_empty())
         .map(ToOwned::to_owned)
@@ -160,6 +161,7 @@ fn run_row(r: &Row<'_>) -> anyhow::Result<Value> {
         "target_repo": target_repo,
         "run_style": run_style,
         "dry_run": r.get::<_, i64>(8)? != 0,
+        "settings": crate::pipeline::run_settings(&config_json),
     }))
 }
 

@@ -28,7 +28,7 @@ use super::memory::{submit_smith_rejection_candidate, SmithRejectionCandidateInp
 use super::patch::{
     apply_patch_with_self_heal, publish_pull_request, PatchSelfHealInput, PullRequestPublishInput,
 };
-use super::sse::{alog, astatus, sse_ev};
+use super::sse::{alog, astatus, on_issue, sse_ev};
 use super::types::{
     build_attempt_target, build_issue_scope, cancelled, cfg, cleanup_work_path, pick_fix_agents,
     AttemptFinisher, FixIssueJob, IssueScope, SmithReviewOutcome,
@@ -59,6 +59,25 @@ fn artifact(
             "could not persist run artifact: {error:#}"
         );
     }
+}
+
+/// What FailGuard learned from a rejected patch. RepoMemory keeps the lesson itself, and a person
+/// decides there what comes of it.
+fn failguard_lesson(
+    issue: &serde_json::Value,
+    answer: &patchhive_product_core::repo_memory::FailGuardCandidateResponse,
+) -> serde_json::Value {
+    let candidate = &answer.candidate;
+    json!({
+        "issue": { "id": issue["id"], "repo": issue["repo"], "number": issue["number"] },
+        "candidate_id": candidate["id"],
+        "title": candidate["title"],
+        "lesson": candidate["lesson"],
+        "prevention": candidate["prevention"],
+        "status": candidate["status"],
+        "occurrence_count": candidate["occurrence_count"],
+        "message": answer.message,
+    })
 }
 
 fn compact_no_change_detail(test: &crate::git_ops::TestResult) -> String {
@@ -257,6 +276,11 @@ enum Covered {
 }
 
 pub async fn fix_one(job: FixIssueJob) {
+    let issue = job.issue.clone();
+    on_issue(&issue, work_on(job)).await;
+}
+
+async fn work_on(job: FixIssueJob) {
     let FixIssueJob {
         issue,
         idx,
@@ -1027,14 +1051,19 @@ pub async fn fix_one(job: FixIssueJob) {
                     )
                     .await
                     {
-                        Ok(Some(_)) => {
-                            let _ = tx
-                                .send(alog(
-                                    smith,
-                                    "Queued FailGuard lesson candidate from Smith rejection",
-                                    "info",
-                                ))
-                                .await;
+                        Ok(Some(answer)) => {
+                            let _ = tx.send(alog(smith, &answer.message, "info")).await;
+                            let lesson = failguard_lesson(&issue, &answer);
+                            artifact(
+                                &params.run_id,
+                                &attempt_id,
+                                "failguard",
+                                "failguard.candidate",
+                                "recorded",
+                                &answer.message,
+                                lesson.clone(),
+                            );
+                            let _ = tx.send(sse_ev("failguard_lesson", lesson)).await;
                         }
                         Ok(None) => {}
                         Err(e) => {

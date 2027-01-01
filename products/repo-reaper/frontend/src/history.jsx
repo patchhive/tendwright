@@ -4,6 +4,8 @@ import { ArrowLeft } from "lucide-react";
 import { CopyButton, EmptyNote, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, PanelTabs, Row, State, historyUnknown, inRepository, useSavedDashboardViews } from "@patchhivehq/ui";
 import { runMarkdown } from "./reports.js";
 import { ScoutReport } from "./scout-report.jsx";
+import { liveIssue, savedLessons, withQueueScores } from "./stream.js";
+import { Lessons } from "./summary.jsx";
 import { attemptStatus, money, phaseLabel, plural, reasonLabel, roleName, statusLabel, statusTone, when } from "./words.js";
 
 const ORDER = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "cost", label: "Highest cost" }, { value: "attempts", label: "Most issues" }];
@@ -82,6 +84,8 @@ function Agents({ outcomes }) {
 function Dossier({ go, onClose, reaper, run }) {
   const issues = run.dry_stalk?.issues || [];
   const ended = run.status !== "running";
+  const report = withQueueScores(run.dry_stalk?.report, issues.map(liveIssue));
+  const lessons = savedLessons(run);
   return (
     <>
       <Panel>
@@ -98,7 +102,8 @@ function Dossier({ go, onClose, reaper, run }) {
           <CopyButton content={runMarkdown(run)} label="Copy as Markdown" onError={reaper.setError} />
         </div>
       </Panel>
-      {run.dry_stalk?.report ? <Panel><PanelHead title="Scout report" /><ScoutReport report={run.dry_stalk.report} /></Panel> : null}
+      {report ? <Panel><PanelHead title="Scout report" /><ScoutReport report={report} /></Panel> : null}
+      {lessons.length ? <Panel><PanelHead note="From patches that were rejected" title="FailGuard lessons" /><Lessons lessons={lessons} /></Panel> : null}
       <div className="comb-split reaper-board">
         {run.dry_run
           ? <Panel><PanelHead note="What the Scout found and how it scored" title="Issues" /><MoreList empty="This run found no issue." items={issues} noun="issues" renderItem={(issue) => <Row detail={<>{issue.repo} #{issue.number}<br />{issue.eligibility_reason || issue.fixability_reason}</>} end={<State tone={statusTone(issue.status)}>{issue.fixability_score == null ? "No score" : `${issue.fixability_score} / 100`}</State>} href={issue.url} key={issue.id} rel="noreferrer" target="_blank" title={issue.title} />} /></Panel>

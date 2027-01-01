@@ -1,4 +1,5 @@
 // Runs as Markdown, to paste somewhere else.
+import { liveIssue, withQueueScores } from "./stream.js";
 import { attemptStatus, money, phaseLabel, reasonLabel, reasonLines, statusLabel } from "./words.js";
 
 const BY = "*RepoReaper by [PatchHive](https://github.com/patchhive)*";
@@ -57,6 +58,6 @@ export function runMarkdown(run) {
   ];
   if (run.attempts?.length) lines.push("", "## Attempts", "");
   run.attempts?.forEach((attempt) => lines.push(`- ${attempt.repo}#${attempt.issue_number}: ${statusLabel(attemptStatus(attempt))}. ${attempt.pr_url || reasonLabel(attempt.skip_reason) || attempt.error_msg || ""}`.trimEnd()));
-  lines.push(...scoutReport(run.dry_stalk?.report));
+  lines.push(...scoutReport(withQueueScores(run.dry_stalk?.report, issues.map(liveIssue))));
   return [...lines, "", BY].join("\n");
 }

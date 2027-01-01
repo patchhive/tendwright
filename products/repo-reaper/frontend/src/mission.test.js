@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evidenceMarkdown, runMarkdown } from "./reports.js";
 import { DEFAULTS, DRY_DEFAULTS, budgetOf, fromRequest, scopeProblem, toRequest } from "./scope.js";
-import { LINE_LIMIT, NO_RUN, applyEvent, fromSaved, readEvents, workOf } from "./stream.js";
+import { LINE_LIMIT, NO_RUN, applyEvent, fromSaved, journeyOf, progressLabel, readEvents, withQueueScores, workOf } from "./stream.js";
 import { inOrder, missingRoles, toSave, withDefaults, withProvider } from "./team.js";
 import { reasonLabel, reasonLines, statusLabel } from "./words.js";
 
@@ -99,4 +99,61 @@ test("reasons are in words", () => {
   assert.equal(reasonLabel("Already a sentence"), "Already a sentence");
   assert.equal(reasonLabel("brand_new"), "Brand new.");
   assert.match(runMarkdown({ id: "r", dry_run: false, status: "cancelled", total_fixed: 1, total_attempted: 2, total_cost_usd: 0.1, attempts: [] }), /Status: Stopped/);
+});
+
+const named = (number) => ({ id: number === 7 ? "one/a:7" : "one/a:8", repo: "one/a", number });
+const TWO = [["issues", { issues: [
+  { ...named(7), title: "First", fixability_score: 96, fixability_reason: "Small", status: "eligible" },
+  { ...named(8), title: "Second", fixability_score: 42, status: "held" },
+] }]];
+
+test("an issue's journey has its score and its own lines, and no others", () => {
+  const run = play([...TWO,
+    ["agent_log", { agent: "Scout", msg: "Searching" }],
+    ["agent_log", { agent: "Reaper", msg: "[#7] Writing", issue: named(7) }],
+    ["agent_log", { agent: "Reaper", msg: "Other work", issue: named(8) }],
+    ["agent_log", { agent: "Smith", msg: "Approved", issue: named(7) }],
+  ]);
+  assert.deepEqual(journeyOf(run, run.issues[0]).map((line) => line.text), ["Scored 96 out of 100. Small", "Writing", "Approved"]);
+});
+
+test("a saved journey is found by the attempt", () => {
+  const event = (message, attempt) => ({ message, created_at: "2027-01-01T00:00:00Z", raw: { attempt_id: attempt } });
+  const run = fromSaved({ id: "r", dry_run: false, attempts: [{ id: "x", repo: "one/a", issue_number: 7, status: "fixed" }], events: [event("Started", null), event("Patched", "x"), event("Other", "y")] });
+  assert.deepEqual(journeyOf(run, run.issues[0]).map((line) => line.text), ["Patched"]);
+});
+
+test("an agent that finishes one issue still works on the other", () => {
+  const work = (number, status) => ["agent_status", { agent_id: "r", status, task: "Writing", issue: named(number) }];
+  const team = [{ id: "r", name: "R", role: "reaper" }];
+  const run = play([...TWO, work(7, "working"), work(8, "working")]);
+  assert.deepEqual(workOf(run, team, "reaper").numbers, ["#7", "#8"]);
+  assert.deepEqual(workOf(play([work(7, "idle")], run), team, "reaper").numbers, ["#8"]);
+  assert.deepEqual(workOf(play([["issue_result", { id: "one/a:8", status: "fixed" }]], run), team, "reaper").numbers, ["#7"]);
+});
+
+test("the top of the page says how far a run is", () => {
+  const run = play([["phase", { phase: "scan" }], ...TWO]);
+  assert.equal(progressLabel(run, false), "finding issues");
+  assert.equal(progressLabel(run, true), "2 issues scored");
+  assert.equal(progressLabel(play([["issue_assign", { id: "one/a:7" }]], run), false), "1 working · 0 fixed");
+  assert.equal(progressLabel(play([["issue_result", { id: "one/a:7", status: "fixed" }]], run), false), "0 working · 1 fixed");
+  assert.equal(progressLabel({ ...run, stopping: true }, false), "stopping");
+});
+
+test("a report from an earlier version shows the scores of the queue", () => {
+  const { issues } = play(TWO);
+  const old = { recommendation: "safe", top_candidate: { repo: "One/a", title: "First", score: 90 }, candidates: [{ repo: "one/a", title: "Second", score: 62, call: "attempt" }, { repo: "one/a", title: "Unknown", score: 70, call: "skip" }] };
+  const report = withQueueScores(old, issues);
+  assert.equal(report.top_candidate.score, 96);
+  assert.deepEqual(report.candidates.map(({ call, score }) => [score, call]), [[42, "held"], [null, "skip"]]);
+});
+
+test("a run keeps the settings it was started with and the lessons it gave", () => {
+  const lesson = { candidate_id: "c1", title: "Keep Unicode", issue: named(7) };
+  const settings = { target_repo: "one/a", cost_budget_usd: 0.25, concurrency: 2 };
+  const live = play([["run_started", { run_id: "r1", settings }], ["failguard_lesson", lesson]]);
+  assert.deepEqual([live.where, live.budget, live.settings.concurrency, live.lessons], ["one/a", 0.25, 2, [lesson]]);
+  const saved = fromSaved({ id: "r1", settings, events: [{ source: "failguard.candidate", artifact: { metadata: lesson }, created_at: "2027-01-01T00:00:00Z" }] });
+  assert.deepEqual([saved.budget, saved.lessons], [0.25, [lesson]]);
 });

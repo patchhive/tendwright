@@ -1,6 +1,5 @@
 // The issues of a run, with their scores and what happened to them.
-import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ListFilter } from "lucide-react";
 import { Dialog, EmptyNote, Facts, ListControls, MoreList, OutsideLink, Panel, PanelHead, State, useSavedDashboardViews } from "@patchhivehq/ui";
 import { money, reasonLabel, statusLabel, statusTone } from "./words.js";
 
@@ -23,12 +22,10 @@ function Score({ value }) {
   return <span className="reaper-score" data-tone={tone}><b>{value}</b><i aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, value))}%` }} /></i></span>;
 }
 
-export function Queue({ dry, note, opened, run, title }) {
+export function Queue({ dry, note, onPick, opened, picked, run, title }) {
   const views = useSavedDashboardViews({ storageKey: `repo-reaper.${dry ? "dry" : "mission"}.queue`, defaultView: { query: "", status: "all", sort: "score" } });
-  const [openId, setOpenId] = useState(null);
   const { view } = views;
   const shown = selectIssues(run.issues, view);
-  const chosen = run.issues.find((issue) => issue.id === openId);
   const statuses = [...new Set([...run.issues.map((issue) => issue.status), ...(view.status === "all" ? [] : [view.status])])];
   const heading = opened ? (dry ? "Issues of this run" : "Attempts of this run") : title;
   const empty = run.issues.length
@@ -53,22 +50,21 @@ export function Queue({ dry, note, opened, run, title }) {
           more={40}
           noun="issues"
           renderItem={(issue) => (
-            <button className="comb-row reaper-issue" key={issue.id} onClick={() => setOpenId(issue.id)} type="button">
+            <button aria-pressed={issue === picked} className="comb-row reaper-issue" key={issue.id} onClick={() => onPick(issue)} title="Follow this issue in the log" type="button">
               <span className="comb-row-text"><b>{issue.title}</b><small>{issue.repo} #{issue.number}{issue.prNumber ? `, pull request #${issue.prNumber}` : issue.reason ? `. ${reasonLabel(issue.reason)}` : ""}</small></span>
               <Score value={issue.score} />
               <State tone={statusTone(issue.status)}>{statusLabel(issue.status)}</State>
-              <ChevronRight aria-hidden="true" size={16} />
+              <ListFilter aria-hidden="true" size={16} />
             </button>
           )}
           resetKey={`${run.runId}|${JSON.stringify(view)}`}
         />
       ) : <EmptyNote>{empty}</EmptyNote>}
-      {chosen ? <IssueDialog issue={chosen} onClose={() => setOpenId(null)} run={run} /> : null}
     </Panel>
   );
 }
 
-function IssueDialog({ issue, onClose, run }) {
+export function IssueDialog({ issue, onClose, run }) {
   const attempt = run.saved?.attempts?.find((each) => each.id === issue.id);
   return (
     <Dialog onClose={onClose} title={issue.title}>

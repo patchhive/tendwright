@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Braces, ListFilter, ScanSearch, ShieldCheck, Wrench } from "lucide-react";
 import { Dialog, EmptyNote, Row, State } from "@patchhivehq/ui";
-import { workOf } from "./stream.js";
+import { tasksOf, workOf } from "./stream.js";
 import { ROLES } from "./words.js";
 
 const ICONS = { scout: ScanSearch, judge: ListFilter, reaper: Braces, smith: Wrench, gatekeeper: ShieldCheck };
@@ -17,7 +17,7 @@ export function Pipeline({ agents, dry, run }) {
       <ol aria-label="The roles of a run" className="reaper-pipeline">
         {roles.map((role) => {
           const Icon = ICONS[role.id];
-          const state = role.off ? "Not used in a dry run" : role.working.length > 1 ? `${role.working.length} working` : role.working.length ? "Working" : role.team.length || !agents ? role.job : "Nobody in this role";
+          const state = role.off ? "Not used in a dry run" : role.numbers.length ? `Working on ${role.numbers.slice(0, 3).join(", ")}${role.numbers.length > 3 ? ` and ${role.numbers.length - 3} more` : ""}` : role.working.length ? "Working" : role.team.length || !agents ? role.job : "Nobody in this role";
           return (
             <li data-off={role.off || undefined} data-working={role.working.length > 0 || undefined} key={role.id}>
               <button onClick={() => setOpen(role.id)} type="button"><span className="comb-row-mark"><Icon aria-hidden="true" size={20} /></span><span><b>{role.name}</b><small>{state}</small></span></button>
@@ -31,9 +31,9 @@ export function Pipeline({ agents, dry, run }) {
           {chosen.off ? <p className="comb-fine">A dry run stops after the Scout, so this role has nothing to do in it.</p> : null}
           <div>
             {chosen.team.map((agent) => {
-              const work = run.agents[agent.id];
-              const working = run.running && work?.status === "working";
-              return <Row detail={<>{agent.provider} / {agent.model}{working && work.task ? <><br />{work.task}</> : null}</>} end={<State tone={working ? "run" : "neutral"}>{working ? "Working" : "Idle"}</State>} key={agent.id} title={agent.name} />;
+              const tasks = tasksOf(run, agent);
+              const working = tasks.length > 0;
+              return <Row detail={<>{agent.provider} / {agent.model}{tasks.map(({ issue, task }) => <span className="reaper-task" key={issue?.id ?? ""}>{[issue ? `${issue.repo} #${issue.number}` : "", task].filter(Boolean).join(": ")}</span>)}</>} end={<State tone={working ? "run" : "neutral"}>{working ? "Working" : "Idle"}</State>} key={agent.id} title={agent.name} />;
             })}
             {chosen.team.length ? null : <EmptyNote>{agents ? "The squad has nobody in this role. Add an agent in Squad." : "The squad could not be read, so its agents are unknown."}</EmptyNote>}
           </div>

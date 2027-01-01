@@ -22,6 +22,10 @@ workflow, and API namespace. Share stable shell and interaction primitives;
 keep product copy, evidence, forms, controls, actions, and safety decisions in
 the product.
 
+Shared parts are not a shared dashboard. Every page needs at least one view that only
+this product could have, made from how it works: RepoReaper has its five roles and the
+journey of an issue through them. Eight pages that differ only in their accent are wrong.
+
 Two shared pages exist while the products are rebuilt one by one:
 
 - `ProductPage` is the Honeycomb page: a hero with the wave, figures, sections in the

@@ -27,6 +27,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+/// An issue that arrives by webhook needs this score, as nobody chose another one.
+const MIN_FIXABILITY_SCORE: i64 = 60;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/schedules", get(list_schedules).post(create_schedule))
@@ -552,7 +555,12 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         );
         return;
     }
-    let mut eligible = crate::pipeline::classify_write_eligibility(&mut scored_issues, true, 60, 1);
+    let mut eligible = crate::pipeline::classify_write_eligibility(
+        &mut scored_issues,
+        true,
+        MIN_FIXABILITY_SCORE,
+        1,
+    );
     let Some(iss) = eligible.pop() else {
         tracing::info!(
             repo,
@@ -560,8 +568,12 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         );
         return;
     };
-    let run_config_json =
-        json!({"source":"webhook","repo":repo,"issue":issue["number"]}).to_string();
+    let run_config_json = json!({
+        "source": "webhook", "target_repo": repo, "target_issue": issue["number"],
+        "max_issues": 1, "concurrency": 1, "min_fixability_score": MIN_FIXABILITY_SCORE,
+        "retry_count": retry_count, "cost_budget_usd": cost_budget.max(0.0),
+    })
+    .to_string();
     let start = RunStart {
         run_id: &run_id,
         config_json: &run_config_json,
@@ -578,6 +590,10 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
     let tx = active.keep(tx);
+    let started = json!({
+        "run_id": run_id, "settings": crate::pipeline::run_settings(&run_config_json),
+    });
+    let _ = tx.send(sse("run_started", started)).await;
     let _ = tx.send(sse("issues", json!({ "issues": [iss] }))).await;
     let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
 

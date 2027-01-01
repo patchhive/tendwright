@@ -60,11 +60,8 @@ export function useMissions(reaper) {
   const missedDry = Boolean(active?.dry_run);
   useEffect(() => {
     if (!missed || streams.current.size) return;
-    const mode = modeOf(missedDry);
-    listen(mode, `runs/${encodeURIComponent(missed)}/live`, {}, { runId: missed });
-    // The events do not say where the run looks.
-    call(`history/${encodeURIComponent(missed)}`).then((saved) => change(mode, (run) => (run.runId === missed ? { ...run, where: saved.target_repo || "Autonomous discovery" } : run))).catch(() => {});
-  }, [call, change, listen, missed, missedDry]);
+    listen(modeOf(missedDry), `runs/${encodeURIComponent(missed)}/live`, {}, { runId: missed });
+  }, [listen, missed, missedDry]);
 
   useEffect(() => {
     const timer = window.setInterval(() => { if (!document.hidden) readHealth().catch(() => {}); }, LOOK_MS);

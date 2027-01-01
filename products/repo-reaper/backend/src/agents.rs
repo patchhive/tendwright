@@ -243,19 +243,27 @@ pub struct SmithReviewResponse {
     pub improved_patch: Option<String>,
 }
 
+/// An issue that the report talks about. The AI only says which one it means. Its title and its
+/// score come from the scoring before, so that an issue has one score wherever it is shown.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DryRunTopCandidate {
     pub repo: String,
+    pub number: i64,
+    #[serde(skip_deserializing)]
     pub title: String,
-    pub score: i32,
+    #[serde(skip_deserializing)]
+    pub score: Option<i64>,
     pub why: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DryRunCandidate {
     pub repo: String,
+    pub number: i64,
+    #[serde(skip_deserializing)]
     pub title: String,
-    pub score: i32,
+    #[serde(skip_deserializing)]
+    pub score: Option<i64>,
     pub call: String,
     pub reason: String,
 }
@@ -268,6 +276,47 @@ pub struct DryRunAnalysisResponse {
     pub risk: String,
     pub recommendation: String,
     pub candidates: Vec<DryRunCandidate>,
+}
+
+impl DryRunAnalysisResponse {
+    /// Put the scored issues behind what the AI says about them. It may not advise an attempt
+    /// that the score does not allow, and an issue that nobody found is not in the report.
+    fn about(mut self, issues: &[Value]) -> Result<Self> {
+        let find = |repo: &str, number: i64| {
+            issues.iter().find(|issue| {
+                issue["number"].as_i64() == Some(number)
+                    && issue["repo"]
+                        .as_str()
+                        .is_some_and(|known| known.eq_ignore_ascii_case(repo.trim()))
+            })
+        };
+        let title = |issue: &Value| issue["title"].as_str().unwrap_or_default().to_string();
+        let top = &mut self.top_candidate;
+        let Some(issue) = find(&top.repo, top.number) else {
+            return Err(anyhow!(
+                "the top candidate {}#{} is not one of the issues",
+                top.repo,
+                top.number
+            ));
+        };
+        top.title = title(issue);
+        top.score = issue["fixability_score"].as_i64();
+        if issue["status"] != "eligible" && self.recommendation == "safe to attempt" {
+            self.recommendation = "manual review".into();
+        }
+        self.candidates.retain_mut(|candidate| {
+            let Some(issue) = find(&candidate.repo, candidate.number) else {
+                return false;
+            };
+            candidate.title = title(issue);
+            candidate.score = issue["fixability_score"].as_i64();
+            if issue["status"] != "eligible" && candidate.call == "attempt" {
+                candidate.call = "held".into();
+            }
+            true
+        });
+        Ok(self)
+    }
 }
 
 fn agent_api_key(p: &AgentCallParams<'_>) -> Option<String> {
@@ -820,10 +869,12 @@ pub async fn agent_dry_run_analysis(
 ) -> (Result<DryRunAnalysisResponse>, f64) {
     let system = "Senior engineer reviewing GitHub issues for automated patching.\n\
         Reply ONLY with JSON (no markdown, no prose). Use this exact shape:\n\
-        {\"summary\":\"max 18 words\",\"top_candidate\":{\"repo\":\"owner/name\",\"title\":\"issue title\",\"score\":0,\"why\":\"max 18 words\"},\
+        {\"summary\":\"max 18 words\",\"top_candidate\":{\"repo\":\"owner/name\",\"number\":0,\"why\":\"max 18 words\"},\
         \"success_band\":\"low|medium|high\",\"risk\":\"max 18 words\",\
         \"recommendation\":\"skip|manual review|dry-run only|safe to attempt\",\
-        \"candidates\":[{\"repo\":\"owner/name\",\"title\":\"issue title\",\"score\":0,\"call\":\"skip|review|attempt\",\"reason\":\"max 14 words\"}]}\n\
+        \"candidates\":[{\"repo\":\"owner/name\",\"number\":0,\"call\":\"skip|review|attempt\",\"reason\":\"max 14 words\"}]}\n\
+        number = the issue number from the list. The scores are final, so do not give your own.\n\
+        Only an issue marked eligible may be called attempt.\n\
         Keep candidates to the best 3 and stay conservative.";
     let repo_names: Vec<&str> = repos
         .iter()
@@ -835,9 +886,16 @@ pub async fn agent_dry_run_analysis(
         .take(20)
         .map(|i| {
             format!(
-                "- #{} [{}/100] {}: {}",
+                "- #{} [{}, {}] {}: {}",
                 i["number"].as_i64().unwrap_or(0),
-                i["fixability_score"].as_i64().unwrap_or(50),
+                i["fixability_score"]
+                    .as_i64()
+                    .map_or("not scored".into(), |score| format!("{score}/100")),
+                if i["status"] == "eligible" {
+                    "eligible"
+                } else {
+                    "held"
+                },
                 i["repo"].as_str().unwrap_or(""),
                 i["title"].as_str().unwrap_or("")
             )
@@ -854,12 +912,16 @@ pub async fn agent_dry_run_analysis(
         Ok(response) => response,
         Err(error) => return (Err(error), 0.0),
     };
-    match parse_typed_json(&text, "dry-run scout analysis") {
+    let read = |text: &str, what: &str| {
+        parse_typed_json::<DryRunAnalysisResponse>(text, what)
+            .and_then(|report| report.about(issues))
+    };
+    match read(&text, "dry-run scout analysis") {
         Ok(report) => (Ok(report), cost),
         Err(first_error) => {
             let repair_system = "Repair one malformed dry-run analysis response. Reply ONLY with one complete JSON object matching the requested schema. Preserve the original facts, keep candidates to at most 3, and do not add markdown.";
             let repair_prompt = format!(
-                "The first response failed validation: {first_error}\n\nRequired schema:\n{system}\n\nMalformed response:\n{}",
+                "The first response failed validation: {first_error}\n\n{prompt}\n\nRequired schema:\n{system}\n\nMalformed response:\n{}",
                 text.chars().take(8_000).collect::<String>()
             );
             let (repaired, repair_cost) = match ai_call(
@@ -872,10 +934,7 @@ pub async fn agent_dry_run_analysis(
                 Err(error) => return (Err(error), cost),
             };
             cost += repair_cost;
-            (
-                parse_typed_json(&repaired, "repaired dry-run scout analysis"),
-                cost,
-            )
+            (read(&repaired, "repaired dry-run scout analysis"), cost)
         }
     }
 }
@@ -914,6 +973,7 @@ mod tests {
         cost_rates, openai_reported_cost, openai_request_body, parse_typed_json, AgentCallParams,
         AiCostBudget, DryRunAnalysisResponse, GeneratedPatchResponse, SmithReviewResponse,
     };
+    use serde_json::json;
     use std::sync::{atomic::AtomicI64, Arc};
 
     #[test]
@@ -976,7 +1036,7 @@ mod tests {
     fn dry_run_contract_rejects_incomplete_nested_candidates() {
         let incomplete = r#"{
             "summary":"summary",
-            "top_candidate":{"repo":"acme/repo","title":"bug","score":80},
+            "top_candidate":{"repo":"acme/repo","number":7},
             "success_band":"high",
             "risk":"low",
             "recommendation":"safe to attempt",
@@ -989,6 +1049,39 @@ mod tests {
                 .to_string()
                 .contains("missing field `why`")
         );
+    }
+
+    #[test]
+    fn a_report_has_the_scores_of_the_queue_and_no_others() {
+        let issues = [
+            json!({"repo":"Acme/calc","number":1,"title":"Easy","fixability_score":96,"status":"eligible"}),
+            json!({"repo":"Acme/calc","number":2,"title":"Hard","fixability_score":42,"status":"held"}),
+        ];
+        let answer = |top: i64| {
+            format!(
+                r#"{{"summary":"s","success_band":"high","risk":"low","recommendation":"safe to attempt",
+                "top_candidate":{{"repo":"acme/calc","number":{top},"score":90,"why":"w"}},
+                "candidates":[{{"repo":"acme/calc","number":2,"score":62,"call":"attempt","reason":"r"}},
+                {{"repo":"acme/calc","number":9,"call":"attempt","reason":"made up"}}]}}"#
+            )
+        };
+        let read = |top| {
+            parse_typed_json::<DryRunAnalysisResponse>(&answer(top), "report")
+                .unwrap()
+                .about(&issues)
+        };
+
+        let report = read(1).unwrap();
+        assert_eq!(report.top_candidate.score, Some(96));
+        assert_eq!(report.top_candidate.title, "Easy");
+        assert_eq!(report.recommendation, "safe to attempt");
+        let [hard] = report.candidates.as_slice() else {
+            panic!("an issue that was not found is in the report")
+        };
+        assert_eq!((hard.score, hard.call.as_str()), (Some(42), "held"));
+
+        assert_eq!(read(2).unwrap().recommendation, "manual review");
+        assert!(read(9).unwrap_err().to_string().contains("acme/calc#9"));
     }
 
     #[test]
