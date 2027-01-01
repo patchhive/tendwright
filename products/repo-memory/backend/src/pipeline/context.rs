@@ -271,6 +271,3 @@ pub fn disposition_rank(disposition: &str) -> i32 {
         _ => 0,
     }
 }
-
-// Note: build_entry and confidence_for stay in pipeline.rs
-// They are used by both memory_run.rs and failguard.rs

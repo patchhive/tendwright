@@ -45,16 +45,18 @@ RepoMemory is already useful on its own, but it also acts as infrastructure for 
 - RepoReaper can use it before patch generation.
 - TrustGate can use it before diff review.
 - MergeKeeper can use it for repo-specific merge expectations.
+- ReleaseSentry can use it before it judges a release.
 - FailGuard uses it to turn reviewed bad outcomes into pinned failure-pattern policy memories.
 
 When enabled, downstream products can call RepoMemory through `PATCHHIVE_REPO_MEMORY_URL`.
+In Tendwright they are connected without any setting.
 
 ## FailGuard Lessons
 
 RepoMemory owns the FailGuard review loop:
 
 - `GET /failguard/candidates` lists suggested lessons by repo and status.
-- `POST /failguard/candidates` queues a bad outcome from an operator, TrustGate, RepoReaper, or another product.
+- `POST /failguard/candidates` queues a bad outcome from an operator, TrustGate, RepoReaper, HiveCore, or another product.
 - `POST /failguard/candidates/:id/interpret` retries the bounded review-only AI interpretation.
 - `POST /failguard/candidates/:id/promote` turns a reviewed candidate into a curated `failure_pattern` memory.
 - `POST /failguard/candidates/:id/dismiss` rejects noisy or unhelpful candidates, which then stay dismissed. `/reopen` undoes it.
@@ -69,10 +71,10 @@ Promoted lessons carry path evidence, a prevention rule, and policy/pinned curat
 TrustGate already consumes these memories through the RepoMemory context endpoint, so approved
 FailGuard lessons can become future warnings or blocks without making FailGuard a separate product.
 
-TrustGate now submits candidates automatically when it returns `warn` or `block`. RepoReaper
+TrustGate submits candidates automatically when it returns `warn` or `block`. RepoReaper
 submits candidates automatically when Smith rejects a generated patch below the configured
-confidence threshold. Both integrations are best-effort and are skipped when
-`PATCHHIVE_REPO_MEMORY_URL` is not configured.
+confidence threshold. HiveCore submits one when a PatchHive pull request is closed without a
+merge. All three integrations are best-effort and are skipped when RepoMemory is not connected.
 
 ## Quick Start
 
@@ -110,22 +112,21 @@ frontend uses `@patchhivehq/ui` and `@patchhivehq/product-shell`. The
 generated prompt pack is meant to be reused as context, not treated as
 infallible policy.
 
-### Canonical UI
+### Frontend
 
-RepoMemory is mounted in-process by the unified backend. Its Lovable-derived
-specialist frontend lives in `frontend/` and preserves GitHub history ingest,
+RepoMemory is mounted in-process by the unified backend. Its frontend lives in
+`frontend/` and has GitHub history ingest,
 filterable memory evidence, curation, consumer context preview, run diffs,
 prompt-pack copy, saved views, and the complete FailGuard
-suggest/review/promote/dismiss loop. It passed final parity acceptance on
-2026-07-14.
+suggest/review/promote/dismiss loop.
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT for GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. |
-| `REPO_MEMORY_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `REPO_MEMORY_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `REPO_MEMORY_API_KEY_HASH` | SHA-256 hash, in hex, of the API key. Required with Docker Compose. Without Docker you can generate the first key on the page. |
+| `REPO_MEMORY_SERVICE_TOKEN_HASH` | Service token record, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but such a token can only read `/runs` ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `REPO_MEMORY_DB_PATH` | SQLite path for runs and memory entries. |
 | `REPO_MEMORY_PORT` | Backend port for split local runs. |
 | `PATCHHIVE_AI_URL` | Optional OpenAI-compatible gateway used for FailGuard interpretation after raw evidence is saved. |
@@ -150,9 +151,8 @@ dispatch, publish, or widen a candidate's scope.
 
 ## HiveCore Fit
 
-HiveCore should surface RepoMemory health, capabilities, run history, context availability, and
-FailGuard review pressure. Other products can consume RepoMemory through product-owned APIs while
-HiveCore shows whether the suite has enough repo context to trust deeper automation.
+HiveCore shows RepoMemory's health, capabilities, and run history. It does not show context
+availability or FailGuard review pressure. Other products consume RepoMemory through its own API.
 
 ## Standalone Repository
 

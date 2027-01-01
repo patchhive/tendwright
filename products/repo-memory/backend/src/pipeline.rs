@@ -1,5 +1,4 @@
 // pipeline.rs - Main module hub for RepoMemory
-// Refactored from 2568 lines into modular structure
 
 use std::collections::HashMap;
 
