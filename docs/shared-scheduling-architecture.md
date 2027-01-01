@@ -52,12 +52,10 @@ run now, inspect the next/last run, and delete it. Honeycomb pages use `Schedule
 same work. RepoReaper has two of them, so a schedule that writes is never listed with one that
 only looks.
 
-Full Controls tabs use the shared `ProductControlsLayout`,
-`ProductControlsPair`, `ProductControlSection`, control field/button/title
-primitives, and `ProductControlsSafetyBoundary`. SignalHive defines the
-canonical hierarchy and spacing. SignalHive and RefactorScout consume these
-components directly; future products should provide only product-specific
-inputs, copy, and execution behavior.
+Full Controls sections use the shared `PresetPanel`, `SchedulePanel`,
+`RepositoryListPanel` and `ServiceTokenPanel`. SignalHive and RefactorScout
+consume these components directly; future products should provide only
+product-specific inputs, copy, and execution behavior.
 
 ## Product Ownership
 

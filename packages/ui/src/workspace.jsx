@@ -119,6 +119,7 @@ export const SCHEDULE_CADENCES = [
   { value: "6", label: "Every 6 hours" },
   { value: "12", label: "Every 12 hours" },
   { value: "24", label: "Daily" },
+  { value: "72", label: "Every 3 days" },
   { value: "168", label: "Weekly" },
 ];
 

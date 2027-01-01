@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite --port 5182",
     "build": "vite build",
-    "preview": "vite preview --port 4309"
+    "preview": "vite preview --port 4309",
+    "test": "node --test ./src/*.test.js"
   },
   "dependencies": {
     "@patchhivehq/product-shell": "file:../../../packages/product-shell",

@@ -196,10 +196,13 @@ export { inRepository, useRepositoryChoice } from "./repository-choice.js";
 export { suiteProduct } from "./suite-products.js";
 export { StatusDot } from "./sidebar.jsx";
 export { CopyButton, Dialog, EmptyNote, Facts, Hero, Panel, PanelHead, PanelTabs, Row, State, StatTiles } from "./page-parts.jsx";
-export { FindingsPanel, MoreList, OutsideLink, ProductPage, StartupPanel, age, toneOf, useFailedRuns } from "./product-page.jsx";
+export { FindingsPanel, MoreList, OutsideLink, ProductPage, StartupPanel, age, plainText, toneOf, useFailedRuns } from "./product-page.jsx";
 export { RunField } from "./form-fields.jsx";
 export { ProductIcon } from "./honeycomb.jsx";
 export { SchedulePanel } from "./schedules.jsx";
+export { PresetPanel, RepositoryListPanel, ServiceTokenPanel } from "./control-panels.jsx";
+export { useSavedRuns } from "./saved-runs.js";
+export { GitHubPanel, NotesPanel, ReportPanel, SavedDataPanel, TokenHelp, WarningsPanel, choices, saveFile } from "./product-parts.jsx";
 export { countLabel, IntegratedProductApp, PriorityHighlights, ProductLoginScreen, readJson } from "./integrated-product.jsx";
 export { ActivityTimeline, CopyMarkdownButton, DashboardControls, describeScheduleExecution, GitHubPermissionGuidance, GuidanceNotice, HistoryDashboard, ProductScheduleManager, ProgressiveList, ScanWarnings, StartupCheckList, useSavedDashboardViews } from "./workspace.jsx";
 export {

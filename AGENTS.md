@@ -450,7 +450,9 @@ Rules:
 - Follow the Honeycomb design in `docs/specialist-ui-architecture.md` and the tokens in `packages/ui/src/styles.css`. Do not approximate it from screenshots or replace it with a static mockup.
 - Every specialist product remains an independent frontend, Docker image, API integration, and workflow. Share only the stable visual shell and primitives through `@patchhivehq/ui`.
 - Reuse `@patchhivehq/ui` progressive lists, saved dashboard views, filter/sort controls, and activity timelines across specialist products; products supply their own field and event mappings.
-- Reuse `ProductScheduleManager` from `@patchhivehq/ui` for products that
+- Share the components, keep each product's personality. Every specialist page needs a view that only that product could have. The list is in `docs/specialist-ui-architecture.md`.
+- Build specialist pages from `ProductPage`, `AppFrame` and the parts in `packages/ui/README.md`. `IntegratedProductApp` and the older dashboard parts stay only until VulnTriage is rebuilt.
+- Reuse `SchedulePanel` from `@patchhivehq/ui` for products that
   expose the shared schedule contract. Products supply the current typed action
   payload and retain ownership of action-specific safety copy and execution.
 - Schedule UIs label the explicit target modes **Target repo** and
@@ -462,13 +464,11 @@ Rules:
   target/scope selection, repository policy controls, and suite-service
   integration in that surface when the product supports them; omit unsupported
   sections honestly rather than rendering placeholders.
-- Build Controls tabs with the shared `ProductControlsLayout`, paired control
-  row, control-section/field/button/title primitives, and shared safety boundary
-  from `@patchhivehq/ui`. SignalHive defines the canonical hierarchy and
-  spacing; products supply their own scope fields, copy, and execution behavior
-  without visually forking the page.
+- Build Controls sections from the shared `PresetPanel`, `SchedulePanel`,
+  `RepositoryListPanel` and `ServiceTokenPanel`; products supply their own scope
+  fields, copy, and execution behavior without visually forking the page.
 - Every product must persist every first-class finding produced inside its configured input scope. Input bounds are valid; post-analysis evidence truncation is not. APIs may paginate complete retained collections, and the canonical UI should progressively render them with show-more, show-all, and collapse controls while filters operate over the complete retained set.
-- Show aggregate dashboard KPIs once. Use the shared assessment card for up to three prioritized findings instead of repeating repository, finding, run, and warning totals in multiple surfaces. Read-only products should call this an assessment and explain the factors behind labels such as review priority.
+- Show aggregate dashboard KPIs once. Put the answer in the hero's headline instead of repeating repository, finding, run, and warning totals in multiple surfaces. Read-only products should call this an assessment and explain the factors behind labels such as review priority.
 - Product differences belong in product name/icon, accent colors, copy, tabs, data, forms, actions, and workflow-specific panels.
 - Keep the specialist footer identity as `<Product> by PatchHive`, the product subtitle, and `Autonomous maintenance suite`.
 - Preserve the suite-wide light/dark preference under the `patchhive.theme` localStorage key and apply it before React mounts to prevent a theme flash. A new browser starts dark; one that used PatchHive before keeps following the system.

@@ -20,9 +20,10 @@ function cadenceLabel(hours) {
 /**
  * `scope` has the settings of a run: `start` for a new schedule, `read(schedule)` for a saved
  * one, `write(settings)` for `{ payload, mode }`, `check(settings)` for what is wrong with them,
- * `describe(settings)` in a few words, and `Fields` to change them.
+ * `describe(settings)` in a few words, and `Fields` to change them. `onRan` gets the server's
+ * answer after "Run now".
  */
-export function SchedulePanel({ apiBase, fetcher, note, onChanged, onError, onUse, scope, title, useLabel }) {
+export function SchedulePanel({ apiBase, fetcher, note, onChanged, onError, onRan, onUse, scope, title, useLabel }) {
   const [schedules, setSchedules] = useState(null);
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -46,12 +47,13 @@ export function SchedulePanel({ apiBase, fetcher, note, onChanged, onError, onUs
       : { saved: "", name: "", cadence: "24", enabled: true, settings: scope.start });
   }
 
-  async function perform(work, done) {
+  async function perform(work, done, then) {
     setBusy(true);
     setDraft(null);
     try {
-      await readJson(await work());
+      const answer = await readJson(await work());
       setMessage(done);
+      await then?.(answer);
     } catch (error) {
       onError(error.message);
     } finally {
@@ -75,7 +77,7 @@ export function SchedulePanel({ apiBase, fetcher, note, onChanged, onError, onUs
 
   function run(name) {
     setMessage(`“${name}” is running.`);
-    perform(() => fetcher(`${at(name)}/run`, { method: "POST" }), `“${name}” has run.`);
+    perform(() => fetcher(`${at(name)}/run`, { method: "POST" }), `“${name}” has run.`, onRan);
   }
 
   return (

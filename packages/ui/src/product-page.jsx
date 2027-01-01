@@ -1,12 +1,13 @@
 // A specialist's page in the Honeycomb look. IntegratedProductApp draws the same things for
 // the products that have not moved here yet.
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, FileSliders, Gauge, History, Play, ShieldCheck } from "lucide-react";
+import { FileSliders, Gauge, History, Play, ShieldCheck } from "lucide-react";
 import { AppFrame } from "./app-frame.jsx";
 import { RunField } from "./form-fields.jsx";
 import { ProductIcon } from "./honeycomb.jsx";
 import { historyUnknown } from "./history-read.js";
 import { ListControls, RepositoryPicker } from "./list-controls.jsx";
+import { OutsideLink } from "./outside-link.jsx";
 import { Dialog, EmptyNote, Hero, Panel, PanelHead, Row, State } from "./page-parts.jsx";
 import { suiteProduct } from "./suite-products.js";
 import { IN_TENDWRIGHT } from "./tendwright.js";
@@ -14,6 +15,8 @@ import { useProductApp } from "./use-product-app.js";
 import { StartupCheckList } from "./workspace.jsx";
 
 const SECTION_ICONS = { workspace: Gauge, history: History, checks: ShieldCheck, sources: FileSliders };
+export { OutsideLink } from "./outside-link.jsx";
+
 const TONES = { hot: "bad", warn: "warn", ok: "good" };
 const DAY = 86_400_000;
 
@@ -30,20 +33,8 @@ export function age(value) {
   return `${Math.floor(minutes / 1440)} days ago`;
 }
 
-function webAddress(value) {
-  try {
-    const url = new URL(String(value || ""));
-    return ["https:", "http:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A link to another site. It is left out when the address is missing or not a web address. */
-export function OutsideLink({ children, href }) {
-  const address = webAddress(href);
-  return address ? <a className="comb-button" data-small href={address} rel="noreferrer" target="_blank">{children}<ExternalLink aria-hidden="true" size={14} /></a> : null;
-}
+/** Text from a server without its Markdown code marks, which a page does not draw. */
+export const plainText = (text) => (typeof text === "string" ? text.replaceAll("`", "") : text);
 
 /** Shows a few, then more on request. */
 export function MoreList({ empty, first = 6, items, more = 60, noun, renderItem, resetKey }) {
@@ -86,8 +77,8 @@ function Finding({ config, item, onClose }) {
   );
 }
 
-/** The current run's findings, worst first. */
-export function FindingsPanel({ app, config }) {
+/** The current run's findings, worst first. `renderItem` draws one in the product's own way. */
+export function FindingsPanel({ app, config, renderItem }) {
   return (
     <Panel>
       <PanelHead note={`${app.filtered.length} of ${app.queueTotal} shown`} title={config.queueLabel} />
@@ -99,7 +90,7 @@ export function FindingsPanel({ app, config }) {
         first={config.dashboard.initialCount}
         items={app.filtered}
         noun={config.dashboard.itemLabel}
-        renderItem={(item) => <Row detail={item.summary || item.meta} end={<State tone={toneOf(item.tone)}>{item.status}</State>} key={`${item.id}-${item.title}`} onClick={() => app.open(item)} title={item.title} />}
+        renderItem={renderItem || ((item) => <Row detail={plainText(item.summary || item.meta)} end={<State tone={toneOf(item.tone)}>{item.status}</State>} key={`${item.id}-${item.title}`} onClick={() => app.open(item)} title={plainText(item.title)} />)}
         resetKey={`${app.result?.id}|${app.query}|${JSON.stringify(app.dashboard.view)}`}
       />
     </Panel>
@@ -210,9 +201,16 @@ export function ProductPage({ apiBase, auth, config, fetcher }) {
   const { Workspace } = config;
   const icon = useCallback((props) => <ProductIcon product={suiteProduct(config.productKey)} {...props} />, [config.productKey]);
   const failedRuns = useFailedRuns(apiBase, fetcher, result);
-  const sections = app.tabs.map((tab) => ({ icon: SECTION_ICONS[tab.id], ...tab, label: tab.id === "sources" ? "Scan settings" : tab.label }));
+  const own = config.extraTabs || [];
+  const rank = (id) => (config.sectionOrder?.includes(id) ? config.sectionOrder.indexOf(id) : 99);
+  const sections = app.tabs
+    .map((tab) => ({ icon: own.find((extra) => extra.id === tab.id)?.icon || SECTION_ICONS[tab.id], ...tab, label: tab.id === "sources" ? "Scan settings" : tab.label }))
+    .sort((left, right) => rank(left.id) - rank(right.id));
   const section = sections.find((tab) => tab.id === activeTab);
+  const Own = own.find((extra) => extra.id === activeTab)?.Section;
   const home = activeTab === "workspace";
+  // A product can answer its question in the headline instead of saying its own name.
+  const headline = home ? config.headline?.(app) : null;
   const verified = Boolean(health.github_ready || health.github?.token_verified);
   const place = IN_TENDWRIGHT ? "Tendwright" : "PatchHive";
   const runButton = <button className="comb-button" data-main disabled={running} onClick={app.run} type="button"><Play aria-hidden="true" size={15} />{running ? config.runningLabel : config.runLabel}</button>;
@@ -236,18 +234,19 @@ export function ProductPage({ apiBase, auth, config, fetcher }) {
       productKey={config.productKey}
       sections={sections}
     >
-      <main className="comb-main">
+      <main className="comb-main" data-answer={headline ? true : undefined}>
         {home ? (
           <Hero
             actions={<>{runButton}<button className="comb-button" onClick={() => app.setActiveTab("sources")} type="button">Scan settings</button></>}
             icon={icon}
-            label={`${place} / ${config.subtitle}`}
-            title={config.name}
-          >{config.description}</Hero>
+            label={`${place} / ${headline ? config.name : config.subtitle}`}
+            title={headline?.title || config.name}
+          >{headline?.lead || config.description}</Hero>
         ) : <Hero actions={activeTab === "sources" ? null : runButton} compact icon={icon} label={`${config.name} / ${config.subtitle}`} title={section?.label} />}
         {app.error ? <div className="comb-notice" data-tone="bad" role="alert">{app.error}</div> : null}
         {app.notice ? <div className="comb-notice" data-tone="warn" role="status">{app.notice}</div> : null}
-        {home ? <Workspace app={app} config={config} /> : null}
+        {home ? <Workspace apiBase={apiBase} app={app} config={config} fetcher={fetcher} /> : null}
+        {Own ? <Own apiBase={apiBase} app={app} config={config} fetcher={fetcher} /> : null}
         {activeTab === "history" ? <HistorySection app={app} config={config} /> : null}
         {activeTab === "checks" ? <ChecksSection app={app} config={config} /> : null}
         {activeTab === "sources" ? <SettingsSection app={app} config={config} onRun={app.run} /> : null}

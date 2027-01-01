@@ -1,0 +1,56 @@
+/* TrustGate's own views: the gate, the map of changed files, and the marked diff. */
+.gate { display: grid; grid-template-columns: 190px minmax(0, 1.5fr) minmax(230px, 1fr); align-items: start; gap: 34px; padding: 4px 0 10px; }
+.gate > div:first-child { display: grid; justify-items: center; gap: 4px; }
+.gate > div:first-child .comb-state { font-size: 16px; }
+.gate > div:first-child b { color: var(--text-strong); font-size: 15px; }
+.portcullis { width: 100%; max-width: 200px; }
+.portcullis path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.portcullis .portcullis-light { fill: color-mix(in srgb, var(--tone) 18%, transparent); }
+.portcullis .portcullis-bars { stroke: var(--tone); stroke-width: 2.2; transition: transform .7s cubic-bezier(.3, 1.2, .5, 1); }
+.portcullis .portcullis-wall { stroke: var(--text-dim); stroke-width: 4; }
+.gate-why { display: grid; gap: 14px; color: var(--text-body); font-size: 15px; line-height: 1.6; }
+.gate-why ol { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.gate-why li { display: grid; gap: 2px; padding-left: 14px; border-left: 3px solid var(--tone); font-size: 14px; }
+.gate-why li b { color: var(--text-strong); font-size: 15px; }
+.gate-why small { color: var(--text-mute); font: 12px/1.55 "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.budgets { display: grid; gap: 15px; }
+.budgets > div { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; color: var(--text-body); font-size: 14px; }
+.budgets b { color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.budgets small { color: var(--text-mute); font-size: 13px; font-weight: 400; }
+.budgets div > i { position: relative; grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--surface-strong); }
+.budgets i > i { display: block; height: 100%; border-radius: 4px; background: var(--tone); }
+.budgets u { position: absolute; top: -4px; width: 2px; height: 16px; margin-left: -2px; background: var(--text-strong); }
+.budgets em { grid-column: 1 / -1; color: var(--tone); font-size: 13px; font-style: normal; font-weight: 600; }
+.map-key { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.file-map { position: relative; width: 100%; aspect-ratio: 2.6; }
+.file-map button { position: absolute; display: grid; align-content: start; gap: 2px; padding: 9px 11px; overflow: hidden; border: 2px solid var(--surface); border-radius: 9px; background: color-mix(in srgb, var(--tone) 24%, var(--surface)); box-shadow: inset 0 3px 0 var(--tone); color: var(--text-strong); font-size: 14px; line-height: 1.3; text-align: left; }
+.file-map b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.file-map small { color: var(--text-body); font-size: 12px; font-variant-numeric: tabular-nums; }
+.file-map [data-generated] { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--tone) 24%, var(--surface)) 0 7px, var(--surface-dim) 7px 14px); }
+.file-map button:hover { background-color: color-mix(in srgb, var(--tone) 36%, var(--surface)); }
+.file-map [aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -3px; }
+.file-head { display: flex; align-items: start; justify-content: space-between; gap: 18px; padding: 20px 0 14px; color: var(--text-body); font-size: 14px; line-height: 1.55; }
+.file-head h3 { font: 600 15px/1.5 "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0; overflow-wrap: anywhere; }
+.file-head > div:last-child { flex: none; display: grid; justify-items: end; gap: 3px; }
+.file-head .rule-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rule-tags span { padding: 2px 9px; border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent); border-radius: 6px; color: var(--text-strong); font: 12px/1.6 "JetBrains Mono", ui-monospace, monospace; }
+.diff { max-height: 460px; margin: 0; overflow: auto; border: 1px solid var(--surface-border); border-radius: 10px; background: var(--surface-dim); color: var(--text-body); font: 12.5px/1.65 "JetBrains Mono", ui-monospace, monospace; }
+.diff > span { display: flex; width: max-content; min-width: 100%; }
+.diff i { position: sticky; flex: none; width: 46px; padding-right: 10px; color: var(--text-dim); font-style: normal; text-align: right; user-select: none; }
+.diff code { padding: 0 18px 0 6px; font: inherit; white-space: pre; }
+.diff [data-kind="added"] { background: color-mix(in srgb, var(--tone-good) 13%, transparent); }
+.diff [data-kind="removed"] { background: color-mix(in srgb, var(--tone-bad) 12%, transparent); }
+.diff [data-kind="hunk"] { color: var(--text-mute); background: var(--surface-strong); }
+.diff [data-marked] { background: color-mix(in srgb, var(--tone-warn) 26%, transparent); box-shadow: inset 4px 0 0 var(--tone-warn); color: var(--text-strong); }
+.diff em { padding: 0 14px; color: var(--tone-warn); font-style: normal; font-weight: 600; }
+.packs { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 20px; }
+.packs p { flex: 1 0 100%; }
+.policy-form { padding-top: 4px; }
+.saved-policy { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--surface-border); }
+.saved-policy .comb-row { border-top: 0; }
+.variables { display: grid; gap: 10px; margin: 0; font-size: 13px; line-height: 1.5; }
+.variables dt { color: var(--text-strong); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.variables dd { margin: 0; color: var(--text-mute); }
+@media (max-width: 1200px) { .gate { grid-template-columns: 160px minmax(0, 1fr); gap: 24px; } .budgets { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .gate { grid-template-columns: minmax(0, 1fr); } .portcullis { max-width: 150px; } .file-map { aspect-ratio: .85; } .file-map button { padding: 8px 5px; font-size: 12px; } .file-map small { font-size: 11px; } .file-head { flex-direction: column; } .file-head > div:last-child { justify-items: start; } }
+@media (prefers-reduced-motion: reduce) { .portcullis .portcullis-bars { transition: none; } }
