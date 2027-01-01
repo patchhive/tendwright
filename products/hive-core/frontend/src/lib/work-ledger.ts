@@ -95,6 +95,14 @@ export async function fetchWorkItems(signal?: AbortSignal): Promise<WorkItem[]> 
   return body.data;
 }
 
+/** One work item, also when it is too old for the list. */
+export async function fetchWorkItem(id: string, signal?: AbortSignal): Promise<WorkItem> {
+  const response = await apiFetch(`/api/products/hive-core/work-items/${encodeURIComponent(id)}`, { signal });
+  const body = (await response.json().catch(() => null)) as Envelope<WorkItem> | null;
+  if (!response.ok || !body?.data) throw new Error(body?.error?.message ?? `HiveCore returned HTTP ${response.status}.`);
+  return body.data;
+}
+
 export async function fetchFindingReceipts(signal?: AbortSignal): Promise<FindingReceipt[]> {
   const path = "/api/products/hive-core/work-items/findings";
   const response = await apiFetch(path, { signal });

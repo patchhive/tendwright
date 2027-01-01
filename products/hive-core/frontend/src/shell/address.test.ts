@@ -21,6 +21,8 @@ describe("the address of a section", () => {
     const place = readPlace("?run=../etc&filter=purple", "");
     expect(place).toMatchObject({ run: "", filter: "all" });
     expect(place.refused).toHaveLength(2);
+    expect(readPlace("?work=../etc", "#ledger")).toMatchObject({ work: "", refused: [expect.any(String)] });
+    expect(readPlace("?work=work_01-a", "#ledger")).toMatchObject({ work: "work_01-a", section: "ledger", refused: [] });
     expect(readPlace("?run=abc&filter=purple", "")).toMatchObject({ run: "abc", section: "runs" });
   });
 });

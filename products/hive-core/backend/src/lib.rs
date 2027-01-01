@@ -264,6 +264,7 @@ pub fn router() -> Router {
         )
         .route("/actions/recent", get(pipeline::recent_actions))
         .route("/approvals", get(pipeline::approvals))
+        .route("/search", get(pipeline::search))
         .route("/work-items", get(pipeline::list_work_items))
         .route(
             "/work-items/proposals",
@@ -274,6 +275,7 @@ pub fn router() -> Router {
             get(pipeline::list_finding_receipts).post(pipeline::ingest_findings),
         )
         .route("/work-items/{id}", get(pipeline::work_item_detail))
+        .route("/work-items/{id}/history", get(pipeline::work_item_history))
         .route("/engagements", get(engagements::list_engagements))
         .route(
             "/engagements/artifacts",

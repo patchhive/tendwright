@@ -166,7 +166,7 @@ fn home_run(product: &str, run: &ProductRunSummary) -> HomeRun {
     }
 }
 
-fn repository_of(run: &ProductRunSummary) -> Option<String> {
+pub(super) fn repository_of(run: &ProductRunSummary) -> Option<String> {
     ["repo", "repository", "target_repo"]
         .iter()
         .find_map(|key| run.raw.get(key)?.as_str())

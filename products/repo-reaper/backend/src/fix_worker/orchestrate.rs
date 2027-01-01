@@ -1517,11 +1517,11 @@ async fn work_on(job: FixIssueJob) {
         {
             Ok(review) => review,
             Err(error) => {
-                let reason = if error.is::<PublicationBlocked>() {
-                    "trust_gate_blocked"
-                } else {
-                    "trust_gate_unavailable"
+                let (reason, mut review) = match error.downcast_ref::<PublicationBlocked>() {
+                    Some(PublicationBlocked(review)) => ("trust_gate_blocked", review.record()),
+                    None => ("trust_gate_unavailable", json!({})),
                 };
+                review["repo"] = json!(scope.repo);
                 let detail = format!("TrustGate blocked publication: {error:#}");
                 artifact(
                     &params.run_id,
@@ -1530,7 +1530,7 @@ async fn work_on(job: FixIssueJob) {
                     "trust_gate.blocked",
                     "blocked",
                     &detail,
-                    json!({"repo": scope.repo}),
+                    review,
                 );
                 update_issue_status_comment(
                     &http,
@@ -1559,11 +1559,7 @@ async fn work_on(job: FixIssueJob) {
         "trust_gate.safe",
         "succeeded",
         "TrustGate authorized the generated diff for publication.",
-        json!({
-            "review_id": trust_gate_review.id,
-            "recommendation": trust_gate_review.recommendation,
-            "risk_score": trust_gate_review.risk_score,
-        }),
+        trust_gate_review.record(),
     );
 
     // The attempt took a while. If GitHub does not answer here, opening the pull request fails too.
