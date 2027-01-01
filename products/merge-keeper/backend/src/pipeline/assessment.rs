@@ -124,6 +124,7 @@ pub async fn build_assessment(
         changes_requested,
         comment_reviews,
         reviewer_count,
+        unreviewed: context.reviews.is_empty() && context.threads.is_empty(),
         review_threads,
         open_review_threads,
         actionable_open_threads,
@@ -541,19 +542,13 @@ pub fn apply_review_bee_signals(
         return;
     };
 
-    match context.status.as_str() {
-        // All feedback is resolved on GitHub, which is as good as none.
-        "clear" | "resolved" | "follow-up" | "attention" => {}
-        // Nobody looked at it, which is no reason to merge. A missing approval says so already.
-        "quiet" if warnings.iter().any(|signal| signal.key == "no-approval") => {}
-        "quiet" => warnings.push(make_signal(
-            "not-reviewed",
-            "warn",
-            "Nobody has reviewed this pull request",
-            "ReviewBee found no review and no review thread, so there is no feedback to judge by.",
-            Vec::new(),
-        )),
-        unknown => warnings.push(unknown_verdict("ReviewBee", unknown)),
+    // `resolved` is feedback that GitHub marks as dealt with. `quiet` is no feedback at all, and
+    // whether a pull request needs a review is for the approval policy to say, not for ReviewBee.
+    if !matches!(
+        context.status.as_str(),
+        "clear" | "resolved" | "quiet" | "follow-up" | "attention"
+    ) {
+        warnings.push(unknown_verdict("ReviewBee", &context.status));
     }
     if context.open_items == 0 {
         return;
@@ -797,6 +792,8 @@ fn build_summary(
                 "approvals are in place"
             } else if metrics.approvals > 0 {
                 "approval is present, though not required for this run"
+            } else if metrics.unreviewed {
+                "nobody has reviewed it and the approval requirement is disabled for this run"
             } else {
                 "approval requirement is disabled for this run"
             };
@@ -843,7 +840,7 @@ fn build_summary(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{build_summary, peer_answer};
     use crate::models::MergeMetrics;
 
     #[test]
@@ -851,21 +848,6 @@ mod tests {
         let summary = build_summary("ready", &MergeMetrics::default(), &[], &[], false);
         assert!(summary.contains("approval requirement is disabled"));
         assert!(summary.contains("nothing here was tested"));
-    }
-
-    #[test]
-    fn a_pull_request_that_nobody_reviewed_gets_one_reason_to_wait() {
-        let quiet = ReviewBeeContext {
-            status: "quiet".into(),
-            ..ReviewBeeContext::default()
-        };
-        let keys = |mut warnings: Vec<MergeSignal>| {
-            apply_review_bee_signals(&mut Vec::new(), &mut warnings, Some(&quiet));
-            warnings.into_iter().map(|one| one.key).collect::<Vec<_>>()
-        };
-        assert_eq!(keys(Vec::new()), ["not-reviewed"]);
-        let unapproved = make_signal("no-approval", "warn", "No current approval", "", vec![]);
-        assert_eq!(keys(vec![unapproved]), ["no-approval"]);
     }
 
     #[test]
