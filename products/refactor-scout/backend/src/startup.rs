@@ -34,7 +34,7 @@ pub async fn validate_config(state: &AppState) -> Vec<StartupCheck> {
 
     if std::env::var_os("REFACTOR_SCOUT_ALLOWED_ROOTS").is_none() {
         checks.push(StartupCheck::warn(format!(
-            "REFACTOR_SCOUT_ALLOWED_ROOTS is not set, so RefactorScout currently defaults to the process working directory. Set it to a path list like {} before you point the app at broader local checkouts.",
+            "REFACTOR_SCOUT_ALLOWED_ROOTS is not set. To scan folders on this machine, set it to a path list like {}.",
             allowed_roots_env_example()
         )).with_identity("allowed_roots", "defaulted"));
     }

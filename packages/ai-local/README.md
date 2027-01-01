@@ -15,7 +15,7 @@ standalone products and externally managed development sessions; the CLI loads
 - a localhost API for `/v1/models`, `/v1/chat/completions`, and `/v1/responses`
 - health reporting with adapter auth hints and restart metadata
 - provider fallback across available adapters
-- a path toward a hybrid gateway with a Rust public edge and Node adapters underneath
+- two gateways with the same API: one in Node, which `start:ai-local` and Tendwright run, and one in Rust on top of the Node adapters
 
 ## Why It Exists
 
@@ -57,23 +57,34 @@ PATCHHIVE_AI_URL=http://127.0.0.1:8787/v1
 
 ## Configuration
 
-Key environment variables include:
+Both gateways read:
 
+- `PATCHHIVE_AI_GATEWAY_API_KEY` (required by both gateways and every caller,
+  including on loopback)
 - `PATCHHIVE_AI_HOST`
 - `PATCHHIVE_AI_PORT`
 - `PATCHHIVE_AI_PROVIDER_ORDER`
-- `PATCHHIVE_AI_GATEWAY_API_KEY` (required by both gateways and every caller,
-  including on loopback)
-- `PATCHHIVE_AI_ADAPTER_POOL_SIZE` (Rust gateway, default `2`, clamped to `1-8`)
-- `PATCHHIVE_AI_TIMEOUT_MS`
+- `PATCHHIVE_AI_ENABLE_COPILOT`
+- `PATCHHIVE_AI_WORKDIR` (the folder Codex works in, default the current one)
 - `PATCHHIVE_AI_CODEX_CLI_PATH` (only when `codex` is not on `PATH`)
 - `PATCHHIVE_AI_CODEX_AUTH_PROBE` (default `true`; `false` reports `not_observed`)
 - `PATCHHIVE_AI_CODEX_MODEL`
 - `PATCHHIVE_AI_COPILOT_MODEL`
+
+Only the Node gateway reads:
+
+- `PATCHHIVE_AI_TIMEOUT_MS` (default `120000`)
+- `PATCHHIVE_AI_MAX_BODY_BYTES` (default `1048576`)
+- `PATCHHIVE_AI_CORS_ORIGINS` (addresses of pages that may call it, separated by commas)
+
+Only the Rust gateway and its adapters read:
+
+- `PATCHHIVE_AI_ADAPTER_POOL_SIZE` (default `2`, clamped to `1-8`)
+- `PATCHHIVE_AI_CODEX_MODELS` and `PATCHHIVE_AI_COPILOT_MODELS` (the models to list)
 - `PATCHHIVE_AI_COPILOT_GITHUB_TOKEN`
 - `PATCHHIVE_AI_COPILOT_USE_LOGGED_IN_USER`
-- `PATCHHIVE_AI_COPILOT_HOME`
-- `PATCHHIVE_AI_ENABLE_COPILOT`
+- `PATCHHIVE_AI_COPILOT_HOME`, `PATCHHIVE_AI_COPILOT_CACHE_HOME` and `PATCHHIVE_AI_COPILOT_CONFIG_DIR`
+- `PATCHHIVE_AI_COPILOT_CLI_PATH`
 
 Rust gateway requests may lower their deadline with `patchhive_timeout_ms`, but
 the gateway clamps it to `1-300` seconds. Each provider uses a small process pool

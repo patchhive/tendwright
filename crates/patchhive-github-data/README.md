@@ -7,7 +7,7 @@ It owns the read-heavy GitHub access patterns that recur across visibility and m
 ## Current Scope
 
 - PatchHive-standard GitHub token and env resolution
-- repository fetch and repository search
+- repository fetch, repository search, and the shared discovery of scan targets
 - release, tag, and safely encoded repository-content reads
 - issue history and merged pull request history reads
 - review, review comment, and file reads for historical ingestion

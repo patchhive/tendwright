@@ -133,13 +133,13 @@ cargo run --manifest-path services/patchhive-backend/Cargo.toml \
   --target /absolute/path/to/patchhive.db
 ```
 
-The importer reads the canonical databases for every currently integrated
-product, preserves SignalHive history, maps RefactorScout's formerly generic
+The importer reads the standalone databases of every product except HiveCore, whose
+mandates, budgets and repository lists stay behind
+([#152](https://github.com/patchhive/tendwright/issues/152)). It preserves SignalHive history, maps RefactorScout's formerly generic
 tables to `refactor_scout_*`, merges shared schedules by their product-aware
 keys, and records per-table source counts in
-`database_consolidation_manifest`. Re-running it is safe: new rows are imported
-by their existing keys without overwriting newer consolidated state, and the
-manifest is refreshed. All product engines now run in-process; importer coverage
+`database_consolidation_manifest`. Run it once. A second run overwrites nothing, but it
+brings back every row that you deleted since, such as a schedule or a trusted repository. All product engines now run in-process; importer coverage
 is based on preserved standalone schema needs, not migration state.
 
 ## First Contract
@@ -153,9 +153,13 @@ Routes:
 - `GET /api/health`
 - `GET /api/auth/status`
 - `GET /api/auth/session`
+- `POST /api/auth/login`
+- `POST /api/auth/logout`
+- `POST /api/auth/generate-key`
 - `GET /api/products`
 - `GET /api/products/runtime`
 - `GET /api/products/runs`
+- `GET` and `PUT /api/setup/github`
 - `GET /api/products/:product_key/health`
 - `GET /api/runs`
 - `GET /api/events`
@@ -377,7 +381,7 @@ When launching the suite backend with product `.env` files, avoid shell-sourcing
 unquoted JSON service-token records such as `*_SERVICE_TOKEN_HASH={...}`.
 Shell parsing can flatten the JSON and make product-core treat the value as a
 legacy token string. API-key login is unaffected, but HiveCore service-token
-pairing should use quoted exports, product wrapper `dotenvy` loading, or freshly
+pairing should use quoted exports, the program's own `.env` loading, or freshly
 rotated scoped service tokens.
 
 ## Product Invocation
@@ -396,8 +400,7 @@ SQLite database and initializes these suite tables:
 
 - `suite_events` for backend and orchestration events.
 - `suite_runs` for a suite-wide run index.
-- `product_registry_overrides` for future runtime enablement and route overrides.
-- `shared_config` for future global defaults.
+- `product_registry_overrides` and `shared_config`, which nothing writes yet.
 
 Many product tables carry a product prefix, such as `repo_reaper_runs`. Older ones keep
 short names, such as SignalHive's `scans` and TrustGate's `reviews`. The shared run and

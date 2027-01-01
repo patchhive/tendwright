@@ -12,7 +12,11 @@ It holds the backend behavior that already repeats across products and should st
 - standard specialist auth, health, startup, capabilities, run, overview, and history routing
 - shared SQLite connection pooling with `SqlitePool`
 - typed startup checks and shared startup logging helpers
-- shared cross-product client primitives such as RepoMemory context access
+- the `.env` files and settings that every backend reads
+- rate limits, encrypted secrets, schedules, and the product API contract
+- repository lists and the public opt-out list
+- approvals, and HiveCore's policy and write checks
+- clients for RepoMemory, TrustGate, HiveCore and other peers
 
 ## Design Boundary
 

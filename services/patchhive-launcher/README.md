@@ -1,6 +1,8 @@
 # patchhive-launcher
 
-`patchhive-launcher` is a small localhost-only helper service for HiveCore.
+`patchhive-launcher` is a small localhost-only helper service for HiveCore. It is only for running
+each product as containers of its own. [Tendwright](../../docs/image-distribution.md) runs them all in
+one process and doesn't need it.
 
 Its job is intentionally narrow:
 
@@ -26,6 +28,14 @@ can touch Docker and local product directories safely from one place.
 - `GET /stacks/first`
 - `POST /stacks/first/start`
 - `POST /stacks/first/stop`
+- `GET /stacks/all` — the same answer as `/stacks/first`
+- `POST /stacks/all/start-ready` — starts the chosen products that are ready and skips the rest
+- `POST /stacks/all/start` — starts nothing unless every chosen product is ready
+- `GET /setup/requirements` — which settings each product needs, and which are set
+- `POST /setup/env/:slug` — writes a product's `.env`
+
+All but `GET /health` need the launcher's own key in `X-API-Key`. Put that key's SHA-256 hash in
+`PATCHHIVE_LAUNCHER_API_KEY_HASH` before you start it.
 
 ## Local Run
 
@@ -37,6 +47,10 @@ cargo run
 Default bind:
 
 - `http://127.0.0.1:8210`
+
+Required env:
+
+- `PATCHHIVE_LAUNCHER_API_KEY_HASH`
 
 Optional env:
 
@@ -90,7 +104,7 @@ to Docker Hub names like `repo-reaper-frontend:latest`. Intentional image
 overrides should be configured on the launcher process with the product-specific
 image env vars listed above.
 
-The launcher now reports preflight for every non-HiveCore product. Execution is
+The launcher reports preflight for every non-HiveCore product. Execution is
 still gated: start/restart only proceeds when compose, env, Docker, and image
 preflight all pass. Future products without published-image declarations will
 show `fallback` image status in pull mode until their compose files grow image
@@ -104,7 +118,7 @@ With the launcher running:
 ./scripts/smoke-launcher.sh
 ```
 
-The smoke script checks health, product preflight, and first-stack readiness without starting containers. To intentionally run `docker compose up -d --build` for the first stack:
+The smoke script checks health, product preflight, and first-stack readiness without starting containers. To start the first stack too, by pulling its images unless the image mode says `build`:
 
 ```bash
 PATCHHIVE_SMOKE_START=1 ./scripts/smoke-launcher.sh
