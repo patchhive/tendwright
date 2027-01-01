@@ -17,12 +17,15 @@ import { check, logs } from "./suite.mjs";
 const SITE = "http://localhost:8100";
 const KEY = "a key set by hand";
 
-/** The one command in a doc's bash blocks that holds all these words, as it is written. */
+/** The one command in a doc that holds all these words, as it is written in a bash block or a sentence. */
 function command(file, ...words) {
-  const blocks = [...readFileSync(file, "utf8").matchAll(/^ *```bash\n([\s\S]*?)^ *```/gm)].map(match => match[1]);
-  const found = blocks
-    .flatMap(block => block.replaceAll("\\\n", " ").split("\n"))
-    .filter(line => words.every(word => line.includes(word)));
+  const text = readFileSync(file, "utf8");
+  const blocks = [...text.matchAll(/^ *```bash\n([\s\S]*?)^ *```/gm)].map(match => match[1]);
+  const sentences = text.replace(/^ *```[\s\S]*?^ *```/gm, "");
+  const found = [
+    ...blocks.flatMap(block => block.replaceAll("\\\n", " ").split("\n")),
+    ...[...sentences.matchAll(/`([^`\n]+)`/g)].map(match => match[1]),
+  ].filter(line => words.every(word => line.includes(word)));
   if (found.length !== 1) throw new Error(`${file} has ${found.length} commands with "${words.join(" ")}"`);
   return found[0].trim();
 }
