@@ -84,11 +84,9 @@ open rather than written as settled architecture.
 
 | Doc | What it covers |
 | --- | --- |
-| [Release checklist](release-checklist.md) | Monorepo-first release steps. |
+| [Release checklist](release-checklist.md) | Releasing npm packages, shared crates and standalone mirrors. |
 | [Product export workflow](product-export-workflow.md) | How products are mirrored into standalone repos. |
 | [Product starter workflow](product-starter-workflow.md) | Scaffolding a new product from the starter. |
-| [UI release workflow](ui-release-workflow.md) | Releasing the control-plane UI and specialist UI v3 packages. |
-| [Product shell release workflow](product-shell-release-workflow.md) | Releasing `@patchhivehq/product-shell`. |
 | [Specialist UI architecture](specialist-ui-architecture.md) | Canonical specialist frontend structure, shared UI contracts, and verification rules. |
 
 ## Standards & Planning

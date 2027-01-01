@@ -37,7 +37,7 @@ Standalone product repositories should:
 - avoid local `file:` dependencies back into the monorepo
 
 `@patchhivehq/ui` publishes to the public npm registry so standalone products can install the canonical shared interface without package-registry authentication.
-`@patchhivehq/product-shell` follows the same pattern.
+`@patchhivehq/product-shell` and `@patchhivehq/ai-models` follow the same pattern.
 
 That means:
 
@@ -118,7 +118,7 @@ export. A direct export fails before creating a portable commit if npm cannot
 resolve the exact package version; it never deletes the lockfile and pretends
 the export is ready.
 
-For standalone product repositories that are treated as mirrors, you can opt into a guarded mirror update:
+For standalone product repositories that are treated as mirrors, you can replace the mirror's branch:
 
 ```bash
 PATCHHIVE_EXPORT_FORCE_WITH_LEASE=1 ./scripts/export-product.sh hive-core hivecore main
@@ -126,7 +126,11 @@ PATCHHIVE_EXPORT_FORCE_WITH_LEASE=1 ./scripts/export-product.sh hive-core hiveco
 
 That uses the remote branch's current SHA as a `--force-with-lease` expectation. It is meant for mirror repos that may contain generated-only standalone commits, not for repositories with independent source-of-truth work.
 
-The suite release runner uses this guarded mirror mode by default:
+The script reads that SHA right before it pushes, so it does not notice work that someone merged
+in the mirror, and that work is lost ([#151](https://github.com/patchhive/tendwright/issues/151)).
+Look at the mirror's history first, and bring such work into the monorepo.
+
+The suite release runner does the same by default:
 
 ```bash
 ./scripts/release-suite.sh --products hive-core --skip-publish
@@ -252,6 +256,11 @@ or:
 ./scripts/sync-crate-mirror.sh patchhive-github-security github-security main
 ```
 
+The crate that this pushes cannot be built on its own yet, because its manifest still points into
+the monorepo ([#150](https://github.com/patchhive/tendwright/issues/150)). Product mirrors are not
+affected, because they carry their own copy. `patchhive-trust-gate-engine` has no mirror of its
+own, and reaches product mirrors the same way.
+
 If you want to reset an existing crate mirror onto the clean sync history model, use:
 
 ```bash
@@ -314,8 +323,8 @@ Docker build context before this guard can be removed.
 1. Create an empty GitHub repository for the product.
 2. Add it as a remote in the monorepo.
 3. Run the export script.
-4. Push the export branch to the product repo.
-5. Update the standalone product repo to use published shared packages.
+4. Push the export branch to the product repo. It already asks for the published shared
+   packages and carries its own copy of the shared crates.
 
 ## Recommended Package Export
 
@@ -332,7 +341,6 @@ Docker build context before this guard can be removed.
 2. Add it as a remote in the monorepo.
 3. Run the crate export script.
 4. Push the export branch to the crate repo.
-5. Point exported product backends at the crate's standalone git dependency.
 
 ## Recommended Template Export
 

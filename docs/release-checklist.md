@@ -1,5 +1,9 @@
 # Release Checklist
 
+This covers shared packages, shared crates and the standalone mirrors. To release a container
+image, follow [Releasing the images](releasing.md).
+[Product, package, and crate export workflow](product-export-workflow.md) explains the mirrors.
+
 PatchHive releases are driven from the monorepo first, then mirrored into standalone repositories where appropriate.
 
 ## Suite Release Automation
@@ -44,7 +48,12 @@ Useful scoped runs:
 ./scripts/release-suite.sh --products review-bee,merge-keeper --skip-publish --skip-package-mirrors
 ```
 
-The runner packs shared frontend packages, runs exported-product dependency smokes, publishes missing npm versions through the GitHub workflows, syncs package mirrors, exports selected product mirrors, and watches standalone CI. Use `--skip-product-exports` when you only want the packaged frontend smoke path. It uses guarded `--force-with-lease` product mirror pushes by default because those repositories are exported mirrors of the monorepo.
+The runner packs shared frontend packages, runs exported-product dependency smokes, publishes missing npm versions through the GitHub workflows, syncs package mirrors, exports selected product mirrors, and watches standalone CI. Use `--skip-product-exports` when you only want the packaged frontend smoke path. It pushes product mirrors with `--force-with-lease` by default because those repositories are exported mirrors of the monorepo.
+
+**Check each product mirror for merged work first.** That push replaces the mirror's branch. It
+does not notice a commit that someone merged there, so the commit is lost
+([#151](https://github.com/patchhive/tendwright/issues/151)). Bring such work into the monorepo
+before you export.
 
 Before opening or merging release work, run:
 
@@ -87,73 +96,69 @@ Without `--standalone-only` the script also pushes the monorepo tag `repo-reaper
 product, that tag starts an image release, and publishes the image if its name is in
 `APPROVED_IMAGES`. Tags of packages and crates, such as `ui/v0.1.0`, start no image release.
 
-## UI Package Release
+## Shared Package Release
 
-1. Bump the package version:
+`@patchhivehq/ui`, `@patchhivehq/product-shell` and `@patchhivehq/ai-models` are versioned here
+and published to npm from here. Each has a standalone mirror for visibility and issues. The
+steps are the same for all three:
+
+| | UI | Product Shell | AI models |
+| --- | --- | --- | --- |
+| `<name>` in the commands | `ui` | `product-shell` | `ai-models` |
+| Folder | `packages/ui` | `packages/product-shell` | `packages/ai-models` |
+| Publish workflow | `Publish UI Package` | `Publish Product Shell Package` | `Publish AI Models Package` |
+| Mirror | `patchhive/patchhive-ui` | `patchhive/product-shell` | `patchhive/ai-models` |
+
+`@patchhivehq/ui` also keeps the few exports that other published PatchHive packages still need.
+
+1. Bump the version. `patch` can also be `minor`, `major`, or an exact version such as `0.2.0`:
 
 ```bash
-npm run version:ui -- patch
+npm run version:<name> -- patch
+```
+
+To see the next version without changing any file:
+
+```bash
+npm run version:<name> -- patch --dry-run
 ```
 
 2. Review the changed files:
 
-- `packages/ui/package.json`
+- the package's own `package.json`
 - `package-lock.json`
-- any dependents updated to the new `^version`
+- any workspace `package.json` that asks for the package by version. Local `file:`, `link:` and
+  `workspace:` dependencies stay as they are.
 
 3. Commit and push the monorepo changes.
-4. Run the matching UI publish workflow in `patchhive/tendwright`.
-5. Sync the standalone mirror:
+4. Run the package's publish workflow in `patchhive/tendwright`.
+
+The package's `repository.url` must stay the monorepo, and its `repository.directory` must stay
+its folder. npm checks both against the workflow that publishes, so the mirror cannot publish.
+
+5. After npm has the new version, update the mirror. This makes one commit there:
 
 ```bash
-npm run mirror:ui
+npm run mirror:<name>
 ```
 
-6. Confirm `patchhive-ui CI` is green.
+6. Confirm the mirror's CI is green.
 7. Tag the release:
 
 ```bash
-./scripts/tag-release.sh ui v0.1.0
+./scripts/tag-release.sh <name> v0.1.0
 ```
 
-That creates:
+That creates the tag `<name>/v0.1.0` in the monorepo and `v0.1.0` in the mirror.
 
-- monorepo tag `ui/v0.1.0`
-- standalone repo tag `v0.1.0` in `patchhive/patchhive-ui`
+### Reset a mirror's history once
 
-## Product Shell Package Release
-
-1. Bump the package version:
+If a mirror still has the older subtree history, this replaces it with one fresh commit. It is a
+forced push, and everything that was in the mirror's branch before is gone from it:
 
 ```bash
-npm run version:product-shell -- patch
+npm run mirror:<name>:reset
 ```
-
-2. Review the changed files:
-
-- `packages/product-shell/package.json`
-- `package-lock.json`
-- any dependents updated to the new `^version`
-
-3. Commit and push the monorepo changes.
-4. Run the `Publish Product Shell Package` workflow in `patchhive/tendwright`.
-5. Sync the standalone mirror:
-
-```bash
-npm run mirror:product-shell
-```
-
-6. Confirm `product-shell CI` is green.
-7. Tag the release:
-
-```bash
-./scripts/tag-release.sh product-shell v0.1.0
-```
-
-That creates:
-
-- monorepo tag `product-shell/v0.1.0`
-- standalone repo tag `v0.1.0` in `patchhive/product-shell`
 
 ## AI Local Release
 
@@ -207,6 +212,10 @@ cd ../../signal-hive/backend && cargo check
 npm run mirror:product-core
 ```
 
+   The crate this pushes cannot be built on its own yet
+   ([#150](https://github.com/patchhive/tendwright/issues/150)). Product mirrors are not affected,
+   because they carry their own copy.
+
 5. Confirm `patchhive-product-core CI` is green.
 6. Tag the release:
 
@@ -223,7 +232,7 @@ That creates:
 
 - The monorepo remains the source of truth.
 - Product repos can keep subtree-style history.
-- Shared package/service repos should prefer clean mirror syncs.
+- Shared package repos should prefer clean mirror syncs.
 - Shared crate repos should prefer clean mirror syncs too.
 - Monorepo Rust packages use local path dependencies through the root Cargo
   workspace and share its lockfile. Export tooling rewrites those dependencies
