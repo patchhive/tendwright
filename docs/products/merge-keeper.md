@@ -22,7 +22,7 @@ MergeKeeper is merge-readiness-first. It is the convergence point for GitHub sta
 ## Inputs
 
 - **GitHub pull request** — repository (`owner/name`) and PR number.
-- **Reviewer decisions** — approvals, changes-requested, comment-only reviews.
+- **Reviewer decisions** — approvals and changes-requested.
 - **Review threads** — resolved, unresolved, and actionable open threads.
 - **Commit/check health** — success, failure, pending status contexts and check runs.
 - **Diff data** — changed files, additions, deletions, and per-file paths.
@@ -47,7 +47,7 @@ MergeKeeper is merge-readiness-first. It is the convergence point for GitHub sta
   TrustGate or RepoMemory that fails or gives an unknown verdict each hold the PR
   and say so.
 - **Evidence strings**: per-signal supporting detail (e.g. check names, reviewer names, thread excerpts).
-- **Merge metrics**: approvals, changes-requested, comment-reviews, reviewer count, review threads (total/open/actionable), successful/pending/failing checks, changed files, additions, deletions. A size that GitHub did not report is counted from the diff, or stays unknown. It is never shown as zero.
+- **Merge metrics**: approvals, changes-requested, reviewer count (people who approved or asked for changes), whether anyone reviewed at all, review threads (total/open/actionable), successful/pending/failing checks, changed files, additions, deletions. A size that GitHub did not report is counted from the diff, or stays unknown. It is never shown as zero.
 - **Cross-product context**: embedded ReviewBee, TrustGate, RepoMemory previews when available.
 - **GitHub report** (optional): publish a maintained PR comment plus a status
   signal. GitHub App tokens can create a check run; PATs use the commit-status
@@ -91,8 +91,8 @@ VITE_API_URL=http://127.0.0.1:8050 npm run dev
 
 ### Unified Backend Mode
 
-MergeKeeper is the first product engine mounted in-process inside
-`services/patchhive-backend`. In suite mode, the canonical frontend talks to the
+MergeKeeper, like every product, is mounted in-process inside
+`services/patchhive-backend`. In suite mode, the frontend talks to the
 unified backend route instead of a separate MergeKeeper backend service:
 
 ```bash
@@ -109,12 +109,9 @@ npm --prefix products/merge-keeper/frontend run dev
 The standalone backend at `products/merge-keeper/backend` is a thin launcher
 around the same product module mounted by the unified backend.
 
-### Canonical specialist UI
+### Specialist UI
 
-Re-audited on 2026-07-11 using the prior interfaces as the behavioral source for
-the canonical `products/merge-keeper/frontend/` implementation.
-
-The canonical specialist workspace includes:
+The page in `products/merge-keeper/frontend/` includes:
 
 - API-key login, first-key generation, sign-out, persistent suite theme, and the shared
   sidebar. In Tendwright, the front page signs people in instead.
@@ -142,17 +139,6 @@ The canonical specialist workspace includes:
   GitHub permission guidance.
 - The specialist footer identity wording through the shared shell.
 
-Final acceptance on 2026-07-11 covered a live blocked PR with failing checks, a
-live ready PR with approval intentionally optional and six passing checks,
-saved-history loading, the Checks/startup surface, and an operator-authorized
-publish run. The publish run delivered both a `mergekeeper/readiness` commit
-status and a maintained PR comment under the PatchHive GitHub identity. The
-native check-run attempt returned GitHub's expected PAT limitation and cleanly
-fell back to the commit status.
-
-The specialist UI received operator sign-off and is the packaged canonical
-frontend.
-
 ## Configuration
 
 | Variable | Purpose |
@@ -161,12 +147,12 @@ frontend.
 | `MERGE_KEEPER_GITHUB_TOKEN_RW` | Dedicated classic PAT for the commit status and the maintained comment. With it, webhook runs publish without asking, and other runs publish when asked. Native check runs require a GitHub App. |
 | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for auto-refresh on supported PR events. |
 | `MERGE_KEEPER_PUBLIC_URL` | Optional public URL for deep-links from GitHub artifacts back to saved runs. |
-| `MERGE_KEEPER_REQUIRE_APPROVAL` | Default approval policy (`true` = require one active approval before calling a PR ready). Manual API runs can override per assessment. Defaults to `true`. |
+| `MERGE_KEEPER_REQUIRE_APPROVAL` | Default approval policy (`true` = require one active approval before calling a PR ready). API runs can override it, and the page always sends its own choice. Defaults to `true`. |
 | `MERGE_KEEPER_REQUIRE_CHECKS` | Hold a pull request on which no status or check run has reported, because one may still be on its way. Set `false` for repositories that have no checks. Defaults to `true`. |
-| `MERGE_KEEPER_API_KEY_HASH` | Optional pre-seeded API-key hash. Otherwise generate the first local key from the API (`POST /auth/generate-key`). |
-| `MERGE_KEEPER_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `MERGE_KEEPER_API_KEY_HASH` | Pre-seeded API-key hash. Needed with Docker Compose ([#103](https://github.com/patchhive/tendwright/issues/103)). Without Docker you can generate the first key on the page or with `POST /auth/generate-key`. |
+| `MERGE_KEEPER_SERVICE_TOKEN_HASH` | Service token record for HiveCore or other PatchHive product callers, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but its token can only read runs, not start checks ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `MERGE_KEEPER_DB_PATH` | SQLite database path (default: `merge-keeper.db`). |
-| `MERGE_KEEPER_DB_POOL_SIZE` | SQLite connection pool size (default: product-core default). |
+| `MERGE_KEEPER_DB_POOL_SIZE` | SQLite connection pool size (default: `PATCHHIVE_DB_POOL_SIZE`, or `4`). |
 | `MERGE_KEEPER_PORT` | Backend port (default: `8050`). |
 | `PATCHHIVE_REVIEW_BEE_URL` | Optional ReviewBee base URL. |
 | `PATCHHIVE_REVIEW_BEE_SERVICE_TOKEN` | Preferred scoped ReviewBee machine credential for standalone-network integration. |
@@ -179,13 +165,17 @@ frontend.
 | `PATCHHIVE_REPO_MEMORY_API_KEY` | Compatibility RepoMemory operator API key. |
 | `RUST_LOG` | Rust logging level (default: `info`). |
 
+Tendwright-wide settings, such as `PATCHHIVE_BIND_ADDR` and `PATCHHIVE_DB_PATH` (which wins over
+`MERGE_KEEPER_DB_PATH`), are in [CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md). In
+Tendwright, ReviewBee, TrustGate and RepoMemory are connected without their URLs.
+
 ## Technical Architecture
 
 ### Module Tree
 
 ```
 backend/src/
-├── lib.rs               # Product module mounted by the standalone and suite backends
+├── lib.rs               # Router and auth module, used by the standalone and suite backends
 ├── main.rs              # Standalone compatibility server bootstrap
 ├── models.rs            # Request/response types (AssessmentRequest, MergeAssessment, etc.)
 ├── db.rs                # SQLite persistence (merge_runs table)
@@ -193,13 +183,12 @@ backend/src/
 ├── integrations.rs      # ReviewBee, TrustGate, RepoMemory client wrappers
 ├── startup.rs           # Configuration validation checks
 ├── state.rs             # AppState (reqwest Client)
-├── pipeline/
-│   ├── mod.rs
-│   ├── routes.rs        # Axum route handlers for all endpoints
-│   ├── assessment.rs    # Readiness assessment logic (blockers, warnings, summary)
-│   ├── lessons.rs       # FailGuard lessons: is the test there, and did its check pass
-│   └── utils.rs         # Shared utilities (API error helpers, text analysis)
-└── auth/                # Generated by patchhive_product_core::define_api_key_auth_module!
+├── pipeline.rs          # Module hub and tests
+└── pipeline/
+    ├── routes.rs        # Axum route handlers for all endpoints
+    ├── assessment.rs    # Readiness assessment logic (blockers, warnings, summary)
+    ├── lessons.rs       # FailGuard lessons: is the test there, and did its check pass
+    └── utils.rs         # Shared utilities (API error helpers, text analysis)
 ```
 
 ### Key Dependencies
@@ -207,6 +196,7 @@ backend/src/
 - **axum** — HTTP server framework
 - **patchhive_product_core** — shared library providing: auth module, rate limiting, CORS, SQLite pool, startup check framework, capability contract, RepoMemory client
 - **patchhive_github_pr** — GitHub PR client for fetching PR details, reviews, review threads, commit health, diffs, and publishing check runs / commit statuses / managed comments
+- **patchhive_trust_gate_engine** — diff parser, and the check of a FailGuard lesson's test
 - **reqwest** — HTTP client for integrations
 - **rusqlite** — SQLite driver
 - **serde / serde_json** — serialization
@@ -218,9 +208,9 @@ backend/src/
 ### Data Flow
 
 1. **Request received** — `POST /assess/github/pr` (manual) or `POST /webhooks/github` (webhook).
-2. **GitHub fetch** — `github::fetch_merge_context()` retrieves PR detail, reviews, review threads, commit health, and diff in parallel via `GitHubPrClient`. Mergeability state is refreshed with up to 2 retries (900ms delay) if GitHub returns `unknown`.
+2. **GitHub fetch** — `github::fetch_merge_context()` retrieves PR detail, reviews, review threads, commit health, and diff one after another via `GitHubPrClient`. For a PR that GitHub's policy holds, it also reads what the base branch requires. Mergeability state is refreshed with up to 2 retries (900ms delay) if GitHub returns `unknown`.
 3. **Assessment build** — `build_assessment()` in `pipeline/assessment.rs`:
-   a. Counts approvals, changes-requested, comment-only reviews from latest-per-reviewer state.
+   a. Counts approvals and changes-requested from each reviewer's latest decision. Comment-only reviews are not counted.
    b. Analyzes review threads for unresolved / actionable open threads.
    c. Collects commit check health (success, failure, pending counts with evidence).
    d. Applies hard blockers: closed PR, already merged, draft, merge conflict, failing checks, changes-requested.
@@ -253,7 +243,7 @@ Until its own verdict passes, GitHub answers `blocked` without a reason. MergeKe
 
 ## API Endpoints
 
-All non-public endpoints require `X-API-Key` or `X-PatchHive-Service-Token` header. Public paths: `/health`, `/auth/login`, `/auth/status`, `/auth/generate-key`, `/auth/generate-service-token`, `/auth/rotate-service-token`, `/startup/checks`, `/capabilities`, `/webhooks/github`.
+All non-public endpoints require the `X-API-Key` header. A service token (`X-PatchHive-Service-Token`) works only for `GET /runs`, `GET /runs/:id` and the POST paths listed in `backend/src/lib.rs`. Public paths: `/health`, `/auth/login`, `/auth/status`, `/auth/generate-key`, `/auth/generate-service-token`, `/auth/rotate-service-token`, `/startup/checks`, `/capabilities`, `/webhooks/github`.
 
 ### Health & Status
 
@@ -300,7 +290,8 @@ All non-public endpoints require `X-API-Key` or `X-PatchHive-Service-Token` head
 
 Error states:
 - DB failure or config errors > 0 → `status: "degraded"`.
-- Missing GitHub token → `github_ready: false`, `report_publish_ready: false`.
+- Missing or refused `PATCHHIVE_GITHUB_TOKEN_RO` → `status: "degraded"`, `github_ready: false`.
+- Missing `MERGE_KEEPER_GITHUB_TOKEN_RW`, or nothing published yet → `report_publish_ready: false`.
 
 `github_ready` and `github.token_verified` mean GitHub accepted the token through
 an authenticated identity request. They do not imply access to every target
@@ -309,8 +300,9 @@ does not infer write permission from token presence or identity verification,
 so `report_publish_scope_verified` and `report_publish_ready` remain `false`
 until the publish path successfully writes both a check/status signal and the
 maintained PR comment. A one-artifact success is reported as `report_partial`,
-not delivered. Complete delivery marks the write path verified for the current
-backend process. Every publish attempt returns its concrete GitHub result.
+not delivered. Complete delivery marks the write path verified until the backend
+restarts, and after that while such a delivery is among the last 100 saved checks.
+Every publish attempt returns its concrete GitHub result.
 
 ### Authentication
 
@@ -319,8 +311,8 @@ backend process. Every publish attempt returns its concrete GitHub result.
 | `GET` | `/auth/status` | Returns current auth configuration state. Public. |
 | `POST` | `/auth/login` | Verify an API key. Body: `{"api_key": "..."}`. Returns `{"ok": true, "auth_enabled": true, "auth_configured": true}`. Errors: `503 SERVICE_UNAVAILABLE` if auth is not enabled, `401 UNAUTHORIZED` if key is invalid. Public. |
 | `POST` | `/auth/generate-key` | Generate the first API key (only when auth is not yet configured; localhost-only). Returns `{"api_key": "...", "message": "Store this — it won't be shown again"}`. Public. |
-| `POST` | `/auth/generate-service-token` | Generate the first service token for HiveCore or other PatchHive product callers (only when service auth is not yet configured). Returns `{"service_token": "...", "message": "..."}`. Public. |
-| `POST` | `/auth/rotate-service-token` | Rotate an existing service token. Returns `{"service_token": "...", "message": "..."}`. Public. |
+| `POST` | `/auth/generate-service-token` | Generate the first service token for HiveCore or other PatchHive product callers (only when service auth is not yet configured, otherwise `403`). Needs the API key, or a request from localhost while there is none. Returns `{"service_token": "...", "message": "..."}`. Public. |
+| `POST` | `/auth/rotate-service-token` | Rotate an existing service token (`409` if there is none). Needs the API key, or a request from localhost while there is none. Returns `{"service_token": "...", "message": "..."}`. Public. |
 
 ### Readiness Assessment
 
@@ -351,6 +343,7 @@ backend process. Every publish attempt returns its concrete GitHub result.
 
 Error codes:
 - `400 BAD_REQUEST` — invalid repo format or PR number.
+- `403 FORBIDDEN` — the repository is excluded or opted out. A webhook for it answers `{"triggered": false, ...}`.
 - `502 BAD_GATEWAY` — GitHub API error during fetch.
 - `500 INTERNAL_SERVER_ERROR` — persistence failure.
 
@@ -367,11 +360,12 @@ Error codes:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/overview` | Product overview with aggregate counts (total runs, repos, ready/blocked/hold breakdown) and 6 most recent runs. Public. |
-| `GET` | `/history` | List last 30 assessment history items. Public. |
-| `GET` | `/history/:id` | Get a single full assessment by ID. Public. |
-| `GET` | `/runs` | HiveCore contract-compatible runs list (delegates to history). Public. |
-| `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, nothing is written to GitHub. Running jobs cannot be cancelled and are reported as such |
+| `GET` | `/overview` | Product overview with aggregate counts (total runs, repos, ready/blocked/hold breakdown) and 6 most recent runs. **Requires the API key.** |
+| `GET` | `/history` | List last 30 assessment history items. **Requires the API key.** |
+| `GET` | `/history/:id` | Get a single full assessment by ID. **Requires the API key.** |
+| `GET` | `/runs` | HiveCore contract-compatible runs list (delegates to history). **Requires the API key or a service token.** |
+| `GET` | `/runs/:id` | The same as `/history/:id`. **Requires the API key or a service token.** |
+| `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, nothing is written to GitHub. Running jobs cannot be cancelled and are reported as such. **Requires the API key or a service token.** |
 
 **`GET /overview` response shape**:
 ```json
@@ -445,7 +439,7 @@ mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
 
-The Docker Compose setup starts the backend on port 8050 and the canonical
+The Docker Compose setup starts the backend on port 8050 and the
 frontend on port 5178.
 
 ### Minimal Standalone
@@ -470,7 +464,7 @@ The backend runs on `MERGE_KEEPER_PORT` (default 8050). No external database ser
 | Webhook returns `503` | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` is not configured | Set `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` in `.env`. |
 | Webhook returns `{"triggered": false}` | The webhook event/action is not in the supported list | Supported events: `pull_request` (opened/reopened/synchronize/ready_for_review/edited/closed), `pull_request_review` (submitted/edited/dismissed), `pull_request_review_comment` (created/edited/deleted), `pull_request_review_thread` (resolved/unresolved), `check_run` (created/completed/rerequested), `check_suite` (completed/rerequested). |
 | Assessment always returns `blocked` with `pr-closed` | The PR is closed (merged or closed without merge) | Verify the PR is in open state. The verdict is only saved. GitHub keeps the last one from when the PR was open. |
-| Assessment always returns `hold` with `no-approval` | `MERGE_KEEPER_REQUIRE_APPROVAL` defaults to `true` and no reviewer has approved | Set `require_approval: false` in the request body, or set `MERGE_KEEPER_REQUIRE_APPROVAL=false` in `.env`. |
+| Assessment always returns `hold` with `no-approval` | `MERGE_KEEPER_REQUIRE_APPROVAL` defaults to `true` and no reviewer has approved | On the page, untick "Require active approval". In an API call, send `require_approval: false`. For webhook runs, set `MERGE_KEEPER_REQUIRE_APPROVAL=false` in `.env`. |
 | Assessment always returns `hold` with `no-checks` | The repository has no status checks or check runs | Set `MERGE_KEEPER_REQUIRE_CHECKS=false` in `.env`. |
 | Assessment returns `hold` with `merge-rules-unreadable` | GitHub blocks the PR, and the token in `PATCHHIVE_GITHUB_TOKEN_RO` may not read the base branch's rules | See [Use It as a Required Check](#use-it-as-a-required-check) for the permission. The warning's evidence has GitHub's answer. |
 | DB connection error on startup | SQLite path is not writable or directory doesn't exist | Ensure the directory for `MERGE_KEEPER_DB_PATH` exists and is writable. Default path is the current working directory. |
@@ -482,16 +476,16 @@ MergeKeeper is stronger when the rest of PatchHive is available, but it still wo
 
 - **ReviewBee** (`PATCHHIVE_REVIEW_BEE_URL`): Adds review churn context. Calls `{url}/review/github/pr` with repo, pr_number, and publish_comment=false. Contributes `review-bee-pressure` (blocker) or `review-bee-follow-up` (warning) signals based on open checklist items and actionable threads. Feedback that is all resolved, or that nobody gave, adds no signal. Where an approval is optional, a pull request that nobody reviewed can be ready, and its summary and Approvals gate say that nobody has reviewed it.
 - **TrustGate** (`PATCHHIVE_TRUST_GATE_URL`): Adds safety and policy pressure via diff-risk analysis. Calls `{url}/review/github/pr` with repo, pr_number, ai_source="mergekeeper", and publish_status=false. Contributes `trust-gate-block` (blocker) or `trust-gate-warn` (warning) signals based on recommendation.
-- **RepoMemory** (`PATCHHIVE_REPO_MEMORY_URL`): Adds repo-specific merge expectations. Uses `patchhive_product_core::repo_memory::fetch_repo_memory_context()` with changed paths and diff summary. Contributes `repo-memory-policy` (warning) signal when policy or pinned entries exist. A FailGuard lesson contributes `failguard-guardrail` (warning), unless it names a test that is in the branch and whose GitHub check passed. MergeKeeper reports what it found to RepoMemory. See [FailGuard](./failguard.md#a-lesson-that-names-its-test).
+- **RepoMemory** (`PATCHHIVE_REPO_MEMORY_URL`): Adds repo-specific merge expectations. Uses `patchhive_product_core::repo_memory::fetch_repo_memory_context()` with changed paths and diff summary. Contributes `repo-memory-policy` (warning) when at least one pinned or two policy entries apply and no FailGuard lesson holds the PR. A FailGuard lesson contributes `failguard-guardrail` (warning), unless it names a test that is in the branch and whose GitHub check passed. MergeKeeper reports what it found to RepoMemory. See [FailGuard](./failguard.md#a-lesson-that-names-its-test).
 
-If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic. A ReviewBee or TrustGate that is configured but does not answer holds the pull request.
+If those services are not configured, MergeKeeper falls back to GitHub-only readiness logic. A ReviewBee, TrustGate or RepoMemory that is configured but does not answer holds the pull request.
 
 ## Related Products
 
 - **ReviewBee** — tracks active review checklist state per PR.
 - **TrustGate** — evaluates diff risk and policy violations.
 - **RepoMemory** — stores repo-specific merge expectations and conventions.
-- **HiveCore** — can use MergeKeeper as a suite-level readiness signal once product handoffs mature.
+- **HiveCore** — shows MergeKeeper's checks on the home page and can start one.
 
 ## Current Status
 
