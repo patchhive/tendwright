@@ -21,7 +21,7 @@ matters.
 | API endpoints and request/response shapes | `#api-endpoints` |
 | Service layout and dependencies | `#technical-architecture` |
 | Every configuration variable | `#configuration` |
-| Health checks and metrics | `#monitoring-observability` |
+| Health checks and metrics | `#monitoring--observability` |
 | Production deployment steps | `#deployment` |
 | Symptom → cause → fix | `#troubleshooting` |
 | How it relates to other products | `#related-products` |
@@ -43,7 +43,10 @@ PR metadata, formal reviews, and review threads, then uses deterministic heurist
 actionable reviewer comments into checklist items.
 
 When ReviewBee reports `clear`, it means it did not find actionable unresolved review feedback in
-the available PR review threads. It does not mean the PR is technically safe to merge, CI-clean,
+the available PR review threads. It can also appear while a reviewer's "request changes" is still
+active, if that review had no text or the reviewer commented again later
+([#139](https://github.com/patchhive/tendwright/issues/139)), so check GitHub's own review
+state too. It does not mean the PR is technically safe to merge, CI-clean,
 risk-free, or code-reviewed deeply. Merge readiness belongs in MergeKeeper, and code/diff risk
 belongs in TrustGate.
 
@@ -57,7 +60,7 @@ Current non-goals:
 - prove that requested changes were implemented in code
 
 Good next layers (roadmap, not yet built): top-level PR conversation comments, diff-aware context,
-CI/check status context, and explicit handoffs to TrustGate and MergeKeeper.
+CI/check status context, and an explicit handoff to TrustGate.
 
 ## Quick Start
 
@@ -90,7 +93,7 @@ npm install
 VITE_API_URL=http://127.0.0.1:8040 npm run dev
 ```
 
-The canonical frontend uses the shared PatchHive specialist UI v3 shell.
+The frontend is built from the shared product page in `packages/ui`.
 
 ## Configuration
 
@@ -99,9 +102,9 @@ The canonical frontend uses the shared PatchHive specialist UI v3 shell.
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Shared classic PAT for pull-request review reads. |
 | `REVIEW_BEE_GITHUB_TOKEN_RW` | Dedicated classic PAT for maintained checklist comments. With it, webhook runs publish without asking, and other runs publish when `publish_comment` is `true`. |
 | `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for review refreshes. |
-| `REVIEW_BEE_PUBLIC_URL` | Optional public URL for links from maintained comments back to saved runs. |
-| `REVIEW_BEE_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `REVIEW_BEE_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `REVIEW_BEE_PUBLIC_URL` | Optional public URL for the link in maintained comments. The link opens ReviewBee, not that exact review. In Tendwright it opens HiveCore. |
+| `REVIEW_BEE_API_KEY_HASH` | SHA-256 hash, in hex, of the API key. Required with Docker Compose. Without Docker you can generate the first key on the page. |
+| `REVIEW_BEE_SERVICE_TOKEN_HASH` | Service token record, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but such a token can only read `/runs`, not start reviews ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `REVIEW_BEE_DB_PATH` | SQLite path for review history. |
 | `REVIEW_BEE_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
@@ -119,8 +122,8 @@ to clear.
 ## HiveCore Fit
 
 HiveCore can surface ReviewBee health, capabilities, run history, and unresolved review pressure.
-MergeKeeper can eventually use ReviewBee output as one input to merge readiness, while ReviewBee
-keeps owning PR review analysis.
+MergeKeeper uses ReviewBee's result as one input to merge readiness when it is connected, while
+ReviewBee keeps owning PR review analysis.
 
 ## Standalone Repository
 

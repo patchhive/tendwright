@@ -1,6 +1,6 @@
 # ReleaseSentry by PatchHive
 
-The canonical Lovable-derived specialist frontend lives in `frontend/` and targets the
+The frontend lives in `frontend/` and targets the
 in-process unified-backend route at `/api/products/release-sentry`.
 
 ReleaseSentry checks whether a repo, product, or release candidate is actually ready to ship.
@@ -60,9 +60,7 @@ ReleaseSentry answers release questions:
 
 - Did CI pass on the branch or tag being considered?
 - Are there unresolved release blockers?
-- Did version, changelog, tag, and package/image state drift apart?
-- Did dependency, security, or flake pressure become too risky to ignore?
-- What changed since the last release?
+- Did version, changelog and tag drift apart?
 
 ReleaseSentry does not replace RepoReaper, MergeKeeper, or HiveCore. It sits after
 merge-readiness and before shipping.
@@ -83,7 +81,6 @@ extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5184`
 Backend: `http://localhost:8120`
-Suite backend route: `http://localhost:8100/api/products/release-sentry`
 
 ### Split Backend and Frontend
 
@@ -115,15 +112,16 @@ npm --prefix products/release-sentry/frontend install
 npm --prefix products/release-sentry/frontend run dev
 ```
 
-The standalone backend is a thin launcher around the same product module.
+The API is at `http://localhost:8100/api/products/release-sentry`. The standalone backend is a thin launcher
+around the same product module.
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT for GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. |
-| `RELEASE_SENTRY_API_KEY_HASH` | Optional pre-seeded API-key auth hash. Otherwise generate the first local key from the UI. |
-| `RELEASE_SENTRY_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore dispatch. |
+| `RELEASE_SENTRY_API_KEY_HASH` | Pre-seeded SHA-256 hash, in hex, of the API key. Otherwise generate the first local key from the UI. |
+| `RELEASE_SENTRY_SERVICE_TOKEN_HASH` | Pre-seeded SHA-256 hash, in hex, of a service token. Such a token can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `RELEASE_SENTRY_DB_PATH` | SQLite path for run history. |
 | `RELEASE_SENTRY_DB_POOL_SIZE` | SQLite connection pool size. |
 | `RELEASE_SENTRY_PORT` | Backend port for split local runs (default `8120`). |
@@ -138,20 +136,19 @@ repository access public-only unless release readiness for private repos is expl
 
 - ReleaseSentry is **read-only** — it recommends, it does not gate. The decision to ship stays with the operator or HiveCore.
 - **Validation:** `repo` must match `owner/name` format. `workflow_run_limit` is clamped to 5–100. Empty `branch` falls back to the repository's `default_branch`.
-- **Partial failures are non-fatal.** If a GitHub API call fails, the check becomes a `warn` with the error in evidence, and the remaining checks complete normally.
+- **Most partial failures are non-fatal.** If releases, tags, CI runs or issues can't be read, the run continues and the error is added to `warnings`. The CI and blocker checks then warn that they could not read them. The release and tag checks warn as if there were none. If the repository itself can't be read, the request fails with 502 and no run is saved.
 - **Changelog check** is `warn` (not `block`) when missing.
-- **Tag check** passes if the target tag doesn't exist yet, because the check runs before the release. Only a repository without any tags gets a `warn`.
+- **Tag check** passes if no target tag is specified, and also if the tag doesn't exist yet, because the check runs before the release. Only a repository without any tags gets a `warn`.
 
 ## HiveCore Fit
 
-ReleaseSentry is the second product engine mounted in-process inside `services/patchhive-backend`,
-after MergeKeeper. HiveCore dispatches release checks through the service-token path
-`POST /check/github/release` (service-only, reserved for HiveCore) and reads run history through
-`GET /runs` and `GET /runs/:id` (compatibility aliases of `/history`). Service-token dispatch
-requires `RELEASE_SENTRY_SERVICE_TOKEN_HASH`; capabilities are advertised via `GET /capabilities`.
+ReleaseSentry, like every Tendwright product, is mounted in-process inside `services/patchhive-backend`.
+HiveCore dispatches release checks through `POST /check/github/release` with a service token, and reads
+run history through `GET /runs` and `GET /runs/:id`. Dispatch needs a token generated via
+`POST /auth/generate-service-token`. Capabilities are advertised via `GET /capabilities`.
 
 ## Standalone Repository
 
 The PatchHive monorepo is the source of truth for ReleaseSentry development. The standalone
 [`patchhive/release-sentry`](https://github.com/patchhive/release-sentry) repository is an
-exported mirror of this directory. Generate the first local API key from `http://localhost:5184`.
+exported mirror of this directory. Outside Docker, generate the first local API key from `http://localhost:5184`.

@@ -2,9 +2,8 @@
 
 ReleaseSentry checks whether a repo, product, or release candidate is actually ready to ship. It is Tendwright's release-readiness layer — the place where CI health, version and changelog drift, release blockers, and deployment surface evidence become a clear `ready`, `watch`, or `hold` decision.
 
-ReleaseSentry can run as a standalone product during the transition, but the
-monorepo source now also exports it as an in-process product module for the
-shared `patchhive-backend` runtime. The dedicated exported repo at
+ReleaseSentry runs inside the shared `patchhive-backend`, and can also run as a
+standalone product. The dedicated exported repo at
 [`patchhive/release-sentry`](https://github.com/patchhive/release-sentry)
 should be treated as a mirror, not a second source of truth.
 
@@ -15,20 +14,19 @@ should be treated as a mirror, not a second source of truth.
 ReleaseSentry sits between **merge readiness** and **release execution**. It does not publish packages, push tags, deploy containers, or cut releases. It is a read-only evidence layer first: gather the facts, report the decision, let humans (or HiveCore) act on it.
 
 ```
-MergeKeeper ──► DepTriage ──► VulnTriage ──► FlakeSting ──► RepoMemory
-       │              │              │              │               │
-       └──────────────┴──────────────┴──────────────┴───────────────┘
-                              │
-                              ▼
-                      ┌───────────────┐
-                      │ ReleaseSentry │
-                      └──────┬────────┘
-                             │
-                             ▼
-                      ready / watch / hold
-                             │
-                             ▼
-                      HiveCore / Operator
+          GitHub       RepoMemory (optional)
+             │                │
+             └───────┬────────┘
+                     ▼
+             ┌───────────────┐
+             │ ReleaseSentry │
+             └───────┬───────┘
+                     │
+                     ▼
+           ready / watch / hold
+                     │
+                     ▼
+            HiveCore / Operator
 ```
 
 ---
@@ -44,11 +42,12 @@ ReleaseSentry Backend
     │
     ├── 1. Check repository (archived/disabled/branch mismatch)
     ├── 2. Fetch releases — check tag alignment, draft status
-    ├── 3. Fetch tags — verify target tag exists
+    ├── 3. Fetch tags — look for the target tag
     ├── 4. Fetch CI workflow runs for the newest commit, and failures nobody has run again
     ├── 5. Fetch open issues — detect release blockers by label
     ├── 6. Read CHANGELOG — verify target version/tag is mentioned
-    └── 7. Scan release surface — check manifests and CI/release files
+    ├── 7. Scan release surface — check manifests and CI/release files
+    └── 8. Ask RepoMemory for matching guardrails (if configured)
     │
     ├── Aggregate into ReleaseReadinessResult
     ├── Determine decision: ready / watch / hold
@@ -103,10 +102,10 @@ ReleaseSentry Backend
   "decision": "watch",
   "score": 92,
   "title": "patchhive/tendwright release readiness",
-  "summary": "ReleaseSentry says watch v0.2.0 for patchhive/tendwright: 5 passed, 1 warned, 0 blocked.",
+  "summary": "ReleaseSentry says watch `v0.2.0` for patchhive/tendwright: 6 passed, 1 warned, 0 blocked.",
   "metrics": {
     "checks": 7,
-    "passed": 5,
+    "passed": 6,
     "warned": 1,
     "blocked": 0,
     "workflow_runs": 5,
@@ -131,16 +130,16 @@ ReleaseSentry Backend
       "key": "release-history",
       "label": "Release History",
       "status": "pass",
-      "detail": "Target release v0.2.0 exists in GitHub releases.",
-      "evidence": ["tag: v0.2.0", "draft: false", "prerelease: false", "published: 2026-05-13T00:00:00Z"],
-      "links": [{ "label": "Release", "url": "https://github.com/patchhive/tendwright/releases/tag/v0.2.0" }]
+      "detail": "Release `v0.2.0` is not published yet, as expected before a release. Latest release is `v0.1.9`.",
+      "evidence": ["tag: v0.1.9", "draft: false", "prerelease: false", "published: 2026-05-13T00:00:00Z"],
+      "links": [{ "label": "Release", "url": "https://github.com/patchhive/tendwright/releases/tag/v0.1.9" }]
     },
     {
       "key": "tags",
       "label": "Tags",
       "status": "pass",
-      "detail": "Target tag v0.2.0 exists.",
-      "evidence": ["v0.2.0 · a1b2c3d", "v0.1.9 · e4f5g6h", "v0.1.8 · i7j8k9l"],
+      "detail": "Tag `v0.2.0` is not among the 42 newest tags, as expected before a release.",
+      "evidence": ["v0.1.9 · a1b2c3d", "v0.1.8 · e4f5a6b", "v0.1.7 · c7d8e9f", "v0.1.6 · b1c2d3e", "v0.1.5 · f4a5b6c"],
       "links": []
     },
     {
@@ -163,8 +162,8 @@ ReleaseSentry Backend
       "key": "changelog",
       "label": "Changelog",
       "status": "pass",
-      "detail": "CHANGELOG.md mentions the target version or tag.",
-      "evidence": ["1243 bytes decoded from CHANGELOG.md"],
+      "detail": "`CHANGELOG.md` mentions the target version or tag.",
+      "evidence": ["1243 bytes decoded from `CHANGELOG.md`"],
       "links": [{ "label": "CHANGELOG.md", "url": "https://github.com/patchhive/tendwright/blob/main/CHANGELOG.md" }]
     },
     {
@@ -172,7 +171,7 @@ ReleaseSentry Backend
       "label": "Release Surface",
       "status": "pass",
       "detail": "Common package and release surface files are present.",
-      "evidence": ["Found: Cargo.toml, docker-compose.yml, .github/workflows/ci.yml", "Missing: none"],
+      "evidence": ["Found: Cargo.toml, docker-compose.yml, .github/workflows/ci.yml", "Missing: package.json, .github/workflows/release.yml"],
       "links": []
     }
   ],
@@ -210,7 +209,7 @@ score = 100 - (blocked × 25) - (warned × 8)
 
 - ReleaseSentry is **read-only** — it recommends, it does not gate. The decision to ship stays with the operator or HiveCore.
 - **Validation:** `repo` must match `owner/name` format. `workflow_run_limit` is clamped to 5–100. Empty `branch` falls back to the repository's `default_branch`.
-- **Partial failures are non-fatal.** If a GitHub API call fails (e.g., releases, tags, CI), the check becomes a `warn` with the error message in evidence, and the remaining checks complete normally. The error is added to the `warnings` array.
+- **Most partial failures are non-fatal.** If releases, tags, CI runs or issues can't be read, the run continues and the error is added to `warnings`. The CI and blocker checks then warn that they could not read them. The release and tag checks warn as if there were none. If the repository itself can't be read, the request fails with 502 and no run is saved.
 - **Changelog check** is `warn` (not `block`) when missing — a missing changelog entry shouldn't block but should be flagged.
 - **Tag check** passes if no target tag is specified. A target tag that does not exist yet also passes, because the check runs before the release. The detail says so. Only a repository without any tags gets a `warn`.
 
@@ -218,8 +217,8 @@ score = 100 - (blocked × 25) - (warned × 8)
 
 ## Unified Backend Mode
 
-ReleaseSentry is the second product engine mounted in-process inside
-`services/patchhive-backend`, after MergeKeeper. In suite mode, the canonical frontend
+ReleaseSentry, like every Tendwright product, is mounted in-process inside
+`services/patchhive-backend`. In suite mode, the frontend
 talks to the unified backend route instead of a separate ReleaseSentry
 backend service:
 
@@ -234,7 +233,7 @@ npm --prefix products/release-sentry/frontend install
 npm --prefix products/release-sentry/frontend run dev
 ```
 
-The canonical frontend API base is:
+The frontend's default API base is:
 
 ```text
 http://127.0.0.1:8100/api/products/release-sentry
@@ -245,12 +244,15 @@ around the same product module mounted by the unified backend.
 
 ---
 
-## Canonical specialist UI
+## UI
 
-The canonical `products/release-sentry/frontend/` implementation includes:
+The frontend in `products/release-sentry/frontend/` includes:
 
-- API-key login, first-key generation, sign-out, persistent suite theme, and
-  responsive specialist-product navigation.
+- API-key login, first-key generation, sign-out, and a remembered light or dark
+  theme.
+- A launch board with one decision (Go, Wait or No go) and a station per check
+  (Go, Look or No go), what changed since the last check, earlier attempts at the
+  same release, and a copyable summary.
 - Directed release checks with repository, branch, target version, target tag,
   changelog path, bounded workflow-run limit, and editable blocker-label set.
 - Owner/repository and workflow-limit validation before dispatch.
@@ -263,19 +265,10 @@ The canonical `products/release-sentry/frontend/` implementation includes:
 - Saved history with decision/repository filters, target-aware search, sorting,
   saved views, badges, short run identity, selected-run loading, and shareable
   `?run=<id>` URLs.
-- Shared history behavior that keeps the operator on the History tab while a
-  saved run loads instead of forcing a jump back to the workspace.
+- Opening a saved run shows it on the launch board.
 - Startup messages, backend/DB/auth state, verified GitHub identity, saved
   ready/watch/hold counts, read-only permission guidance, and source safety
   boundaries.
-- The specialist footer identity wording through the shared shell.
-
-Final acceptance on 2026-07-11 covered a live `ready` and `watch` assessment for
-`starship/starship`, a saved `hold` assessment for `vitejs/vite`, full workflow
-accounting including skipped/neutral runs, history filtering and saved views,
-startup/health evidence, verified GitHub identity, the source form and safety
-guidance, and the specialist footer identity. The packaged canonical frontend
-received operator sign-off.
 
 ---
 
@@ -289,21 +282,21 @@ received operator sign-off.
 | `GET` | `/auth/status` | Public | Whether auth is configured and enabled |
 | `POST` | `/auth/login` | Public | Verify an API key |
 | `POST` | `/auth/generate-key` | Localhost only | Generate first API key (one-shot) |
-| `POST` | `/auth/generate-service-token` | Localhost only | Generate first service token for HiveCore |
-| `POST` | `/auth/rotate-service-token` | Localhost only | Rotate service token |
+| `POST` | `/auth/generate-service-token` | Localhost before a key exists, API key afterwards | Generate first service token for HiveCore |
+| `POST` | `/auth/rotate-service-token` | Localhost before a key exists, API key afterwards | Rotate service token |
 | `GET` | `/overview` | API key | Product overview with counts and recent runs |
 | `GET` | `/history` | API key | Recent 30 run summaries |
 | `GET` | `/history/:id` | API key | Full run result by ID |
-| `GET` | `/runs` | API key | Same as `/history` (for HiveCore compatibility) |
-| `GET` | `/runs/:id` | API key | Same as `/history/:id` (for HiveCore compatibility) |
+| `GET` | `/runs` | API key / Service token | Recent runs in the shared product contract format |
+| `GET` | `/runs/:id` | API key / Service token | Same as `/history/:id` (for HiveCore compatibility) |
 | `POST` | `/check/github/release` | API key / Service token | Run a release readiness check |
 
 ### Auth
 
-- **API key authentication** is optional. Enabled by setting `RELEASE_SENTRY_API_KEY_HASH`.
-- **Service token auth** for HiveCore dispatch. Enabled by setting `RELEASE_SENTRY_SERVICE_TOKEN_HASH`.
+- **An API key is required.** Until one exists, every endpoint that isn't public answers 503. Generate the first key from localhost, or set `RELEASE_SENTRY_API_KEY_HASH`.
+- **Service token auth** is for HiveCore. Generate a token via `POST /auth/generate-service-token`. A token set through `RELEASE_SENTRY_SERVICE_TOKEN_HASH` can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)).
 - Public paths: `/health`, `/auth/*`, `/capabilities`, `/startup/checks`.
-- Forbidden paths (service-only): `/check/github/release` is reserved for HiveCore service tokens.
+- Service tokens work only on `POST /check/github/release`, `GET /runs` and `GET /runs/:id`. Other routes answer them with 403.
 - Key generation limited to localhost bootstrap.
 
 ### Error Responses
@@ -318,8 +311,14 @@ received operator sign-off.
 |---|---|
 | 400 | Invalid request body, missing fields, malformed repo |
 | 401 | Missing or invalid API key / service token |
-| 502 | Upstream GitHub API failure (warnings added to run) |
+| 403 | Repository opted out, denied or not on the allowlist, a service token on a route it can't use, or a key or token request that isn't allowed |
 | 404 | Run ID not found in history |
+| 409 | `/auth/rotate-service-token` when there is no token yet |
+| 429 | Too many requests |
+| 502 | The repository couldn't be read on GitHub; no run is saved |
+| 503 | No API key exists yet, or saved history can't be read |
+
+`/auth/login` answers errors without a body.
 
 ---
 
@@ -386,10 +385,11 @@ It doesn't match `noncritical`, or a label that says the opposite, such as `non-
 
 | Condition | Status |
 |---|---|
-| No changelog path provided | `warn` |
+| `changelog_path` sent as an empty string | `warn` |
 | Changelog file not found or unreadable | `warn` |
 | File read but doesn't mention target version/tag | `warn` |
 | File mentions target version or tag | `pass` |
+| File exists and no target version or tag was given | `pass` |
 
 The whole version has to be there. `1.2.10` and `1.2.1-rc.1` don't count for `1.2.1`.
 
@@ -404,8 +404,18 @@ Scans for presence of common release files. Evaluated by pinging the GitHub Cont
 
 | Condition | Status |
 |---|---|
-| Both manifest AND at least one CI/release file found | `pass` |
-| Missing manifest or no CI/release surface | `warn` |
+| Both a manifest AND at least one of the other files found | `pass` |
+| No manifest, or none of the other files | `warn` |
+
+A file that can't be read counts as missing.
+
+### 8. FailGuard Guardrails (`key: "failguard-guardrails"`, only with RepoMemory)
+
+| Condition | Status |
+|---|---|
+| One or more promoted guardrails match | `warn` |
+| RepoMemory is configured but doesn't answer | `warn` |
+| Nothing matches, or RepoMemory isn't configured | Check is left out |
 
 ---
 
@@ -415,9 +425,9 @@ Scans for presence of common release files. Evaluated by pinging the GitHub Cont
 |---|---|---|
 | `RELEASE_SENTRY_PORT` | `8120` | Backend HTTP port |
 | `RELEASE_SENTRY_DB_PATH` | `release-sentry.db` | SQLite database file path |
-| `RELEASE_SENTRY_DB_POOL_SIZE` | — | SQLite connection pool size |
-| `RELEASE_SENTRY_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
-| `RELEASE_SENTRY_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
+| `RELEASE_SENTRY_DB_POOL_SIZE` | `PATCHHIVE_DB_POOL_SIZE`, or 4 | SQLite connection pool size |
+| `RELEASE_SENTRY_API_KEY_HASH` | — | Pre-seeded SHA-256 hash, in hex, of the operator API key |
+| `RELEASE_SENTRY_SERVICE_TOKEN_HASH` | — | Pre-seeded SHA-256 hash, in hex, of a service token. Such a token can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)) |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | — | GitHub personal access token for API calls |
 | `PATCHHIVE_REPO_MEMORY_URL` | — | Optional RepoMemory base URL for promoted FailGuard evidence |
 | `PATCHHIVE_REPO_MEMORY_SERVICE_TOKEN` | — | Preferred scoped RepoMemory machine credential in standalone-network mode |
@@ -425,9 +435,11 @@ Scans for presence of common release files. Evaluated by pinging the GitHub Cont
 | `RUST_LOG` | `info` | Logging level |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | — | Set to `true` to allow API key generation from non-localhost |
 
+`PATCHHIVE_DB_PATH`, when set, wins over `RELEASE_SENTRY_DB_PATH`. Other suite-wide settings (bind address, CORS, rate limits, opt-out list) are in [CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md).
+
 ### GitHub Token Scope
 
-Use `public_repo` for public repositories or `repo` for private repositories. PatchHive constrains this credential to repository, release, pull-request, status, and Actions reads.
+Use `public_repo` for public repositories or `repo` for private repositories. PatchHive constrains this credential to repository, release, tag, issue, file, and Actions reads.
 
 ---
 
@@ -439,15 +451,18 @@ Use `public_repo` for public repositories or `repo` for private repositories. Pa
 release-sentry/
 ├── backend/
 │   └── src/
-│       ├── main.rs          ── Axum router, middleware, server init
-│       ├── pipeline.rs      ── All route handlers, check logic, decision/scoring
+│       ├── lib.rs           ── Router, middleware, auth module
+│       ├── main.rs          ── Starts the standalone server
+│       ├── pipeline.rs      ── Re-exports the handlers
+│       ├── pipeline/
+│       │   ├── routes.rs    ── Route handlers
+│       │   └── analysis.rs  ── Check logic, decision, scoring
 │       ├── models.rs        ── Request/response types
 │       ├── db.rs            ── SQLite persistence (runs, history, overview)
 │       ├── github.rs        ── GitHub API integration (releases, tags, issues, CI, content)
 │       ├── startup.rs       ── Config validation checks
-│       ├── state.rs         ── Shared AppState (reqwest Client)
-│       └── auth.rs          ── Generated by patchhive_product_core macro
-├── frontend/                ── Canonical ReleaseSentry v3 UI
+│       └── state.rs         ── Shared AppState (reqwest Client)
+├── frontend/                ── ReleaseSentry UI
 ├── docker-compose.yml       ── Docker deployment
 ├── .env.example             ── Configuration template
 └── README.md                ── Product README
@@ -482,6 +497,7 @@ release-sentry/
   "db_ok": true,
   "db_path": "release-sentry.db",
   "github_ready": true,
+  "github": { "token_configured": true, "token_verified": true },
   "run_count": 47,
   "repo_count": 3,
   "ready_count": 28,
@@ -490,6 +506,8 @@ release-sentry/
   "mode": "release-readiness"
 }
 ```
+
+Counts are `null` when the database can't be read.
 
 ### Overview Endpoint (`GET /overview`)
 
@@ -516,7 +534,7 @@ release-sentry/
 |---|---|---|
 | `run_count` | DB | Total release checks performed |
 | `ready / watch / hold` | DB | Decision distribution — high `hold` rate signals release process issues |
-| `github_ready` | Config | Whether `PATCHHIVE_GITHUB_TOKEN_RO` is configured |
+| `github_ready` | Startup checks | Whether GitHub accepted `PATCHHIVE_GITHUB_TOKEN_RO` at the last check |
 | `config_errors` | Startup checks | Count of failed startup validations |
 
 ---
@@ -560,14 +578,13 @@ Frontend: `http://localhost:5184`
 
 ### Docker
 
-The `docker-compose.yml` runs the backend and canonical v3 frontend by default,
+The `docker-compose.yml` runs the backend and frontend by default,
 with SQLite on a mounted volume. For production:
 
 1. Set `PATCHHIVE_GITHUB_TOKEN_RO` with appropriate scopes
-2. Set `RELEASE_SENTRY_API_KEY_HASH` for API auth
-3. Set `RELEASE_SENTRY_SERVICE_TOKEN_HASH` for HiveCore dispatch
-4. Configure `RELEASE_SENTRY_DB_PATH` to a persisted volume
-5. Bootstrap the API key via `POST /auth/generate-key` from localhost
+2. Set `RELEASE_SENTRY_API_KEY_HASH`, as the script above does
+3. Keep `./data` on a disk that is backed up. It holds the database; Compose sets `RELEASE_SENTRY_DB_PATH` itself
+4. Generate a service token for HiveCore once the backend runs
 
 ---
 
@@ -575,15 +592,14 @@ with SQLite on a mounted volume. For production:
 
 | Symptom | Likely Cause | Check |
 |---|---|---|
-| `502 BAD_GATEWAY` on release check | GitHub API is unreachable or token invalid | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is set and valid; check GitHub API rate limits |
-| Repository check returns `warn` for main branch | Repository has multiple branches; `branch` field may be empty | Set explicit `branch` in request or check repo `default_branch` |
+| `502 BAD_GATEWAY` on release check | GitHub API is unreachable, the token is invalid or can't see the repository, or the repository doesn't exist | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is set and valid; check GitHub API rate limits |
+| Repository check returns `warn` | The requested branch isn't the repository's default branch | Leave `branch` empty to use the default, or accept the warning |
 | CI health always `warn` | No workflow ran for the newest commit, or one is still running | Open the commit on GitHub. If path filters skipped every workflow, run one by hand |
 | CI health `block` for an old failure | That workflow failed on an older commit and did not run since | Run the workflow again, or disable it on GitHub if it is no longer used |
 | Release blockers missing | The label isn't one of the blocker labels | Check that the issue's label has one of the blocker labels as whole words |
-| Auth errors on `/check/github/release` | Service token not set or expired | Generate/renew via `/auth/rotate-service-token` |
+| 401 or 403 on `/check/github/release` with a service token | Wrong token, or one set by hash, which can only read runs ([#265](https://github.com/patchhive/tendwright/issues/265)) | Generate one via `/auth/generate-service-token`, or replace it via `/auth/rotate-service-token` |
 | `db_ok: false` | SQLite file path wrong or disk full | Check `RELEASE_SENTRY_DB_PATH` and verify filesystem space |
 | Changelog check always `warn` | `changelog_path` misconfigured, or file doesn't mention target version | Verify file path and check changelog content for the version string |
-| Not a standalone product | When exported as a standalone repo, the export process only pulls `products/release-sentry/` | Ensure the standalone repo's CI has access to GitHub API |
 
 ---
 
@@ -592,12 +608,12 @@ with SQLite on a mounted volume. For production:
 | Product | Relationship |
 |---|---|
 | **HiveCore** | Primary consumer — dispatches release checks via service token |
-| **MergeKeeper** | Upstream — determines if individual PRs can merge |
-| **DepTriage** | Upstream signal — dependency health feeds into release consideration |
-| **VulnTriage** | Upstream signal — security posture feeds into release consideration |
-| **FlakeSting** | Upstream signal — CI flakiness affects CI health interpretation |
-| **RepoMemory** | Upstream — `failure_pattern` memories may suggest release risks |
-| **RepoReaper** | Upstream — patch quality trends affect release confidence |
+| **MergeKeeper** | Decides if single pull requests can merge. No data is exchanged |
+| **DepTriage** | Planned signal for dependency health. Not read today |
+| **VulnTriage** | Planned signal for security posture. Not read today |
+| **FlakeSting** | Planned signal for CI flakiness. Not read today |
+| **RepoMemory** | Optional. Matching promoted guardrails add a warned check |
+| **RepoReaper** | No data is exchanged |
 
 ---
 
@@ -605,14 +621,14 @@ with SQLite on a mounted volume. For production:
 
 | Area | Status |
 |---|---|
-| GitHub release check | ✅ Implemented — 7 checks, decision, scoring, persistence |
+| GitHub release check | ✅ Implemented — 7 checks plus an optional FailGuard check, decision, scoring, persistence |
 | Repository & surface checks | ✅ Implemented |
 | Release history, tags, changelog checks | ✅ Implemented |
 | CI health and blocker detection | ✅ Implemented |
 | History & overview APIs | ✅ Implemented |
 | Auth (API key + service token) | ✅ Implemented |
 | Capabilities advertisement | ✅ Implemented |
-| Frontend UI | ✅ Canonical v3 promoted after live parity acceptance |
+| Frontend UI | ✅ Implemented |
 | HiveCore integration | ✅ Service token dispatch |
 | Dependency health import (DepTriage) | ❌ Future |
 | Security posture import (VulnTriage) | ❌ Future |

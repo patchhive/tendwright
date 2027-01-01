@@ -40,7 +40,7 @@ ReviewBee fits into the PatchHive pipeline as the **review-feedback pressure** s
   - `GitHubReviewContext` — trigger metadata (event, action, head/base refs)
   - `GitHubReportOutcome` — whether a maintained PR comment was published (attempted, delivered, method, state, comment URL, rendered markdown)
 - **Saved history** — SQLite-persisted run records queryable via `/history`, `/runs`, and `/overview` endpoints.
-- **Optional maintained GitHub comment** — Single upserted PR comment with emoji status indicator, open/resolved checklist sections, suggested next prompts, recommendation text, and a deep-link to ReviewBee history.
+- **Optional maintained GitHub comment** — Single upserted PR comment with emoji status indicator, open/resolved checklist sections, suggested next prompts, recommendation text, and a link to ReviewBee.
 
 ## Safety Boundary
 
@@ -63,7 +63,7 @@ Both need `REVIEW_BEE_GITHUB_TOKEN_RW`. To use webhooks without posting comments
 
 ReviewBee checks **pull request review state**, not the pull request diff itself. It fetches PR metadata, formal reviews, and review threads, then uses deterministic text heuristics to identify actionable reviewer feedback. It groups those comments by category and file-path bucket, and reports whether the grouped feedback appears open, resolved, mixed, or clear based on GitHub review-thread state and review states.
 
-When ReviewBee reports `clear`, it means it did not find actionable unresolved review feedback in the available PR review threads. **It does not mean** the PR is technically safe to merge, CI-clean, risk-free, or deeply code-reviewed. Merge readiness belongs in MergeKeeper, and code/diff risk belongs in TrustGate.
+When ReviewBee reports `clear`, it means it did not find actionable unresolved review feedback in the available PR review threads. It can also appear while a reviewer's "request changes" is still active, if that review had no text or the reviewer commented again later ([#139](https://github.com/patchhive/tendwright/issues/139)), so check GitHub's own review state too. **It does not mean** the PR is technically safe to merge, CI-clean, risk-free, or deeply code-reviewed. Merge readiness belongs in MergeKeeper, and code/diff risk belongs in TrustGate.
 
 ### Current non-goals
 
@@ -131,13 +131,15 @@ Unit tests cover actionability filtering, path bucketing, and webhook event supp
 | `PATCHHIVE_GITHUB_TOKEN_RO` | No* | — | Shared classic PAT for PR review reads. |
 | `REVIEW_BEE_GITHUB_TOKEN_RW` | No | — | Dedicated classic PAT for maintained checklist comments. With it, webhook runs publish without asking, and other runs publish when `publish_comment` is `true`. |
 | `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` | No | — | Signed webhook secret. Required for `/webhooks/github` to accept deliveries. |
-| `REVIEW_BEE_PUBLIC_URL` | No | — | Public base URL for deep-links from maintained PR comments back to ReviewBee history pages (e.g. `http://localhost:5177`). |
+| `REVIEW_BEE_PUBLIC_URL` | No | — | Public base URL for the link in maintained PR comments (e.g. `http://localhost:5177`). The link opens ReviewBee, not that exact review. In Tendwright it opens HiveCore. |
 | `REVIEW_BEE_API_KEY_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of the operator API key. Otherwise the first key is generated locally via the UI or `/auth/generate-key`. |
-| `REVIEW_BEE_SERVICE_TOKEN_HASH` | No | — | Pre-seeded hash of the service token for HiveCore or other PatchHive product callers. |
+| `REVIEW_BEE_SERVICE_TOKEN_HASH` | No | — | Service token record, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but such a token can only read `/runs`, not start reviews ([#265](https://github.com/patchhive/tendwright/issues/265)). |
 | `REVIEW_BEE_DB_PATH` | No | `review-bee.db` | Path to the SQLite database file. |
 | `REVIEW_BEE_PORT` | No | `8040` | Backend listen port. |
-| `REVIEW_BEE_DB_POOL_SIZE` | No | pool default | SQLite connection pool size. |
+| `REVIEW_BEE_DB_POOL_SIZE` | No | `PATCHHIVE_DB_POOL_SIZE`, or `4` | SQLite connection pool size. |
 | `RUST_LOG` | No | `info` | Rust tracing/logging level (`error`, `warn`, `info`, `debug`, `trace`). |
+
+`PATCHHIVE_DB_PATH`, when set, wins over `REVIEW_BEE_DB_PATH`. Tendwright-wide settings (bind address, CORS, rate limits, first key, opt-out list) are in [CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md).
 
 > **\*** `PATCHHIVE_GITHUB_TOKEN_RO` is required for GitHub-backed review analysis. Without a token, the `/review/github/pr` and `/webhooks/github` endpoints return 502 Bad Gateway. The startup check marks this as a hard error.
 
@@ -146,7 +148,7 @@ Unit tests cover actionability filtering, path bucketing, and webhook event supp
 ReviewBee uses a two-tier auth system:
 
 - **Operator API keys** (`review-bee-` prefix) — For human operators and session-based use. Generated via `POST /auth/generate-key` (requires localhost request, only works when auth is not yet enabled).
-- **Service tokens** (`review-bee-svc-` prefix) — For machine-to-machine calls from HiveCore or other PatchHive products. Generated via `POST /auth/generate-service-token`. Service dispatch paths (`/review/github/pr`, `/webhooks/github`) accept service tokens in the `X-PatchHive-Service-Token` header.
+- **Service tokens** (`review-bee-svc-` prefix) — For machine-to-machine calls from HiveCore or other PatchHive products. Generated via `POST /auth/generate-service-token`. They work on `POST /review/github/pr`, `POST /emergency-stop`, `GET /runs` and `GET /runs/:id`, in the `X-PatchHive-Service-Token` header. `/webhooks/github` takes only signed GitHub deliveries.
 
 Both are verified against SHA-256 hashes stored in the environment or generated at bootstrap.
 
@@ -175,11 +177,12 @@ backend and as a thin standalone binary for product-local runs.
 |------|---------------|
 | `src/lib.rs` | Auth module, reusable router, middleware stack, and runtime initialization |
 | `src/main.rs` | Thin standalone server bootstrap around the reusable product router |
+| `src/startup.rs` | Startup configuration checks (database, auth, GitHub tokens, webhook secret, public URL) |
 | `src/state.rs` | `AppState` — shared `reqwest::Client` with 10s connect / 30s total timeout |
 | `src/db.rs` | SQLite persistence via `patchhive_product_core::sqlite` — init, save, history, detail, overview |
 | `src/models.rs` | All request/response types: `ReviewRequest`, `ReviewResult`, `ChecklistItem`, `ChecklistEvidence`, `ReviewMetrics`, `HistoryItem`, `OverviewPayload`, `GitHubReviewContext`, `GitHubReportOutcome` |
 | `src/github.rs` | GitHub API client wrapper — PR fetch, review fetch, thread fetch, comment rendering and publishing |
-| `src/pipeline.rs` | Module entry, re-exports all route handlers for `main.rs` |
+| `src/pipeline.rs` | Module entry, re-exports all route handlers for `lib.rs` |
 | `src/pipeline/routes.rs` | All HTTP handlers — health, auth, review, history, webhooks |
 | `src/pipeline/analysis.rs` | Deterministic heuristics: actionability detection, category classification, path bucketing, evidence management, repo validation |
 | `src/pipeline/review.rs` | Review-result builder: thread clustering, checklist construction, status estimation, summary generation |
@@ -187,7 +190,7 @@ backend and as a thin standalone binary for product-local runs.
 ### Pipeline stages (data flow)
 
 ```
-PR discovery → Review collection → Actionability filter → Category classifier
+PR fetch → Review collection → Actionability filter → Category classifier
 → Path bucketer → Checklist builder → State estimator → History store
                                                         ↓ (optional)
                                               Comment publisher
@@ -195,7 +198,7 @@ PR discovery → Review collection → Actionability filter → Category classif
 
 ### Key design decisions
 
-- **Deterministic heuristics** — Actionability detection uses keyword matching (25+ request terms like "should", "can you", "fix"; filtered against 8 praise terms like "LGTM", "nice work") plus question-pattern detection. No ML, no LLM calls — predictable and auditable.
+- **Deterministic heuristics** — Actionability detection uses 24 request terms like "should", "can you", "fix", question patterns, and any comment of six or more words without a praise term like "LGTM" or "nice work". A request term wins over praise. No ML, no LLM calls — predictable and auditable.
 - **Category classification** — Keyword-driven: "test"/"coverage"/"assert" → tests, "validate"/"guard"/"edge case" → validation, etc. 10 categories total.
 - **Path bucketing** — Inline thread file paths are collapsed to coarse areas: `src/reaper/fix.rs` → `src/reaper`, `docs/guide.md` → `docs`.
 - **Clustering** — Checklist items are merged by `category:path_bucket` key. Evidence deduplicated by URL+excerpt, max 5 evidence entries per item.
@@ -230,19 +233,22 @@ Response shape:
   "mode": "github-pr-review-checklists",
   "github": {
     "token_configured": true | false,
+    "token_verified": true | false,
     "webhook_secret_configured": true | false,
     "public_url_configured": true | false,
     "webhook_ready": true | false,
+    "comment_publish_configured": true | false,
+    "comment_publish_scope_verified": true | false,
     "comment_publish_ready": true | false
   }
 }
 ```
 
-Status is `"degraded"` when startup config errors > 0 or the database health check fails.
+Status is `"degraded"` when startup config errors > 0 or the database health check fails. `github_ready` means that GitHub accepted the token at the last startup check. The counts are `null` when the database can't be read.
 
 #### `GET /startup/checks`
 
-**Public.** Returns the full list of startup configuration checks (info, warn, error levels). Useful for debugging configuration issues.
+**Public.** Returns the full list of startup configuration checks (ok, info, warn, error levels), plus the state of the public opt-out list. Useful for debugging configuration issues.
 
 #### `GET /capabilities`
 
@@ -281,7 +287,7 @@ Response (200):
 
 #### `POST /auth/generate-service-token`
 
-**Public (localhost-only).** Creates a service token for machine-to-machine calls (HiveCore, etc.). Only works when service auth is not yet configured and the request qualifies.
+**Localhost-only while there is no API key. After that it needs `X-API-Key`.** Creates a service token for machine-to-machine calls (HiveCore, etc.). Returns 403 if one is already configured.
 
 Response (200):
 ```json
@@ -290,7 +296,7 @@ Response (200):
 
 #### `POST /auth/rotate-service-token`
 
-**Public (localhost-only).** Rotates an existing service token. Only works when service auth is already configured.
+**Same access as above.** Rotates an existing service token. Returns 409 if there is none.
 
 Response (200):
 ```json
@@ -312,11 +318,11 @@ Request body:
 }
 ```
 
-`publish_comment` defaults to `false`. When `true`, ReviewBee keeps a checklist comment on the PR up to date. That needs `REVIEW_BEE_GITHUB_TOKEN_RW`.
+`publish_comment` defaults to `false`. When `true`, ReviewBee keeps a checklist comment on the PR up to date. That needs `REVIEW_BEE_GITHUB_TOKEN_RW`. Supported webhooks publish whatever this is set to.
 
 Response: Full `ReviewResult` object (see [Outputs](#outputs) above).
 
-Validates that `repo` matches `owner/name` format and `pr_number > 0`. Returns 400 for invalid input, 502 if GitHub API calls fail.
+Validates that `repo` matches `owner/name` format and `pr_number > 0`. Returns 400 for invalid input, 403 if the repository is opted out, denied, or missing from a configured allowlist, and 502 if GitHub API calls fail.
 
 ### Emergency stop
 
@@ -375,7 +381,7 @@ Supported webhook actions (from source in `routes.rs`):
 | `pull_request_review_comment` | `created`, `edited`, `deleted` |
 | `pull_request_review_thread` | `resolved`, `unresolved` |
 
-Unsupported events (e.g. `issues`, `pull_request.closed`) return `{ "triggered": false }` without error.
+Unsupported events (e.g. `issues`, `pull_request.closed`) return `{ "triggered": false }` without error. So do events for a repository that is opted out, denied, or not on a configured allowlist.
 
 If `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` is not configured, the endpoint returns 503.
 
@@ -384,7 +390,7 @@ If `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` is not configured, the endpoint returns 50
 ReviewBee provides:
 
 - **`GET /health`** — Returns database status (`db_ok`), config error count (`config_errors`), GitHub readiness (`github_ready`), aggregate review/repo/open-item counts, and a composite `status` field (`"ok"` or `"degraded"`). This is the primary health check endpoint.
-- **`GET /startup/checks`** — Full diagnostic of environment configuration with info, warn, and error annotations. Covers DB path, auth state, GitHub token, webhook secret, and public URL.
+- **`GET /startup/checks`** — Full diagnostic of environment configuration with ok, info, warn, and error annotations. Covers DB path, auth state, GitHub tokens, webhook secret, public URL, and the opt-out list.
 - **Structured logging** — Via `tracing_subscriber` with configurable level via `RUST_LOG`.
 - **SQLite-backed run history** — All review analyses are persisted and queryable. No external metrics system (Prometheus, etc.) is wired in.
 
@@ -420,45 +426,45 @@ docker compose up --build
 Before deploying:
 
 1. Set `PATCHHIVE_GITHUB_TOKEN_RO` to a classic PAT with `public_repo` or `repo`.
-2. Generate an API key via `POST /auth/generate-key` (or set `REVIEW_BEE_API_KEY_HASH`).
-3. (Optional) Set `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` and configure the GitHub webhook to point at `https://your-host/webhooks/github`.
-4. (Optional) Set `REVIEW_BEE_PUBLIC_URL` so maintained comments can deep-link to history.
+2. With Docker, set `REVIEW_BEE_API_KEY_HASH` as shown above. Without Docker you can also generate a key via `POST /auth/generate-key`.
+3. (Optional) Set `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` and configure the GitHub webhook to point at `https://your-host/webhooks/github` (in Tendwright: `https://your-host/api/products/review-bee/webhooks/github`).
+4. (Optional) Set `REVIEW_BEE_PUBLIC_URL` so maintained comments link to ReviewBee. The link opens ReviewBee, not that exact review. In Tendwright it opens HiveCore.
 5. Ensure `REVIEW_BEE_DB_PATH` points to a persistent volume.
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Check / fix |
 |---------|-------------|-------------|
-| `/review/github/pr` returns 502 | No GitHub token configured | Set `PATCHHIVE_GITHUB_TOKEN_RO`; verify via `GET /startup/checks` |
+| `/review/github/pr` returns 502 | GitHub couldn't be read: no token, a rejected token, a PR that doesn't exist, or a rate limit | Set `PATCHHIVE_GITHUB_TOKEN_RO`; verify via `GET /startup/checks` |
 | `/health` shows `status: degraded` | Config errors or DB failure | Check `config_errors` count and `db_ok` field; inspect `GET /startup/checks` for detailed diagnostics |
 | Webhook returns 503 | Webhook secret not configured | Set `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` |
 | Webhook returns 401 | Signature mismatch | Verify the webhook secret in GitHub settings matches `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` |
-| Webhook returns `triggered: false` | Unsupported event or action | ReviewBee only processes the events listed in the [Webhooks](#webhooks) section above |
-| Maintained comment not published | `publish_comment` was false, or token lacks Issues write scope | Set `publish_comment: true` in the request body; verify token scope includes Issues (write) |
+| Webhook returns `triggered: false` | Unsupported event or action, or the repository is opted out, denied, or not on the allowlist | Read `reason` in the response. The [Webhooks](#webhooks) section above lists the supported events |
+| Maintained comment not published | `publish_comment` was false, or `REVIEW_BEE_GITHUB_TOKEN_RW` is missing or lacks scope | Set `publish_comment: true` in the request body; set `REVIEW_BEE_GITHUB_TOKEN_RW` to a classic PAT with `public_repo`, or `repo` for private repositories. The shared read token is never used to publish |
 | Checklist seems empty or wrong | PR has no reviews/threads, or feedback is all praise | Check that reviews actually exist on the PR; actionability filter removes LGTM/nice-work patterns |
 | Auth endpoint returns 503 | Auth not yet enabled | Generate an API key via `POST /auth/generate-key` (localhost, no auth configured yet) |
-| `POST /auth/generate-key` returns forbidden | Request not from localhost | Key generation is restricted to localhost for security |
+| `POST /auth/generate-key` returns forbidden | Request not from localhost | Key generation is restricted to localhost for security. Requests through Docker never count as localhost; set `REVIEW_BEE_API_KEY_HASH` instead |
 | Database errors at startup | SQLite path not writable | Ensure `REVIEW_BEE_DB_PATH` points to a writable directory |
-| PR review fails with "owner/name format" | Invalid `repo` string | Ensure format is exactly `owner/repo-name` with no trailing slash or `.git` suffix |
+| PR review fails with "owner/name format" | Invalid `repo` string | Ensure format is exactly `owner/repo-name` with one slash |
 
 Enable debug logging for more detail:
 ```bash
-RUST_LOG=debug cargo run --manifest-path backend/Cargo.toml
+RUST_LOG=debug cargo run   # from products/review-bee/backend
 ```
 
 ## HiveCore Fit
 
 HiveCore can surface ReviewBee health, run history, capability support, and unresolved review pressure. ReviewBee exposes a `ProductCapabilities` contract (`GET /capabilities`) and a product-runs contract (`GET /runs`) specifically for HiveCore consumption.
 
-Service tokens (`review-bee-svc-` prefix) allow HiveCore to call ReviewBee endpoints programmatically without an operator API key. The service dispatch paths (`/review/github/pr`, `/webhooks/github`) accept the `X-PatchHive-Service-Token` header.
+Service tokens (`review-bee-svc-` prefix) allow HiveCore to call ReviewBee endpoints programmatically without an operator API key. HiveCore can read runs with one. Starting a review from HiveCore is refused ([#212](https://github.com/patchhive/tendwright/issues/212)).
 
-MergeKeeper can eventually use ReviewBee output as one input to merge readiness, while ReviewBee keeps owning PR review analysis.
+MergeKeeper uses ReviewBee's result as one input to merge readiness when it is connected, while ReviewBee keeps owning PR review analysis.
 
 ## Related Products
 
 | Product | Role |
 |---------|------|
-| **MergeKeeper** | Merge readiness and branch protection gating (future integration) |
+| **MergeKeeper** | Merge readiness and branch protection gating; asks ReviewBee for open feedback |
 | **TrustGate** | Code/diff risk and security analysis (future integration) |
 | **HiveCore** | PatchHive orchestrator — surfaces ReviewBee health and run history |
 
@@ -466,7 +472,7 @@ MergeKeeper can eventually use ReviewBee output as one input to merge readiness,
 
 ReviewBee is an integrated PatchHive product. It analyzes GitHub pull request
 review state with deterministic text heuristics through the unified backend.
-Its canonical specialist frontend lives in `frontend/`.
+Its frontend lives in `frontend/`.
 
 ### Known limitations
 
@@ -484,7 +490,7 @@ Potential enhancements (none currently scheduled) include:
 - Top-level PR conversation comment analysis
 - Diff-aware context for resolution estimation (code change tracking, reply analysis)
 - CI/check status context
-- Explicit handoffs to TrustGate and MergeKeeper
+- Explicit handoff to TrustGate
 - Semantic similarity grouping for comment consolidation
 - Additional output formats (Slack, email, issue creation)
 

@@ -15,9 +15,10 @@ It acts as infrastructure for the rest of PatchHive:
 - **RepoReaper** can query context before patch generation.
 - **TrustGate** can query context before diff review.
 - **MergeKeeper** can use repo-specific merge expectations.
+- **ReleaseSentry** can query context before it judges a release.
 - **FailGuard** uses RepoMemory to turn reviewed bad outcomes into pinned failure-pattern policy memories (FailGuard lives in this product — see [failguard.md](./failguard.md)).
 
-When enabled, downstream products call RepoMemory through `PATCHHIVE_REPO_MEMORY_URL`.
+When enabled, downstream products call RepoMemory through `PATCHHIVE_REPO_MEMORY_URL`. In Tendwright they are connected without any setting.
 
 ## Core Workflow
 
@@ -27,7 +28,7 @@ When enabled, downstream products call RepoMemory through `PATCHHIVE_REPO_MEMORY
 4. **Store** curated memories with disposition (`signal`, `policy`, or `suppressed`) and pinned status.
 5. **Build** a prompt pack (markdown) that aggregates all memories into reusable context.
 6. **Compare** each ingest to the previous one so memory drift is visible over time.
-7. **Queue** FailGuard candidates from operators, TrustGate warnings/blocks, and RepoReaper rejections.
+7. **Queue** FailGuard candidates from operators, TrustGate warnings/blocks, RepoReaper rejections, and PatchHive pull requests that were closed without a merge (from HiveCore).
 8. **Review, promote, or dismiss** FailGuard candidates; promoted candidates become curated `failure_pattern` memories.
 
 ## Inputs
@@ -35,12 +36,12 @@ When enabled, downstream products call RepoMemory through `PATCHHIVE_REPO_MEMORY
 - **GitHub token** (optional, via `PATCHHIVE_GITHUB_TOKEN_RO`): suite-wide classic PAT with `public_repo` for public repositories or `repo` for private repositories.
 - **Repository reference** (`owner/repo` format): target repo for ingestion. Capitals do not matter: names are saved and returned in lowercase.
 - **Ingest parameters**: merged PR limit (5–40), issue limit (5–40), lookback window (30–730 days).
-- **FailGuard candidates** from operators, TrustGate (`warn`/`block`), RepoReaper (Smith rejection below confidence threshold), or future products.
+- **FailGuard candidates** from operators, TrustGate (`warn`/`block`), RepoReaper (Smith rejection below confidence threshold), HiveCore (a PatchHive pull request closed without a merge), or future products.
 
 ## Outputs
 
 - **Memory entries**: structured records with kind, title, detail, confidence (0–96), frequency, disposition, evidence URLs, and tags.
-- **Prompt pack**: markdown document with sections for conventions, failure patterns, hotspots, reviewer signatures, and maintainer patterns.
+- **Prompt pack**: markdown document with sections for operator policies, conventions, failure patterns, hotspots, reviewer signatures, and maintainer patterns.
 - **Context response**: ranked, consumer-aware subset of memories filtered by changed paths and task/diff summary tokens.
 - **FailGuard lesson**: a durable `failure_pattern` memory with policy disposition and pinned status.
 - **Run diff**: comparison between consecutive ingests showing new, strengthened, faded, and retired entries.
@@ -84,11 +85,11 @@ VITE_API_URL=http://127.0.0.1:8030 npm run dev
 
 Generate the first local API key from the UI at `http://localhost:5176`.
 
-### Canonical specialist UI
+### Frontend
 
 RepoMemory is mounted directly by `patchhive-backend` at
-`/api/products/repo-memory`. Its specialist frontend lives in
-`frontend/`. It retains ingest, memory search and curation, consumer context
+`/api/products/repo-memory`. Its frontend lives in
+`frontend/`. It has ingest, memory search and curation, consumer context
 preview, history and run diffs, prompt-pack handoff, FailGuard review and
 promotion, diagnostics, saved views, progressive lists, and suite-wide
 light/dark persistence.
@@ -98,17 +99,22 @@ light/dark persistence.
 | Variable | Purpose | Default |
 |---|---|---|
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT for GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. | unset |
-| `REPO_MEMORY_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. | unset |
-| `REPO_MEMORY_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. | unset |
-| `REPO_MEMORY_DB_PATH` | SQLite path for runs and memory entries. | `repo-memory.db` |
+| `REPO_MEMORY_API_KEY_HASH` | SHA-256 hash, in hex, of the API key. Required with Docker Compose. Without Docker you can generate the first key on the page. | unset |
+| `REPO_MEMORY_SERVICE_TOKEN_HASH` | Service token record, written by `POST /auth/generate-service-token`. A plain SHA-256 hash also works, but such a token can only read `/runs` ([#265](https://github.com/patchhive/tendwright/issues/265)). | unset |
+| `REPO_MEMORY_DB_PATH` | SQLite path for runs and memory entries. `PATCHHIVE_DB_PATH`, when set, wins over it. | `repo-memory.db` |
+| `REPO_MEMORY_DB_POOL_SIZE` | SQLite connection pool size. | `PATCHHIVE_DB_POOL_SIZE`, or `4` |
 | `REPO_MEMORY_PORT` | Backend port for split local runs. | `8030` |
 | `PATCHHIVE_AI_URL` | Optional OpenAI-compatible gateway for FailGuard semantic interpretation. | unset |
 | `PATCHHIVE_AI_GATEWAY_API_KEY` | Scoped credential for the loopback PatchHive AI gateway. | unset |
+| `PATCHHIVE_AI_API_KEY` | Credential for a gateway on another machine, when no gateway key is set. | unset |
 | `REPO_MEMORY_FAILGUARD_AI_ENABLED` | Enable review-only FailGuard interpretation. | `true` |
 | `REPO_MEMORY_FAILGUARD_AI_MODEL` | Interpretation model. | `gpt-5.4-mini` |
 | `REPO_MEMORY_FAILGUARD_AI_TIMEOUT_SECS` | Per-call timeout, clamped to 5–30 seconds. | `30` |
 | `REPO_MEMORY_FAILGUARD_AI_MAX_CALLS_PER_HOUR` | Durable hourly admission ceiling, clamped to 1–200. | `20` |
+| `PATCHHIVE_TRUST_GATE_URL` / `PATCHHIVE_TRUST_GATE_SERVICE_TOKEN` | TrustGate, whose saved reviews the lesson simulation uses. Not needed in Tendwright. | unset |
 | `RUST_LOG` | Rust logging level. | `info` |
+
+Tendwright-wide settings are in [CONFIGURATION_STANDARDS.md](../CONFIGURATION_STANDARDS.md).
 
 ## Technical Architecture
 
@@ -119,6 +125,10 @@ lib.rs                           Router, auth middleware, startup, shared runtim
 main.rs                          Standalone listener and CORS wrapper
 ├── auth                         (from patchhive_product_core) API-key + service-token auth
 ├── db.rs                        SQLite persistence (runs, entries, curations, FailGuard candidates)
+│   ├── candidates.rs            FailGuard candidates
+│   ├── guardrails.rs            Guardrails
+│   ├── outcomes.rs              What became of matched changes
+│   └── repo_names.rs            Lowercase repository names
 ├── github.rs                    GitHub data fetching (merged PRs, reviews, comments, files, closed issues)
 ├── models.rs                    All request/response types, stable memory refs
 ├── startup.rs                   Config validation checks (auth, GitHub token, DB)
@@ -127,10 +137,13 @@ main.rs                          Standalone listener and CORS wrapper
     ├── routes.rs                All route handlers (auth, health, overview, memories, context, history, ingest, FailGuard)
     ├── memory_run.rs            Build memory run from GitHub data — extract memories, classify feedback, build summary + prompt pack
     ├── failguard.rs             FailGuard route handlers — capture lesson, list/promote/dismiss/reopen candidates
+    ├── failguard_ai.rs          AI interpretation of a candidate
     ├── candidate_intake.rs      Create candidates, and count each failure once
     ├── guardrail_lifecycle.rs   Retire and restore guardrails
     ├── lesson_guards.rs         The regression test that guards a lesson
     ├── guardrail_scope.rs       Decide which changes a guardrail applies to
+    ├── outcomes.rs              What became of matched changes
+    ├── simulation.rs            Try a lesson on changes TrustGate already reviewed
     ├── context.rs               Context ranking — score entries by path match, token match, kind bonus, curation bonus
     ├── diff.rs                  Build run diffs — compare consecutive ingests by memory_ref
     ├── helpers.rs               Shared helpers — build_entry, build_summary, build_prompt_pack, confidence scoring
@@ -147,8 +160,7 @@ main.rs                          Standalone listener and CORS wrapper
 - **serde / serde_json** — serialization
 - **chrono** — timestamps and date filtering
 - **uuid** — run and candidate IDs
-- **once_cell** — lazy statics and startup checks
-- **dotenvy** — `.env` file loading
+- **once_cell** — the database pool
 
 ### Data Flow
 
@@ -175,8 +187,10 @@ main.rs                          Standalone listener and CORS wrapper
 
  POST /context
      │
-     ├─ db::list_history(repo) → latest run
-     ├─ db::get_history(run_id) → full run with entries
+     ├─ db::list_history(repo) → latest run, or 404
+     ├─ db::list_memories(repo) → active memories (latest ingest plus older pinned policies)
+     ├─ drop lessons that do not apply to this change
+     ├─ record the change for FailGuard's outcomes, and match guardrails
      └─ rank_context_entries(entries, consumer, changed_paths, task_summary, diff_summary, limit)
             │
             ├─ Tokenize changed_paths and context terms
@@ -185,7 +199,9 @@ main.rs                          Standalone listener and CORS wrapper
             ├─ Apply profile path bonus for reviewer/maintainer profiles
             ├─ Apply curation bonus (pinned = +24, policy = +18)
             ├─ Sort by: pinned > disposition > retrieval_score > frequency
-            └─ Filter suppressed entries, take top N
+            ├─ Drop suppressed entries
+            ├─ Drop entries without a match, unless pinned, policy, score ≥ 68, or no context was given
+            └─ Take top N
 
  FailGuard Flow
      │
@@ -201,16 +217,16 @@ main.rs                          Standalone listener and CORS wrapper
 
 FailGuard lives in RepoMemory. It provides a review loop for bad outcomes before they become durable failure-pattern memories:
 
-- **Sources**: operators (manual), TrustGate (`warn`/`block` -> `trustgate-warn`/`trustgate-block`), RepoReaper (Smith rejection -> `repo-reaper-rejection`), reverted PRs, ReviewBee threads.
+- **Sources**: operators (manual), TrustGate (`warn`/`block` -> `trustgate-warn`/`trustgate-block`), RepoReaper (Smith rejection -> `repo-reaper-rejection`), HiveCore (a PatchHive pull request closed without a merge -> `hivecore-pr-outcome`, with no paths). Only people report `reverted-pr` and `reviewbee-thread`; no product sends them.
 - **Confidence defaults**: `trustgate-block` = 86, `trustgate-warn` = 78, `repo-reaper-rejection` = 82, `reverted-pr` = 88, `reviewbee-thread` = 74, `operator` = 70.
-- **Confidence is a weight, not a measured chance.** It puts lessons and candidates in order. A report starts with the fixed number above for its kind, and a lesson that a person promotes gets a fixed 94 as a rule or 82 otherwise, however often it was seen. Only what RepoMemory extracts itself uses the formula with frequency and evidence. The page says which of these applies to each lesson.
+- **Confidence is a weight, not a measured chance.** It puts lessons and candidates in order. A report keeps the number that its sender gave, or else starts with the one above for its kind. TrustGate sends 90 for a block and 78 for a warning, RepoReaper sends 100 minus Smith's confidence (kept between 55 and 92), and HiveCore sends 90. A lesson that a person promotes gets a fixed 94 as a rule or 82 otherwise, however often it was seen. Only what RepoMemory extracts itself uses the formula with frequency and evidence. The page says which of these applies to each lesson.
 - **Statuses**: `open` (awaiting review), `promoted` (accepted → memory), `dismissed` (rejected).
-- **Integration**: TrustGate submits candidates automatically on `warn` or `block`, unless the only findings are a guardrail match or a RepoMemory that did not answer. RepoReaper submits candidates when Smith rejects below configured confidence threshold. Both are best-effort and skipped when `PATCHHIVE_REPO_MEMORY_URL` is not set.
+- **Integration**: TrustGate submits candidates automatically on `warn` or `block`, unless the only findings are a guardrail match or a RepoMemory that did not answer. RepoReaper submits candidates when Smith rejects below configured confidence threshold. HiveCore submits one when a PatchHive pull request is closed without a merge. All three are best-effort and skipped when RepoMemory is not connected.
 - **Interpretation**: Raw candidates are durable before optional AI work. The tagged interpretation preserves observed, failed, not-observed, and unknown states; only an operator can promote it.
 
 ## API Endpoints
 
-All endpoints verified from `main.rs`. Routes marked **public** do not require authentication; all others require `X-API-Key`. A service token (`X-PatchHive-Service-Token`) works for `GET /runs`, `GET /runs/:id`, `/ingest`, `/context`, `/failguard/candidates` (`POST`), `/failguard/candidates/:id/interpret`, `/failguard/simulate`, `/failguard/changes/result` and `/failguard/changes/checks`. Only an operator can decide about lessons and memories: promote, dismiss, reopen, retire, restore, capture a lesson, or change a memory.
+The routes are defined in `backend/src/lib.rs`. Routes marked **public** do not require authentication; all others require `X-API-Key`. A service token (`X-PatchHive-Service-Token`) works for `GET /runs`, `GET /runs/:id`, `/ingest`, `/context`, `/failguard/candidates` (`POST`), `/failguard/candidates/:id/interpret`, `/failguard/simulate`, `/failguard/changes/result` and `/failguard/changes/checks`. Only an operator can decide about lessons and memories: promote, dismiss, reopen, retire, restore, capture a lesson, or change a memory.
 
 ### Auth & Startup (public)
 
@@ -222,8 +238,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | GET | `/auth/status` | `pipeline::auth_status` | Auth configuration status |
 | POST | `/auth/login` | `pipeline::login` | Validate API key (returns 503 if auth not enabled, 401 on bad key) |
 | POST | `/auth/generate-key` | `pipeline::gen_key` | Generate first API key (localhost-only, fails if auth already configured) |
-| POST | `/auth/generate-service-token` | `pipeline::gen_service_token` | Generate service token for HiveCore (localhost-only, fails if already configured) |
-| POST | `/auth/rotate-service-token` | `pipeline::rotate_service_token` | Rotate existing service token |
+| POST | `/auth/generate-service-token` | `pipeline::gen_service_token` | Generate service token for HiveCore (needs `X-API-Key`, or localhost while there is no key; 403 if already configured) |
+| POST | `/auth/rotate-service-token` | `pipeline::rotate_service_token` | Rotate existing service token (same access; 409 if there is none yet) |
 
 ### Overview & Discovery (protected)
 
@@ -244,7 +260,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 ```json
 {
   "repo": "owner/repo",
-  "memory_ref": "owner-repo__review_rule__reviewers-repeatedly-ask-for-tests",
+  "memory_ref": "owner-repo__review-rule__reviewers-repeatedly-ask-for-tests",
   "disposition": "policy",
   "pinned": true
 }
@@ -290,7 +306,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 ```
 
 **Error codes**:
-- `400 BAD_REQUEST` — invalid repo format (not `owner/repo`), out-of-range params
+- `400 BAD_REQUEST` — invalid repo format (not `owner/repo`). Numbers out of range are moved to the nearest allowed value.
+- `403 FORBIDDEN` — the repository is excluded or opted out
 - `502 BAD_GATEWAY` — upstream GitHub API failure
 - `500 INTERNAL_SERVER_ERROR` — DB or processing error
 
@@ -298,7 +315,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 
 | Method | Path | Handler | Description |
 |---|---|---|---|
-| POST | `/context` | `pipeline::context` | Retrieve ranked repo context for a consumer (e.g., `trust-gate`, `repo-reaper`). Body: `ContextRequest { repo, consumer, changed_paths, task_summary, diff_summary, limit }`. Returns `ContextResponse`. |
+| POST | `/context` | `pipeline::context` | Retrieve ranked repo context for a consumer (e.g., `trust-gate`, `repo-reaper`). Body: `ContextRequest { repo, consumer, changed_paths, task_summary, diff_summary, limit, change }`. Returns `ContextResponse`. |
 
 **Request shape** (`POST /context`):
 ```json
@@ -311,6 +328,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
   "limit": 6
 }
 ```
+
+The optional `change` (`{ change_ref, revision, title }`) names the change, so that FailGuard can record what becomes of it.
 
 **Response shape** (`ContextResponse`):
 ```json
@@ -337,7 +356,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
     "matched_terms": ["signing", "auth"],
     "tags": ["tests", "merged-pr-pattern"],
     "evidence": [ ... ]
-  }]
+  }],
+  "guardrails": [ ... ]
 }
 ```
 
@@ -376,6 +396,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 }
 ```
 
+Each list holds at most 8 entries. `counts` has the full numbers.
+
 **Error codes**:
 - `404 NOT_FOUND` — run ID not found
 
@@ -385,9 +407,12 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 |---|---|---|---|
 | GET | `/failguard/candidates` | `pipeline::failguard_candidates` | List FailGuard candidates — optional query params: `?repo=owner/repo&status=open` (default: `open`). Returns `{ candidates: [FailGuardCandidate, ...] }`. |
 | POST | `/failguard/candidates` | `pipeline::create_failguard_candidate` | Queue a bad outcome for review. Body: `FailGuardCandidateRequest`. Returns `{ ok, message, candidate }`. |
-| POST | `/failguard/candidates/:id/promote` | `pipeline::promote_failguard_candidate` | Promote candidate → curated `failure_pattern` memory. Body: `FailGuardCandidatePromoteRequest`. Returns `{ ok, message, candidate, run, entry }`. |
+| POST | `/failguard/candidates/:id/promote` | `pipeline::promote_failguard_candidate` | Promote candidate → curated `failure_pattern` memory. Body: `FailGuardCandidatePromoteRequest`. Returns `{ ok, message, candidate, run, entry, guardrail }`. |
 | POST | `/failguard/candidates/:id/dismiss` | `pipeline::dismiss_failguard_candidate` | Dismiss candidate. Body: `FailGuardCandidateDismissRequest { reason }`. Returns `{ ok, message, candidate }`. |
 | POST | `/failguard/candidates/:id/reopen` | `pipeline::reopen_failguard_candidate` | Put a dismissed candidate back in the review queue. Returns `{ ok, message, candidate }`. |
+| POST | `/failguard/candidates/:id/interpret` | `pipeline::retry_failguard_interpretation` | Retry the AI interpretation of an open candidate. Returns `{ ok, message, candidate }`. |
+| GET | `/failguard/guardrails` | `pipeline::failguard_guardrails` | List guardrails. Optional `repo`, `status` (default: `active`). Returns `{ guardrails: [...] }`. |
+| GET | `/failguard/matches` | `pipeline::failguard_matches` | List changes that matched a guardrail. Optional `repo`, `consumer`, `limit`. Returns `{ matches: [...] }`. |
 | POST | `/failguard/guardrails/:id/retire` | `pipeline::retire_failguard_guardrail` | Retire a guardrail and suppress its memory. Returns `{ ok, message, guardrail }`. |
 | POST | `/failguard/guardrails/:id/guard` | `pipeline::set_guardrail_guard` | Set or remove the test that guards a lesson. Body: `{ guard: { path, text, check } }` or `{ guard: null }`. API key only. |
 | POST | `/failguard/guardrails/:id/restore` | `pipeline::restore_failguard_guardrail` | Make a retired guardrail and its memory active again. Returns `{ ok, message, guardrail }`. |
@@ -396,7 +421,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | POST | `/failguard/changes/result` | `pipeline::report_change_result` | Record a pull request's result. Body: `repo`, `change_ref`, `result`. |
 | POST | `/failguard/changes/checks` | `pipeline::report_guard_results` | Record what a commit did to the lessons' tests. Body: `repo`, `change`, `results`. |
 | POST | `/failguard/simulate` | `pipeline::simulate_failguard_lesson` | Show which changes TrustGate reviewed a lesson would have applied to. Body: `repo`, `candidate_id` (optional), `affected_paths`, `disposition`, `pinned`, `guard` (optional). Saves nothing. |
-| POST | `/failguard/lessons` | `pipeline::capture_failguard_lesson` | Capture an already-approved FailGuard lesson directly (skips candidate queue). Body: `FailGuardLessonRequest`. Returns `{ ok, message, run, entry }`. |
+| POST | `/failguard/lessons` | `pipeline::capture_failguard_lesson` | Capture an already-approved FailGuard lesson directly (skips candidate queue). Body: `FailGuardLessonRequest`. Returns `{ ok, message, run, entry, guardrail }`. |
 
 **`FailGuardCandidateRequest` shape**:
 ```json
@@ -404,6 +429,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
   "repo": "owner/repo",
   "source_type": "trustgate-block",
   "source_ref": "review-42",
+  "incident_ref": "",
   "title": "Diff touched auth without tests",
   "outcome": "TrustGate blocked a generated patch because auth behavior changed without coverage.",
   "lesson": "",
@@ -413,6 +439,8 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
   "confidence": null
 }
 ```
+
+Reports with the same `incident_ref` are counted as one failure. It defaults to `source_ref`.
 
 **`FailGuardCandidatePromoteRequest` shape**:
 ```json
@@ -425,13 +453,15 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
   "evidence": null,
   "disposition": "policy",
   "pinned": true,
+  "whole_repo": false,
   "guard": null
 }
 ```
 
 **Error codes**:
 - `400 BAD_REQUEST` — invalid repo format, missing required fields, non-open candidate, empty title/outcome/lesson/prevention, no `affected_paths` without `"whole_repo": true`
-- `404 NOT_FOUND` — candidate ID not found
+- `404 NOT_FOUND` — candidate, guardrail, or outcome ID not found
+- `409 CONFLICT` — a `missed` outcome can't be decided
 
 ### FailGuardCandidate Fields
 
@@ -448,11 +478,16 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 | `affected_paths` | string[] | File paths (max 12) |
 | `evidence` | string[] | Evidence URLs or notes (max 10) |
 | `confidence` | number | 10.0–96.0, default depends on source_type |
+| `correlation_key` | string | Reports that share it are one failure |
+| `occurrence_count` | number | How often it was reported |
 | `status` | string | `open`, `promoted`, `dismissed` |
 | `memory_ref` | string | Stable ref if promoted |
 | `resolution_note` | string | Note from promotion/dismissal |
+| `recurrence_of` | string | The earlier candidate, if the failure came back after promotion |
 | `created_at` | string | RFC 3339 |
-| `updated_at` | string | RFC 3339 |
+| `updated_at` | string | RFC 3339, or `YYYY-MM-DD HH:MM:SS` in UTC after a promote, dismiss, or reopen |
+| `last_seen_at` | string | Time of the newest report |
+| `interpretation` | object | AI proposal. Its `status` is `observed`, `failed`, `not_observed`, or `unknown` |
 
 ## Monitoring
 
@@ -475,14 +510,18 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
     "memories": 87
   },
   "github_ready": true,
+  "github": {
+    "token_configured": true,
+    "token_verified": true
+  },
   "memory_loop": "merged-prs + review feedback + closed issues"
 }
 ```
 
 - **`status`**: `"ok"` if no config errors and DB healthy; `"degraded"` otherwise.
-- **`config_errors`**: count of failed startup checks (from `startup::validate_config`).
+- **`config_errors`**: count of error-level startup checks (from `startup::validate_config`).
 - **`db_ok`**: true if the SQLite schema can be read.
-- **`github_ready`**: true if `PATCHHIVE_GITHUB_TOKEN_RO` is set.
+- **`github_ready`**: true if GitHub accepted `PATCHHIVE_GITHUB_TOKEN_RO` at the last startup check. `github.token_configured` says if one is set.
 
 ### Logging
 
@@ -515,13 +554,13 @@ cargo build --release -p repo-memory   # from the repository root
 
 | Symptom | Cause | Check / Fix |
 |---|---|---|
-| `401 Unauthorized` on protected endpoints | Missing or invalid API key | Set `REPO_MEMORY_API_KEY_HASH` in `.env` or generate from UI at `http://localhost:5176` |
-| `503 Service Unavailable` on `/auth/login` | Auth not configured yet | Generate first API key via the UI or `POST /auth/generate-key` |
-| Ingestion returns `502 Bad Gateway` | GitHub API error | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is set and has correct scopes (Metadata: read, Pull requests: read, Issues: read) |
+| `401 Unauthorized` on protected endpoints | Missing or invalid API key | Sign in with the key whose hash is in `REPO_MEMORY_API_KEY_HASH`. If it is lost, see the row on a hash mismatch below |
+| `503 Service Unavailable` on `/auth/login` or any protected endpoint | Auth not configured yet | Generate the first API key on the page or with `POST /auth/generate-key`. With Docker, set `REPO_MEMORY_API_KEY_HASH` instead |
+| Ingestion returns `502 Bad Gateway` | GitHub API error | Verify `PATCHHIVE_GITHUB_TOKEN_RO` is a valid classic PAT with `public_repo`, or `repo` for private repositories |
 | Ingestion returns 0 memories | No merged PRs or closed issues in the lookback window | Increase `since_days` (max 730) or verify repo has recent PR/issue activity |
 | `partial_read_warnings` > 0 in ingest summary | GitHub API rate limiting or permission errors on individual PR reviews/comments/files | Check GitHub token scopes and rate limit status |
 | Health shows `status: "degraded"` | Config errors or DB connection failure | Check `config_errors` count and `db_ok` field; inspect startup checks via `GET /startup/checks` |
-| `REPO_MEMORY_API_KEY_HASH` set but auth still fails | Hash mismatch | The hash is compared against the raw key — generate a fresh key from the UI if the stored hash is lost |
+| `REPO_MEMORY_API_KEY_HASH` set but auth still fails | Hash mismatch | The stored hash belongs to another key. Put the SHA-256 hash of your key there and restart. Without Docker you can also remove the setting, restart, and generate a new key on the page |
 | FailGuard candidate creation returns `400` | Missing required fields | Ensure `title`, `outcome`, and `repo` are non-empty; repo must be `owner/repo` format |
 | FailGuard promotion returns `400` | Candidate is not in `open` status, or the lesson names no paths | Only open candidates can be promoted or dismissed. Add `affected_paths`, or set `"whole_repo": true` |
 
@@ -530,16 +569,18 @@ cargo build --release -p repo-memory   # from the repository root
 - **FailGuard**: FailGuard is a capability owned by RepoMemory. See [failguard.md](./failguard.md) for the detailed capability doc.
 - **TrustGate**: Consumes RepoMemory context for diff review; submits FailGuard candidates on `warn`/`block`.
 - **RepoReaper**: Consumes RepoMemory context before patch generation; submits FailGuard candidates on Smith rejection.
-- **HiveCore**: Surfaces RepoMemory health, run history, context availability, and FailGuard review pressure.
+- **MergeKeeper**: Uses repo-specific merge expectations and FailGuard lessons, and reports what a commit did to a lesson's test.
+- **ReleaseSentry**: Consumes RepoMemory context when it judges a release.
+- **HiveCore**: Shows RepoMemory's health and run history; submits a FailGuard candidate when a PatchHive pull request is closed without a merge.
 
 ## Current Status
 
 - **Version**: 0.1.0
 - **Memory loop**: Merged PRs + review feedback + closed issues.
 - **No AI provider required**: The MVP loop uses GitHub data plus deterministic extraction heuristics (classification of review sentences, tokenization of issue bodies, path bucketing, frequency counting, confidence scoring).
-- **Auth**: Optional API-key auth with service-token support for HiveCore.
+- **Auth**: API key for people, and a service token for HiveCore and other products. Without either, protected endpoints answer `503`.
 - **Database**: SQLite via `patchhive_product_core::sqlite` pooled connections.
-- **Frontend**: Uses `@patchhivehq/ui` and `@patchhivehq/product-shell`; the canonical UI lives in `frontend/`.
+- **Frontend**: Uses `@patchhivehq/ui` and `@patchhivehq/product-shell`; the page lives in `frontend/`.
 
 ## Standalone Repository
 
