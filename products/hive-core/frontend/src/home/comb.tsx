@@ -1,5 +1,5 @@
 import bee from "@patchhivehq/ui/brand/tendwright.webp";
-import { Honeycomb, ProductIcon } from "@patchhivehq/ui/honeycomb";
+import { Honeycomb, HoneycombName, ProductIcon } from "@patchhivehq/ui/honeycomb";
 import { StatusDot, statusWord } from "@patchhivehq/ui/sidebar";
 import type { HomeJob, HomeProduct } from "@patchhivehq/ui/suite-home";
 import { HONEYCOMB_ROWS, productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
@@ -29,7 +29,7 @@ export function Comb({ products, working }: { products: HomeProduct[]; working: 
           return (
             <a aria-label={words} className="honeycomb-cell" data-product={slug} data-working={busy || undefined} href={productAddress(slug)} key={slug} title={words}>
               <ProductIcon product={known} size={26} />
-              <span className="honeycomb-name">{known.name}</span>
+              <HoneycombName name={known.name} />
               <StatusDot status={product.status} />
             </a>
           );

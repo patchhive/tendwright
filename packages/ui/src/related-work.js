@@ -19,6 +19,11 @@ export const NEIGHBORS = [
     subject: (entry) => pullOf(entry.source_ref), when: (entry) => entry.last_seen_at || entry.updated_at, address: (entry) => `tab=failguard&candidate=${encodeURIComponent(entry.id)}`,
     state: (entry) => said({ open: { label: "Waits for your review", tone: "warn" }, promoted: { label: "Already a guardrail", tone: "good" }, dismissed: { label: "Dismissed", tone: "neutral" } }, entry, "status"),
   },
+  {
+    slug: "repo-reaper", path: "pr-tracking", pull: true, items: (data) => data.prs?.map((entry) => ({ ...entry, id: `${entry.run_id}-${entry.pr_number}` })),
+    when: (entry) => entry.opened_at, address: (entry) => `run=${encodeURIComponent(entry.run_id)}`,
+    state: (entry) => (entry.merged ? { label: "Wrote it, merged", tone: "good" } : entry.state === "closed" ? { label: "Wrote it, closed", tone: "neutral" } : { label: "Wrote it, open", tone: "warn" }),
+  },
   { slug: "release-sentry", state: (entry) => said({ hold: { label: "No go", tone: "bad" }, watch: { label: "Wait", tone: "warn" }, ready: { label: "Go", tone: "good" } }, entry, "decision") },
   { slug: "flake-sting", state: (entry) => found(entry.flaky_signals, "flaky signal") },
   { slug: "dep-triage", state: (entry) => ({ label: `${count(entry.update_now, "upgrade")} for today`, tone: entry.update_now ? "warn" : "good" }) },

@@ -16,7 +16,7 @@
 @media (max-width: 760px) {
   .home-comb { flex: none; width: 100%; margin-top: 8px; }
   .home-comb .honeycomb { --cell: min(20vw, 92px); }
-  .home-comb .honeycomb-name { font-size: 10px; letter-spacing: -.03em; }
+  .home-comb .honeycomb-cell { gap: 3px; }
   .comb-hero:has(.home-comb) { padding-inline: 14px; }
   .pause-words { display: none; }
 }

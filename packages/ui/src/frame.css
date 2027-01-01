@@ -37,7 +37,7 @@
 [data-side="compact"] .comb-nav { margin: 0 -11px; padding-inline: 11px; }
 .comb-nav ul { margin: 0; padding: 0; list-style: none; }
 .comb-label { display: flex; justify-content: space-between; margin: 20px 12px 8px; color: var(--text-mute); font: 600 12px/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
-.comb-note { margin: 0 12px 8px; color: var(--text-mute); font-size: 12px; line-height: 1.45; }
+.comb-note { margin: 0 12px 8px; color: var(--text-mute); font-size: 13px; line-height: 1.45; }
 .comb-link {
   display: flex;
   align-items: center;
@@ -101,7 +101,7 @@ li > .comb-sections .comb-section[aria-current] { border-color: transparent; }
 [data-side="compact"] .comb-link { position: relative; justify-content: center; padding: 0 !important; }
 [data-side="compact"] :is(.comb-dot, .comb-badge) { position: absolute; visibility: visible !important; }
 [data-side="compact"] .comb-dot { right: 5px; bottom: 6px; }
-[data-side="compact"] .comb-badge { top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+[data-side="compact"] .comb-badge { top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; }
 [data-side="compact"] .comb-nav ul + ul { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--surface-border); }
 .comb-hint { position: fixed; left: 74px; z-index: 50; padding: 7px 11px; border: 1px solid var(--surface-border); border-radius: 8px; background: var(--surface-strong); color: var(--text-strong); font-size: 13px; font-weight: 550; white-space: nowrap; transform: translateY(-50%); pointer-events: none; }
 

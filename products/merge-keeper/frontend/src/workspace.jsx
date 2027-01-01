@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CopyMarkdownButton, EmptyNote, FindingsPanel, GitHubPermissionGuidance, OutsideLink, Panel, PanelHead, Row, State, StatTiles, age } from "@patchhivehq/ui";
+import { CopyMarkdownButton, EmptyNote, FindingsPanel, GitHubPermissionGuidance, OutsideLink, Panel, PanelHead, RelatedWork, Row, State, StatTiles, age } from "@patchhivehq/ui";
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { DECISIONS, decisionOf, gatesOf, latestChecks } from "./readiness.js";
 
@@ -208,6 +208,7 @@ export function Workspace({ app, config }) {
           <div className="comb-stack"><Reviewers states={result.reviewer_states} /><RecentChecks app={app} /></div>
         </div>
         <Opinions health={health} result={result} />
+        <RelatedWork about={{ repo: result.repo, number: result.pr_number }} product="merge-keeper" />
         <Numbers metrics={result.metrics} />
         {result.github_report ? <Report onError={app.setError} report={result.github_report} /> : null}
       </> : null}

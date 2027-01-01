@@ -35,6 +35,7 @@ declare module "@patchhivehq/ui/honeycomb" {
   export function Honeycomb(
     props: HTMLAttributes<HTMLDivElement> & { rows: string[][]; cell: (slug: string) => ReactNode },
   ): ReactNode;
+  export function HoneycombName(props: { name: string }): ReactNode;
 }
 
 declare module "@patchhivehq/ui/sidebar" {

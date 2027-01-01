@@ -158,3 +158,13 @@ export function journeyOf(run, issue) {
   const advice = call ? [{ agent: "Scout", issue: String(issue.id), text: `In the Scout report: ${call.call}.${call.reason ? ` ${call.reason}` : ""}`, at: "" }] : [];
   return [...scored, ...run.lines.filter((line) => line.issue === String(issue.id)), ...advice];
 }
+
+/**
+ * What a run was about, for the links to other products: its pull requests, or the repository
+ * when it opened none and worked in only one.
+ */
+export function subjectsOf(issues) {
+  const pulls = issues.filter((issue) => issue.prNumber).map((issue) => ({ repo: issue.repo, number: issue.prNumber }));
+  const repos = [...new Set(issues.map((issue) => issue.repo))];
+  return pulls.length ? pulls : repos.length === 1 ? [{ repo: repos[0] }] : [];
+}

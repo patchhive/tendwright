@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 /** One product's line drawing, in the color of the text around it. */
 export function ProductIcon({ product, size = 20, strokeWidth = 1.75 }) {
   return (
@@ -5,6 +7,12 @@ export function ProductIcon({ product, size = 20, strokeWidth = 1.75 }) {
       <path d={product.icon} />
     </svg>
   );
+}
+
+/** A product's name in a cell. A narrow cell breaks it between its two words, never inside one. */
+export function HoneycombName({ name }) {
+  const [first, ...rest] = name.split(/(?=[A-Z])/);
+  return <span className="honeycomb-name">{first}{rest.map((word) => <Fragment key={word}><wbr />{word}</Fragment>)}</span>;
 }
 
 /** Rows of six-sided cells. `cell` draws one product, given its slug. */
