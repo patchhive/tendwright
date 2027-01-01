@@ -1,5 +1,10 @@
 # HiveCore Suite Bootstrap Wizard
 
+> **History.** This is the design from May 2026, for a suite where every product was a container
+> of its own. Tendwright now runs them in one process, and a new install follows
+> [First run](first-run.md). The token table below is out of date too: see
+> [GitHub token scopes](github-token-scopes.md).
+
 Updated: May 5, 2026
 
 This note captures the intended end-state for HiveCore first-run setup: HiveCore should be able to bring up the PatchHive suite from nothing, collect the right operator credentials once, write product `.env` files through a local launcher, provision product service tokens, and prove readiness with smoke checks.
