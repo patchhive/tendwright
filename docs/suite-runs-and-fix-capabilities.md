@@ -10,7 +10,21 @@ The core model is:
 
 This lets PatchHive become one coherent maintenance system without flattening the specialist products into one generic agent.
 
+Each section says where it stands:
+
+- **Built:** it's in the code on `main`.
+- **Partial:** some of it is, and the section says what isn't.
+- **Proposed:** a design. Nothing does it yet.
+
+RepoReaper is the only product that fixes anything today.
+
 ## Suite Run
+
+**Status: partial.** HiveCore runs ordered steps across products, hands targets from one step to
+the next, and stops at a failed gate: see
+[HiveCore architecture 3.11](hivecore-architecture.md#311-declarative-pipelines-over-the-existing-run-contract).
+Its conductor takes SignalHive's findings to RepoReaper. Steps 4 to 7 below, one queue of
+findings from every product with fixes to approve from it, are proposed.
 
 A suite run is a HiveCore-owned orchestration run that asks enabled products to perform their product-owned scans against a shared target, schedule, or discovery scope.
 
@@ -30,6 +44,8 @@ Example flow:
 Suite runs should not require products to share private databases. Products keep their own evidence and expose enough normalized metadata for HiveCore to coordinate.
 
 ## Scan Versus Fix
+
+**Status: built,** as a rule. Every action declares its effect and its approval.
 
 Scanning should remain read-only by default.
 
@@ -54,12 +70,12 @@ Normal product screens should keep scan and fix controls visually distinct. A bu
 
 ## Suite Schedules
 
-Scheduling is part of the suite-run model.
+**Status: proposed.** Today each product keeps and runs its own schedules, through shared code:
+see [Shared product scheduling](shared-scheduling-architecture.md). HiveCore has no schedule
+board. What follows would come on top of that and never replace a product's own schedules.
 
-The v1 product surfaces proved that schedules matter, but v2 should avoid
-duplicating schedule builders in every product. HiveCore should provide the
-schedule board and `patchhive-backend` should own schedule storage, due-claiming,
-dispatch, and audit events.
+HiveCore would show one board of every product's schedules, and could add schedules for a suite
+run.
 
 A suite schedule is a saved trigger for a product-owned action:
 
@@ -73,7 +89,7 @@ Products should advertise which actions are scheduleable through capability
 metadata. Scheduleability does not bypass product safety boundaries; it only
 means the suite backend can trigger that action on a cadence.
 
-Recommended schedule action metadata:
+Products already advertise `scheduleable`. `default_cadences` below is proposed:
 
 ```json
 {
@@ -96,10 +112,11 @@ Recommended execution rules:
   approval requirement should create a skipped/blocked event, not a silent no-op.
 - HiveCore should let the operator pause all schedules, pause a product's
   schedules, or pause one schedule.
-- Product-local schedule endpoints may remain while gateway mode exists, but new
-  v2 schedule UX should use suite schedules.
+- A product's own schedule routes stay. It has to work alone, too.
 
 ## Product Roles
+
+**Status: proposed,** apart from RepoReaper's fixes, TrustGate's gate and RepoMemory's context.
 
 Products should keep their specialist identity inside the suite run.
 
@@ -123,6 +140,8 @@ Suggested long-term ownership:
 The rule is not "every product must mutate code." The rule is: if a product naturally owns a fix type, it should eventually advertise a fix action for that type.
 
 ## Fix Eligibility
+
+**Status: proposed.** No product marks a finding this way yet.
 
 Every finding in a suite queue should be able to describe whether it can be fixed.
 
@@ -152,6 +171,10 @@ Minimum fields:
 Products can return richer product-specific data in `raw`, but HiveCore should not need product-specific translation to know whether a finding is actionable.
 
 ## Cross-Product Work-Candidate Handoff
+
+**Status: proposed.** What is built is narrower: a product can send findings to HiveCore's
+`POST /work-items/findings`, each with the action it proposes. No product has an
+`evaluate_work_candidate` action.
 
 A finding does not need to originate as a GitHub issue, and the product that
 finds work does not always own the write path. RefactorScout, VulnTriage,
@@ -254,6 +277,8 @@ are proven trustworthy.
 
 ## Fix Action Contract
 
+**Status: partial.** RepoReaper's `run` follows this contract. `create_refactor_pr` is an example.
+
 Fix actions should build on the existing `/capabilities` action dispatch contract.
 
 Recommended action metadata:
@@ -291,6 +316,8 @@ Fix actions should return a normal product run. The product owns the detailed ev
 
 ## Guardrails
 
+**Status: partial.** RepoReaper follows these rules. No other product fixes anything yet.
+
 Suite-level fixing must respect PatchHive's reputation and trust rules.
 
 Required rules:
@@ -308,8 +335,9 @@ Required rules:
 
 ## Runtime Shape
 
-Product engines run in-process under `patchhive-backend`; compatibility proxy routes remain only
-for explicitly non-integrated targets. The same suite-run contract applies across both paths.
+**Status: partial.** The suite finding queue and suite schedules are proposed.
+
+Every product runs in-process under `patchhive-backend`. There are no proxy routes.
 
 The long-term backend should own:
 

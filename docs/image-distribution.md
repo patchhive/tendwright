@@ -35,8 +35,7 @@ For another product, use its name in place of `mergekeeper`. Without a name, the
 command builds every image.
 
 Open `http://localhost:8100`, enter the setup code from the log, then generate a key and
-save it. Tendwright's front page continues from there: it saves a GitHub token once GitHub
-accepts it, and asks which specialists you want.
+save it. Tendwright's front page continues from there, as [First run](first-run.md) describes.
 
 The volume holds the database and `patchhive.env`, which keeps the key. To update,
 replace the container and keep the volume. To move up to Tendwright, do the same with

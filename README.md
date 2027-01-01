@@ -69,6 +69,25 @@ patchhive/
 
 ## Getting Started
 
+### Run Tendwright
+
+Every product in one container, on one address, with one sign-in:
+
+```bash
+git clone https://github.com/patchhive/tendwright.git patchhive
+cd patchhive
+docker buildx bake --file docker/bake.hcl --load tendwright
+docker run --detach --name tendwright --publish 127.0.0.1:8100:8100 \
+  --volume tendwright:/var/lib/patchhive \
+  ghcr.io/patchhive/tendwright:local
+```
+
+Then open `http://localhost:8100`. [First run](docs/first-run.md) walks you through the setup.
+No image is published yet, so this builds one. [Image distribution](docs/image-distribution.md)
+covers updates and the images of single products.
+
+The rest of this section is for working on the code.
+
 ### Prerequisites
 
 - Rust and Cargo
@@ -146,7 +165,10 @@ That drift guard verifies the product inventory, product docs, standalone repo l
 
 ## Authentication Model
 
-Every product ships with the same first-run API-key bootstrap pattern.
+In Tendwright, one key opens every product, and a browser signs in once. See
+[One sign-in](docs/decisions/0002-one-sign-in.md).
+
+A product that runs alone has a key of its own, and they all create it the same way.
 
 - Open the product from `http://localhost:<frontend-port>` for first-time bootstrap.
 - Generate the first API key locally.

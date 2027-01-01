@@ -1,5 +1,10 @@
 # Security, performance, and safety review — 2026-08-03
 
+> **Archived. This describes the code on 2026-08-03, not now.** Its repairs are on `main`. What
+> still stands between Tendwright and a first real pull request is kept up to date in the
+> [autonomous maintenance loop](../autonomous-maintenance-loop.md#controlled-proof-milestone),
+> and releasing is in the [release checklist](../release-checklist.md).
+
 ## Scope and baseline
 
 This pass reviewed the monorepo at `f5c2d7c` after the canonical specialist UI
@@ -68,7 +73,7 @@ latency, database growth, and concurrent work before unattended operation.
 ## Safety findings and repairs
 
 - The canonical autonomous cycle is documented in
-  [autonomous-maintenance-loop.md](autonomous-maintenance-loop.md). Broad mandate
+  [autonomous-maintenance-loop.md](../autonomous-maintenance-loop.md). Broad mandate
   discovery is planning evidence, not executable work; a concrete attributed
   finding must enter the durable ledger before execution.
 - RepoReaper publication remains fail-closed on explicit TrustGate `safe`, test

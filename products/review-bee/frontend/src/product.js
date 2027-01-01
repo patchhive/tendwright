@@ -22,7 +22,7 @@ export const config = {
   runningLabel: "Reading reviews…",
   actionPath: "/review/github/pr",
   formTitle: "Choose a pull request",
-  sourceHelp: "ReviewBee needs a GitHub token that can read pull requests. Publishing stays off unless you turn it on for a run.",
+  sourceHelp: "ReviewBee needs a GitHub token that can read pull requests. Here, publishing stays off unless you turn it on for a run. Webhook runs publish without asking.",
   searchPlaceholder: "Search checklist, path, reviewer, evidence…",
   emptyLabel: "No reviewer is waiting for a change.",
   defaultForm: { repo: "", pr_number: "", publish_comment: false },

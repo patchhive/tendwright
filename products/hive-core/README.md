@@ -14,7 +14,7 @@ This is intentionally narrower than full orchestration. HiveCore should earn tha
 
 - Full product doc: [docs/products/hive-core.md](../../docs/products/hive-core.md)
 - Product docs index: [docs/products/README.md](../../docs/products/README.md)
-- First-stack readiness audit: [docs/hivecore-first-stack-readiness.md](../../docs/hivecore-first-stack-readiness.md)
+- Setting up a new Tendwright: [docs/first-run.md](../../docs/first-run.md)
 
 > This README is the getting-started entry point. The full product doc carries the API reference, technical architecture, complete configuration reference, monitoring, deployment, and troubleshooting.
 

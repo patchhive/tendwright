@@ -52,7 +52,12 @@ ReviewBee is **intentionally review-first and read-first**. It does **not**:
 - Merge anything
 - Modify repository settings or branch protections
 
-Its only write operation is **optionally** upserting a single GitHub issue comment on the target PR — and even that requires explicit opt-in via `publish_comment: true` in the request body plus a configured GitHub token with the appropriate scope.
+Its only write operation is keeping one comment on the target PR up to date. That happens in two cases:
+
+- a request with `publish_comment: true`
+- **every supported signed webhook**, which publishes without asking
+
+Both need `REVIEW_BEE_GITHUB_TOKEN_RW`. To use webhooks without posting comments, leave it unset.
 
 ## Current Analysis Scope
 
@@ -118,7 +123,7 @@ Unit tests cover actionability filtering, path bucketing, and webhook event supp
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
 | `PATCHHIVE_GITHUB_TOKEN_RO` | No* | — | Shared classic PAT for PR review reads. |
-| `REVIEW_BEE_GITHUB_TOKEN_RW` | No | — | Dedicated classic PAT for explicit maintained checklist comments. |
+| `REVIEW_BEE_GITHUB_TOKEN_RW` | No | — | Dedicated classic PAT for maintained checklist comments. With it, webhook runs publish without asking, and other runs publish when `publish_comment` is `true`. |
 | `REVIEW_BEE_GITHUB_WEBHOOK_SECRET` | No | — | Signed webhook secret. Required for `/webhooks/github` to accept deliveries. |
 | `REVIEW_BEE_PUBLIC_URL` | No | — | Public base URL for deep-links from maintained PR comments back to ReviewBee history pages (e.g. `http://localhost:5177`). |
 | `REVIEW_BEE_API_KEY_HASH` | No | — | Pre-seeded SHA-256 hash, in hex, of the operator API key. Otherwise the first key is generated locally via the UI or `/auth/generate-key`. |
@@ -301,7 +306,7 @@ Request body:
 }
 ```
 
-`publish_comment` defaults to `false`. When `true`, ReviewBee upserts a maintained checklist comment on the PR.
+`publish_comment` defaults to `false`. When `true`, ReviewBee keeps a checklist comment on the PR up to date. That needs `REVIEW_BEE_GITHUB_TOKEN_RW`.
 
 Response: Full `ReviewResult` object (see [Outputs](#outputs) above).
 

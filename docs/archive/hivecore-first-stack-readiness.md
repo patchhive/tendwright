@@ -1,7 +1,12 @@
 # HiveCore First-Stack Readiness Audit
 
+> **Archived. This describes the suite on 2026-05-15, not now.** Each product was a service of its
+> own then. Tendwright runs all twelve in one process, and [First run](../first-run.md) is how
+> to start it. The smoke tiers named here still exist. See
+> [HiveCore architecture 3.13](../hivecore-architecture.md#313-autonomy-is-a-ladder-gated-by-the-smoke-tiers).
+
 <p align="center">
-  <img src="assets/patchhive3.png" width="120" alt="PatchHive logo" />
+  <img src="../assets/patchhive3.png" width="120" alt="PatchHive logo" />
 </p>
 
 Updated: May 15, 2026

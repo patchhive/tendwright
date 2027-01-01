@@ -1,5 +1,11 @@
 # PatchHive — Full Code & Docs Review
 
+> **Archived. This describes the code on 2026-07-31, not now.** All 17 high findings have been
+> fixed since: each was checked against `main` on 2026-12-31. Most of the medium ones are fixed
+> too, but those weren't all checked one by one, and the low ones weren't checked. Line numbers
+> and some paths no longer match. Open problems are in
+> [the issues](https://github.com/patchhive/tendwright/issues), not here.
+
 - **Date:** 2026-07-31
 - **Branch / HEAD:** `main` @ `ba10a26` (clean working tree at review time)
 - **Scope:** entire monorepo — 12 products, 4 shared crates, 3 services, 6 frontend packages, `docs/` (~31 docs), `scripts/` (26), CI workflows, Docker packaging, templates, root config/hygiene

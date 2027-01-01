@@ -1,7 +1,8 @@
 # Autonomous Maintenance Loop
 
-Status: **canonical target lifecycle; implementation deltas are tracked below**
-Validated: 2026-08-03
+**Status: partial.** This is the lifecycle to reach. What is still missing is listed under
+[Current implementation mapping](#current-implementation-mapping), last checked against the code
+on 2026-12-31.
 
 This document defines the end-to-end suite-mode lifecycle that Tendwright must
 prove before it begins routine autonomous outbound contribution. It refines the
@@ -200,6 +201,12 @@ The following pieces already exist:
   discovery, idempotent finding receipts, and the deduplicated work ledger;
 - leased work claims, durable pauses, earned-autonomy demotion, resource
   reservations, and retryable blocking states;
+- a true result for every job: RepoReaper ends each run with a status and a reason,
+  and HiveCore records it as done, refused, failed or not known, never as done
+  because the request was answered (#236);
+- jobs that survive a crash: HiveCore saves a job before it sends it, asks
+  RepoReaper how it ended after a restart, and never sends it again by itself
+  (#238);
 - RepoMemory context retrieval before patch generation;
 - RepoReaper patch generation, review, testing/retry, exact final staging, diff
   caps, and unchanged-diff enforcement at commit time;
@@ -217,7 +224,8 @@ The controlled-loop milestone still has these implementation deltas:
    operator-required action, so HiveCore approves its input before patch
    generation. The target lifecycle requires a separately dispatchable
    publication action whose approval subject includes the final diff digest and
-   evidence references. Patch preparation and optional progress publishing must
+   evidence references. Since #236 an approval does hold the run to the one issue
+   that was approved. Patch preparation and optional progress publishing must
    also be distinct actions so local preparation does not silently authorize an
    external comment. `act` must remain possible once earned without weakening
    the product's publication gates.
@@ -235,8 +243,8 @@ The controlled-loop milestone still has these implementation deltas:
 4. **Work-item projection.** RepoReaper and TrustGate retain detailed evidence,
    but HiveCore must project preparation, exact gate, approval, reservation,
    shipment, reconciliation, and feedback references onto one operator-visible
-   work timeline. The existing `Gated` lifecycle variant is not currently
-   advanced by the work engine.
+   work timeline. Nothing sets the existing `Gated` state yet
+   ([#267](https://github.com/patchhive/tendwright/issues/267)).
 5. **Successful memory feedback.** Merged outcomes are recorded, but RepoMemory
    learning occurs through its later ingest path. The milestone must either
    trigger that bounded ingest explicitly or display the feedback as pending;
