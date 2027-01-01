@@ -79,7 +79,7 @@ function Ticket({ approval, onDone }: { approval: ApprovalRecord; onDone: () => 
       <Input value={approval.dispatch.payload} />
       {lifecycle.state === "consuming" ? null : refusing ? (
         <form className="ticket-no" onSubmit={(event) => { event.preventDefault(); void act(pending ? "deny" : "revoke"); }}>
-          <label className="comb-field"><span>Why not?</span><input data-autofocus className="comb-input" onChange={(event) => setReason(event.target.value)} placeholder="It stays with the record" value={reason} /></label>
+          <label className="comb-field"><span>Why not?</span><input autoFocus className="comb-input" onChange={(event) => setReason(event.target.value)} placeholder="It stays with the record" value={reason} /></label>
           <div className="comb-actions"><button className="comb-button" data-danger data-small disabled={busy || !reason.trim()} type="submit">{pending ? "Say no" : "Take it back"}</button><button className="comb-button" data-small onClick={() => setRefusing(false)} type="button">Back</button></div>
         </form>
       ) : (
