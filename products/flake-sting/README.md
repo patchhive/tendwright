@@ -6,8 +6,8 @@ that both fail and pass on the same code, and turns that churn into a ranked
 queue of likely flaky problems so teams can focus on the unstable parts of
 their delivery pipeline.
 
-The canonical specialist frontend lives in `frontend/` and targets the
-in-process unified-backend route at `/api/products/flake-sting`.
+The web page lives in `frontend/` and, by default, calls the unified backend at
+`/api/products/flake-sting`.
 
 ## Documentation
 
@@ -75,7 +75,7 @@ VITE_API_URL=http://127.0.0.1:8060 npm run dev
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT for GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. |
 | `FLAKE_STING_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `FLAKE_STING_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `FLAKE_STING_SERVICE_TOKEN_HASH` | Service-token record for HiveCore or other PatchHive product callers, saved by `/auth/generate-service-token`. A hash set by hand only lets its token read runs. |
 | `FLAKE_STING_DB_PATH` | SQLite path for flaky scan history. |
 | `FLAKE_STING_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
@@ -88,7 +88,7 @@ it must be supplied on protected calls.
 ## Unified Backend
 
 FlakeSting's product engine is mounted in-process by
-`services/patchhive-backend`. The canonical UI defaults to:
+`services/patchhive-backend`. The page defaults to:
 
 ```text
 http://127.0.0.1:8100/api/products/flake-sting

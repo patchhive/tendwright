@@ -32,9 +32,9 @@ It is the read-only reconnaissance layer in PatchHive: a product that scans repo
 - rank repositories into a maintenance queue with explainable score drivers
 - save presets, schedules, trend history, and shareable reports
 
-## Canonical specialist UI
+## Web page
 
-The canonical frontend lives in `frontend/` and covers direct and discovery
+The web page lives in `frontend/` and covers direct and discovery
 scans, scheduled runs, presets, repository controls, history, trend/timeline
 evidence, reports, diagnostics, responsive behavior, and light/dark behavior.
 
@@ -75,14 +75,13 @@ VITE_API_URL=http://127.0.0.1:8010 npm run dev
 | --- | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | — | Suite-wide classic PAT for GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. |
 | `SIGNAL_API_KEY_HASH` | — | Optional pre-seeded app auth hash. The monorepo helper can set it for a stable suite password. |
-| `SIGNAL_SERVICE_TOKEN_HASH` | — | Optional service-token hash for HiveCore or other PatchHive service callers. |
+| `SIGNAL_SERVICE_TOKEN_HASH` | — | Service-token record for HiveCore or other PatchHive service callers, saved by `/auth/generate-service-token`. A hash set by hand only lets its token read runs. |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | — | Allows first-time key bootstrap from non-localhost clients. Keep unset for local use. |
 | `SIGNAL_DB_PATH` | `signal-hive.db` | SQLite path for scan history. |
 | `SIGNAL_PORT` | `8010` | Backend port for split local runs. |
-| `SIGNAL_MARKER_REPO_LIMIT` | `4` | Caps TODO/FIXME code-search scans to the top-ranked repos. |
 | `RUST_LOG` | `info` | Rust logging level. |
 
-SignalHive works best with a classic GitHub token. For public-only scanning, start with `Metadata: Read` and `Issues: Read`; add `Contents: Read` only if your setup needs GitHub-backed TODO or FIXME code-search reads.
+Use a classic token with `public_repo` for public repositories, or `repo` if private ones are in scope. That covers repositories, issues and code search. See [github-token-scopes.md](../../docs/github-token-scopes.md).
 
 To keep the same password across SignalHive, TrustGate, RepoReaper, and HiveCore, run `./scripts/set-suite-api-key.sh --stack first` from the monorepo root and restart the stack. For every PatchHive product, run `./scripts/set-suite-api-key.sh` with no extra flags. Once the hash is pre-seeded, logging in through a subdomain works normally without remote bootstrap.
 
@@ -96,7 +95,7 @@ It is the visibility-first entry point into the PatchHive suite. It does not ope
 
 ## HiveCore Fit
 
-SignalHive should be the first source of candidate work for the suite. HiveCore can surface SignalHive health, capabilities, run history, schedules, and discovered maintenance pressure, then later hand approved candidates to TrustGate or RepoReaper through explicit product contracts.
+SignalHive should be the first source of candidate work for the suite. HiveCore shows SignalHive's health, capabilities, runs and schedules, and can turn its findings into proposed RepoReaper work.
 
 ## Standalone Repository
 

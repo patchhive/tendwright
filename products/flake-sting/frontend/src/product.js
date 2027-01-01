@@ -27,7 +27,7 @@ export const config = {
     { key: "repo", label: "Repository", placeholder: "owner/repository", primary: true },
     { key: "branch", label: "Branch", placeholder: "All branches when blank", help: "Optional exact branch filter." },
     { key: "workflow_name", label: "Workflow", placeholder: "All workflows when blank", help: "Optional case-insensitive workflow-name match." },
-    { key: "lookback_runs", label: "Lookback runs", type: "number", min: 5, max: 40, help: "Inspect the newest 5–40 matching workflow runs." },
+    { key: "lookback_runs", label: "Lookback runs", type: "number", min: 5, max: 40, help: "Reads the newest 5 to 40 runs. The workflow filter is applied to those." },
   ],
   validate: (form) => {
     if (!/^[^/\s]+\/[^/\s]+$/.test(form.repo?.trim() || "")) return "Enter a repository in owner/name format before scanning Actions history.";
