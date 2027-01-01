@@ -137,6 +137,9 @@ function answer(path, query) {
   }
   const [, run] = inside.match(/^\/actions\/runs\/(\d+)\//) ?? [];
   if (run) return { total_count: 1, jobs: [job(Number(run))] };
+  if (inside === "/actions/workflows") {
+    return { total_count: 1, workflows: [{ id: 1, name: "ci", path: ".github/workflows/ci.yml", state: "active" }] };
+  }
   if (inside.startsWith("/actions/")) return { total_count: runs.length, workflow_runs: runs };
   if (/^\/issues\/\d+\/(comments|timeline)$/.test(inside)) return [];
   if (inside.endsWith("/check-runs")) {
@@ -156,6 +159,7 @@ function answer(path, query) {
     "": repository, "/issues": issues, "/pulls": (query.get("state") === "closed" ? mergedPulls : openPulls)
       .filter(item => !query.has("head") || query.get("head") === item.head.label),
     "/dependabot/alerts": [dependabotAlert], "/code-scanning/alerts": [codeAlert],
+    "/commits": [{ sha: headSha }],
     "/tags": [{ name: "v1.0.0", commit: { sha: "e".repeat(40) } }],
     "/releases": [{ id: 1, tag_name: "v1.0.0", name: "v1", draft: false, prerelease: false, html_url: "x",
       created_at: daysAgo(30), published_at: daysAgo(30), body: "notes" }],
@@ -226,7 +230,7 @@ createServer(async (request, response) => {
   const body = answer(decodeURIComponent(url.pathname), url.searchParams);
   if (body === undefined) return send(404, { message: "Not Found" });
   if (Number(url.searchParams.get("page") ?? 1) > 1) {
-    return send(200, Array.isArray(body) ? [] : { total_count: 0, items: [], workflow_runs: [], jobs: [], check_runs: [] });
+    return send(200, Array.isArray(body) ? [] : { total_count: 0, items: [], workflow_runs: [], workflows: [], jobs: [], check_runs: [] });
   }
   send(200, body);
 }).listen(80);

@@ -35,7 +35,7 @@ HiveCore push a release forward.
 
 - send a release-readiness check through `POST /check/github/release`
 - detect changelog/version/tag drift for a target branch, version, or tag
-- summarize CI and workflow health for the candidate branch
+- summarize CI and workflow health for the newest commit of the candidate branch
 - detect open release-blocker issues by configurable blocker labels
 - run common release-surface checks for manifests, Compose files, and CI/release workflows
 - record saved run history through `/history`, `/runs`, and `/runs/:id` for HiveCore
@@ -140,7 +140,7 @@ repository access public-only unless release readiness for private repos is expl
 - **Validation:** `repo` must match `owner/name` format. `workflow_run_limit` is clamped to 5–100. Empty `branch` falls back to the repository's `default_branch`.
 - **Partial failures are non-fatal.** If a GitHub API call fails, the check becomes a `warn` with the error in evidence, and the remaining checks complete normally.
 - **Changelog check** is `warn` (not `block`) when missing.
-- **Tag check** passes if no target tag is specified; if provided but not found, the check warns.
+- **Tag check** passes if the target tag doesn't exist yet, because the check runs before the release. Only a repository without any tags gets a `warn`.
 
 ## HiveCore Fit
 

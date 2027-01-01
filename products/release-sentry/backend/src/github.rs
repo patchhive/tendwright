@@ -9,8 +9,9 @@ pub use patchhive_github_data::models::{
     GitHubRepository as GitHubRepositoryDetail, GitHubTag,
 };
 pub use patchhive_github_data::{
-    decode_content, fetch_content_file as fetch_content_text, fetch_releases, fetch_repository,
-    fetch_tags,
+    decode_content, fetch_commit_runs, fetch_content_file as fetch_content_text,
+    fetch_newest_commit, fetch_releases, fetch_repository, fetch_runs_of_workflow, fetch_tags,
+    fetch_workflows,
 };
 
 pub async fn fetch_workflow_runs(
