@@ -73,8 +73,33 @@ resumes all work. A cell moves only while its product has a job running in this 
 repository selector narrows the numbers and lists to one repository. HiveCore keeps the
 newest six runs of each product, so such a number has a plus sign when there may be more.
 
-Approvals, runs, mandates and HiveCore's other sections are still the earlier deck, now at
-`/control/`. The sidebar opens each of them at its place.
+### The other sections
+
+HiveCore's other sections are one page at `/control/`, in the same frame as every product.
+Each has its own address, and links from before the rebuild still open the right place.
+
+| Section | Address | What it shows |
+|---|---|---|
+| Approvals | `#approvals` | Each action that waits for a yes, with its exact input. A yes works once |
+| Runs | `#runs`, `#heatmap` | The newest runs of every product, and at what hours runs start |
+| Suite runs | `#suite-runs` | A composer for several steps, a TOML field, and past suite runs |
+| Mandates | `#mandates` | Standing wishes, their limits, and what the conductor decided in each round |
+| Work ledger | `#ledger` | Each piece of work at its stop on the way from a finding to a fix |
+| Engagements | `#engagements` | What people wrote back, and the possible answers |
+| Incidents | `#incidents`, `#runbook-history` | Products whose newest run failed, and past checks |
+| Fleet | `#registry`, `#wiring`, `#capabilities`, `#drift`, `#tokens` | Health and speed, who needs whom, actions, contract drift and service tokens |
+| Controls | `#controls` | Pauses, shared limits, repository rules, pull request limits and health |
+| Setup | `#setup` | Five steps from nothing to a tested suite |
+| Change log | `#audit` | What the suite wrote down, every action sent, and what you did in this tab |
+
+`?run=<id>` opens one run and `?filter=` narrows the list. An address that the page does not
+understand is named on the page and is otherwise left out.
+
+Ctrl+K or `/` searches the pages, products and actions, and `?` lists the keyboard shortcuts.
+Saving the controls writes only the parts that changed. Inside Tendwright the setup marks the
+launcher, credentials, tokens and start as not needed, because every product is in the same
+program. HiveCore's own build, without Tendwright, asks for the suite key and keeps it in the
+page's memory until a reload.
 
 ## Core Workflow
 

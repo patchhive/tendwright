@@ -57,13 +57,3 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   }
   return fetch(`${API}${path}`, { ...init, headers });
 }
-
-/** Fetch and parse JSON, throwing with the server's message when it fails. */
-export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await apiFetch(path, init);
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(payload?.message ?? `HTTP ${response.status} from ${path}`);
-  }
-  return (await response.json()) as T;
-}

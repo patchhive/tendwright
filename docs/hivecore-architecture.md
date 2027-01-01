@@ -259,7 +259,7 @@ Runs are the *output* of a mandate. This is the difference between a suite that 
 orchestrated and a suite that runs itself.
 
 **Built as of 2026-08-02:** mandates live canonically in HiveCore SQLite and are managed through
-the operator API and v3 deck. Their lifecycle is `active | paused | archived | unknown`; edits use
+the operator API and the Mandates page. Their lifecycle is `active | paused | archived | unknown`; edits use
 an optimistic revision, and malformed stored lifecycle evidence is never treated as active.
 Requested autonomy is retained exactly, but the current effective ceiling is `propose`.
 
@@ -389,7 +389,7 @@ HiveCore composes; it never elevates.
 **Built** (`pipeline/suite_runs.rs`): ordered steps, per-step payloads, explicit target references,
 declarative TOML submission, and bounded result gates. Gates accept only `exists(path)` and simple
 comparisons against JSON/string literals; there is no arbitrary evaluator, and unresolved or
-malformed evidence fails the stage closed. The deck's Suite Runs panel exposes both the composer
+malformed evidence fails the stage closed. The Suite runs page exposes both the composer
 and TOML submission.
 
 Target references are explicit, never inferred. A step declares `targets = { from_step, path,

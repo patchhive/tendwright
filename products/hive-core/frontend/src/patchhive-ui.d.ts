@@ -119,6 +119,8 @@ declare module "@patchhivehq/ui" {
     header?: ReactNode;
     name: string;
     productKey: string;
+    icon?: Icon;
+    onSignOut?: () => void;
     sections?: { id: string; label: string; icon?: unknown; href?: string }[];
     suite?: SuiteRead;
   }): ReactNode;
@@ -133,6 +135,24 @@ declare module "@patchhivehq/ui" {
   export function EmptyNote(props: { children: ReactNode }): ReactNode;
   export function RepositoryPicker(props: { chosen: string; names: (string | null)[]; onChoose: (name: string) => void; onOther?: () => void }): ReactNode;
   export function SearchField(props: { label: string; onChange: (value: string) => void; value: string }): ReactNode;
+  export function PanelHead(props: { children?: ReactNode; note?: ReactNode; title: ReactNode }): ReactNode;
+  /** A value of null or undefined reads as unknown. */
+  export function Facts(props: { facts: [string, ReactNode][] }): ReactNode;
+  export function CopyButton(props: { content: string; label: string; onError?: (message: string) => void }): ReactNode;
+  export function OutsideLink(props: { children: ReactNode; href: string }): ReactNode;
+  export function MoreList<T>(props: { empty: ReactNode; first?: number; items: T[]; more?: number; noun: string; renderItem: (item: T) => ReactNode; resetKey?: string }): ReactNode;
+  type View = Record<string, string>;
+  export interface SavedViews { view: View; updateView: (key: string, value: string) => void; resetView: () => void; saveView: (name: string) => boolean; applyView: (name: string) => void; deleteView: (name: string) => void; savedViews: { name: string; view: View }[] }
+  export function useSavedDashboardViews(props: { storageKey: string; defaultView: View }): SavedViews;
+  export function ListControls(props: {
+    filters: { key: string; label: string; value: string; options: { value: string; label: string }[] }[];
+    onQuery: (query: string) => void;
+    onReset: () => void;
+    query: string;
+    searchLabel: string;
+    sortOptions: { value: string; label: string }[];
+    views: SavedViews;
+  }): ReactNode;
   export function Dialog(props: { children: ReactNode; onClose: () => void; title: string }): ReactNode;
   export function age(value: string): string;
 }

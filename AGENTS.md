@@ -898,6 +898,11 @@ Important env vars:
   audit passed and the obsolete versioned frontend trees were removed on 2026-08-03.
   Do not recreate `frontend-v2`, `frontend-v3`, or another migration tree; change
   and verify the canonical frontend directly.
+- The cockpit has two pages: the front page (`src/home/`) and every other section at `/control/`
+  (`src/control/`). Both use the shared parts of `@patchhivehq/ui` and the search, shortcuts,
+  notices and pause button in `src/shell/`. Old section addresses must keep working.
+- Inside Tendwright the front page signs people in with a session cookie. Only HiveCore's own
+  build asks for a key.
 - The HiveCore cockpit keeps the operator API key in browser memory only. Never persist it in
   `localStorage`, `sessionStorage`, cookies, or another browser-owned durable store;
   a page reload intentionally requires login again. Retain best-effort deletion of
