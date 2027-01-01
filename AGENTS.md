@@ -449,9 +449,9 @@ visual system around those exports. New shared product components belong in
 Rules:
 - Follow the Honeycomb design in `docs/specialist-ui-architecture.md` and the tokens in `packages/ui/src/styles.css`. Do not approximate it from screenshots or replace it with a static mockup.
 - Every specialist product remains an independent frontend, Docker image, API integration, and workflow. Share only the stable visual shell and primitives through `@patchhivehq/ui`.
-- Reuse `@patchhivehq/ui` progressive lists, saved dashboard views, filter/sort controls, and activity timelines across specialist products; products supply their own field and event mappings.
+- Reuse `@patchhivehq/ui` progressive lists (`MoreList`), saved dashboard views, and filter/sort controls (`ListControls`) across specialist products; products supply their own field and event mappings.
 - Share the components, keep each product's personality. Every specialist page needs a view that only that product could have. The list is in `docs/specialist-ui-architecture.md`.
-- Build specialist pages from `ProductPage`, `AppFrame` and the parts in `packages/ui/README.md`. `IntegratedProductApp` and the older dashboard parts stay only until VulnTriage is rebuilt.
+- Build specialist pages from `ProductPage`, `AppFrame` and the parts in `packages/ui/README.md`.
 - Reuse `SchedulePanel` from `@patchhivehq/ui` for products that
   expose the shared schedule contract. Products supply the current typed action
   payload and retain ownership of action-specific safety copy and execution.

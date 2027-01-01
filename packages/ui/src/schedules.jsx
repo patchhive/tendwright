@@ -1,5 +1,4 @@
-// Saved schedules of one action in the Honeycomb look. ProductScheduleManager draws the same
-// for the products that have not moved here yet.
+// Saved schedules of one action in the Honeycomb look.
 import { useCallback, useEffect, useState } from "react";
 import { Play, Plus, Trash2 } from "lucide-react";
 import { RunField } from "./form-fields.jsx";

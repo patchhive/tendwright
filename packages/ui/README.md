@@ -11,7 +11,7 @@ compatibility support, not a second visual system.
 Import the package and its shared stylesheet:
 
 ```jsx
-import { ProductHeader, ProductShell, Surface } from "@patchhivehq/ui";
+import { ProductLoginScreen, ProductPage } from "@patchhivehq/ui";
 import "@patchhivehq/ui/styles.css";
 ```
 
