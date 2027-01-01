@@ -17,7 +17,9 @@ const world = {
   // "lose": create the pull request, then fail the reply. "hang": create it and never reply.
   // "fail" and "drop": the same without creating it.
   onPull: "answer",
-  aiDelay: 0,
+  // No patch until the test sets this to false. A fixed delay can run out first: while one
+  // scenario starts or stops its containers, all the others stand still.
+  aiWaits: false,
   aiFails: false,
   closed: [], // the numbers of issues that someone has closed
   http: false, // the host name under which git works over the network
@@ -156,7 +158,7 @@ async function model({ messages }) {
   if (role.includes("code reviewer")) return { approved: true, confidence: 95, feedback: "good", improved_patch: null };
   if (role.includes("Fix the bug")) {
     requests.push("AI writes the patch");
-    await new Promise(done => setTimeout(done, world.aiDelay));
+    while (world.aiWaits) await new Promise(done => setTimeout(done, 50));
     if (world.fix === null) {
       const patch = "diff --git a/gone.txt b/gone.txt\n--- a/gone.txt\n+++ b/gone.txt\n@@ -1 +1 @@\n-one\n+two\n";
       return { explanation: "Correct a file that is not there", files_changed: ["gone.txt"], patch, confidence: 95 };
