@@ -66,7 +66,7 @@ Run history should record the policy result, not just the target:
 
 ```json
 {
-  "trigger_mode": "operator",
+  "trigger_type": "operator",
   "target_selection_mode": "direct",
   "target_repo": "owner/repo",
   "policy_result": "allowed | blocked | opt_out",
@@ -97,7 +97,7 @@ Minimum metadata:
 
 ```json
 {
-  "trigger_mode": "operator | schedule | webhook | orchestration",
+  "trigger_type": "operator | schedule | webhook | orchestration",
   "target_selection_mode": "direct | discovery",
   "target_repo": "owner/repo",
   "discovery_scope": "topic/language/org/schedule summary"

@@ -287,8 +287,8 @@ npm run dev
 | `SIGNAL_DB_POOL_SIZE` | — | SQLite connection pool size |
 | `SIGNAL_PORT` | `8010` | Backend HTTP port |
 | `SIGNAL_MARKER_REPO_LIMIT` | `4` | Max repos to run TODO/FIXME code search on per scan |
-| `SIGNAL_API_KEY_HASH` | — | Argon2 hash for API key auth (optional) |
-| `SIGNAL_SERVICE_TOKEN_HASH` | — | Argon2 hash for HiveCore service token (optional) |
+| `SIGNAL_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
+| `SIGNAL_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | — | Set to `true` to allow API key generation from non-localhost |
 | `RUST_LOG` | `info` | Logging level |
 

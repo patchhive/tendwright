@@ -308,10 +308,10 @@ All errors are wrapped in the `ApiEnvelope` format:
 | `HIVE_CORE_PORT` | `8100` | Backend HTTP port |
 | `HIVE_CORE_DB_PATH` | `hive-core.db` | SQLite database file path |
 | `HIVE_CORE_DB_POOL_SIZE` | — | SQLite connection pool size |
-| `HIVE_CORE_API_KEY_HASH` | — | Argon2 hash for API key auth (optional) |
+| `HIVE_CORE_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
 | `HIVE_CORE_GITHUB_WEBHOOK_SECRET` | — | HMAC secret for maintainer-engagement GitHub deliveries; `PATCHHIVE_GITHUB_WEBHOOK_SECRET` is the suite compatibility name |
 | `PATCHHIVE_GITHUB_BOT_LOGIN` | `BOT_GITHUB_USER` | GitHub identity whose own messages must not re-enter the engagement loop |
-| `HIVE_CORE_SERVICE_TOKEN_HASH` | — | Argon2 hash for HiveCore service token (optional) |
+| `HIVE_CORE_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
 | `HIVECORE_ENCRYPTION_KEY` | — | Encrypts saved downstream product service tokens and generated suite bootstrap authority at rest. Auto-migrates existing plaintext token rows on boot; keep this key stable |
 | `PATCHHIVE_LAUNCHER_URL` | — | Base URL for the local `patchhive-launcher` service that controls Docker start/stop |
 | `PATCHHIVE_SUITE_BOOTSTRAP_SECRET` | — | Optional externally managed bootstrap authority for automatic service-token provisioning/rotation. When absent, HiveCore generates and encrypts durable authority only if `HIVECORE_ENCRYPTION_KEY` is valid |

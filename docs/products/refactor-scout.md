@@ -150,8 +150,8 @@ All variables are loaded from environment (`.env` file via `dotenvy`, or system 
 | `REFACTOR_SCOUT_PORT` | No | `8090` | Backend HTTP listen port. |
 | `REFACTOR_SCOUT_ALLOWED_ROOTS` | No | Process working directory | Colon-separated filesystem root paths allowed for local scans. |
 | `REFACTOR_SCOUT_ALLOW_REMOTE_FS` | No | *(unset)* | Set to `true` to allow authenticated remote clients to trigger filesystem scans. |
-| `REFACTOR_SCOUT_API_KEY_HASH` | No | *(auto-generated)* | Pre-seeded API-key bcrypt hash. If unset, a key can be generated via `POST /auth/generate-key` on first run. |
-| `REFACTOR_SCOUT_SERVICE_TOKEN_HASH` | No | *(none)* | Pre-seeded service-token bcrypt hash for HiveCore or other PatchHive callers. |
+| `REFACTOR_SCOUT_API_KEY_HASH` | No | *(auto-generated)* | Pre-seeded SHA-256 hash, in hex, of the API key. If unset, a key can be generated via `POST /auth/generate-key` on first run. |
+| `REFACTOR_SCOUT_SERVICE_TOKEN_HASH` | No | *(none)* | Pre-seeded SHA-256 hash, in hex, of a service token for HiveCore or other PatchHive callers. |
 | `REFACTOR_SCOUT_CLONE_TIMEOUT_SECS` | No | `120` | Timeout (seconds) for temporary public GitHub clones. |
 | `REFACTOR_SCOUT_DB_POOL_SIZE` | No | *(core default)* | SQLite connection pool size. |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | No | *(unset)* | Allow first-time key bootstrap from non-localhost clients. |

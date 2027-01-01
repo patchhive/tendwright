@@ -91,11 +91,15 @@ Rate-limited responses should use HTTP `429`, the `rate_limited` code, and a `Re
 
 All long-running product operations should converge on the same lifecycle vocabulary:
 
+- `standby`
 - `queued`
 - `running`
 - `completed`
 - `failed`
 - `cancelled`
+- `held`
+- `skipped`
+- `unknown`
 
 Products may add phase detail inside metadata, but the top-level lifecycle should stay stable.
 
@@ -195,7 +199,7 @@ for patch-and-retest automation.
 ## Webhook / Async Callback Rules
 
 - Webhooks and scheduled jobs should create the same `run_id` style as manual runs.
-- Scheduled jobs should include trigger metadata such as `trigger: "schedule"`,
+- Scheduled jobs should include trigger metadata such as `trigger_type: "schedule"`,
   `schedule_id`, `schedule_name`, and the schedule owner product so HiveCore can
   trace them.
 - Product engines should use `patchhive_product_core::scheduling` for schedule
@@ -397,11 +401,14 @@ publish path ready.
       "description": "Discover maintenance signals.",
       "starts_run": true,
       "destructive": false,
+      "effect": { "kind": "writes_local_state" },
+      "approval": "automatic",
       "scheduleable": true,
       "operating_modes": {
         "triggers": ["operator", "schedule", "orchestration"],
         "target_selection": ["direct", "discovery"]
       },
+      "credential_requirements": ["github:repo:read", "github:issues:read", "github:code:read"],
       "required_scopes": ["actions:dispatch"]
     }
   ],

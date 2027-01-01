@@ -399,8 +399,8 @@ Scans for presence of common release files. Evaluated by pinging the GitHub Cont
 | `RELEASE_SENTRY_PORT` | `8120` | Backend HTTP port |
 | `RELEASE_SENTRY_DB_PATH` | `release-sentry.db` | SQLite database file path |
 | `RELEASE_SENTRY_DB_POOL_SIZE` | — | SQLite connection pool size |
-| `RELEASE_SENTRY_API_KEY_HASH` | — | Argon2 hash for API key auth (optional) |
-| `RELEASE_SENTRY_SERVICE_TOKEN_HASH` | — | Argon2 hash for HiveCore service token (optional) |
+| `RELEASE_SENTRY_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
+| `RELEASE_SENTRY_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | — | GitHub personal access token for API calls |
 | `PATCHHIVE_REPO_MEMORY_URL` | — | Optional RepoMemory base URL for promoted FailGuard evidence |
 | `PATCHHIVE_REPO_MEMORY_SERVICE_TOKEN` | — | Preferred scoped RepoMemory machine credential in standalone-network mode |

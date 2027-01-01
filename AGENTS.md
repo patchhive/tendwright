@@ -991,9 +991,9 @@ Important env vars:
   every product except RepoMemory reads its public list through
   `patchhive_product_core::opt_out_list`,
   and RepoReaper writes nothing to GitHub without a list from the last 24 hours.
-  The public website form and adoption by other future write-capable products
-  remain incomplete. See
-  `docs/hivecore-repository-safety-and-pr-budgets.md`.
+  The registry's `/opt-out` page is built. Hosting it, and adoption by other future
+  write-capable products, remain incomplete. See
+  `docs/hivecore-repository-safety-and-pr-budgets.md` and `docs/registry-hosting.md`.
 
 ## Git Conventions
 

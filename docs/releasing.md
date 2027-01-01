@@ -32,7 +32,8 @@ A release candidate such as `0.2.0-rc.1` gets only the first two. Every tag cove
    git push origin merge-keeper/v0.1.0
    ```
 
-   For the suite, use `tendwright/v0.1.0`.
+   For the suite, use `tendwright/v0.1.0`. `scripts/tag-release.sh <product>` pushes the same kind
+   of tag unless you add `--standalone-only`, so it starts an image release too.
 
 The workflow refuses a tag that does not match the code or is not on `main`. Then it:
 

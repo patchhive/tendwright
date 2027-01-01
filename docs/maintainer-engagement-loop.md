@@ -77,8 +77,10 @@ Queued responses are ordinary deduplicated work items:
 - `maintainer_follow_up` sends exact maintainer evidence to RepoReaper, which
   may update only a RepoReaper-owned, open, unmerged draft PR;
 - both require HiveCore's exact, single-use operator approval;
-- repository policy, the three-attempt cap, AI budget, tests, Smith review,
-  TrustGate, and run evidence remain in force;
+- repository policy, the three-attempt cap, AI budget, Smith review, TrustGate,
+  and run evidence remain in force;
+- tests run, but a failure does not stop the commit. RepoReaper pushes it to the
+  draft and says in its comment that validation failed;
 - a paused engagement cannot dispatch either action.
 
 RepoReaper's standalone signed webhook uses the same intent policy. It
