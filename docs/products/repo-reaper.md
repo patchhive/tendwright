@@ -5,7 +5,7 @@
 | Attribute | Value |
 |-----------|-------|
 | **Product Role** | Outbound autonomous contribution — find, fix, validate, and open PRs |
-| **Status** | Unified-backend engine and canonical specialist frontend promoted |
+| **Status** | Active development. Runs inside Tendwright's unified backend or alone |
 | **Standalone Repository** | [`patchhive/reporeaper`](https://github.com/patchhive/reporeaper) (mirror of this directory) |
 | **Local Port** | `8000` |
 
@@ -38,8 +38,8 @@ Standalone mode retains `REAPER_DB_PATH` and the historical
 preserved RepoReaper database with `--only repo-reaper`; the import is
 idempotent and records its source tables in the consolidation manifest.
 
-Integration does not broaden authority. RepoReaper still uses only
-`REPO_REAPER_GITHUB_TOKEN_RW` for GitHub writes, requires the existing
+Integration does not broaden authority. For GitHub writes, RepoReaper uses only
+`REPO_REAPER_GITHUB_TOKEN_RW`, or the bot token saved on its Reaper agent. It requires the existing
 repository policy and approval checks, consumes suite PR budgets, and permits a
 non-draft autonomous PR only after validation reports `passed`. Startup owns
 one restored agent team, worker semaphore, PR monitor, and schedule loop for the
@@ -79,10 +79,10 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
 
 ### Phase 3 — Fix (Reaper / Judge / Smith / Gatekeeper)
 - For each issue, concurrently (limited by a semaphore of `concurrency`):
-  1. **Fork** the upstream repo via GitHub API, and bring an existing fork up to date. The attempt stops if that fails, or if the fork's default branch has commits of its own
-  2. **Clone** (depth=10) with the bot token, read from the environment by a helper of its own, and no ambient Git credential helper
-  3. **Branch** (`reaper/issue-{N}`)
-  4. **Comment** on the issue announcing the hunt, or update the comment from an earlier one
+  1. **Comment** on the issue announcing the hunt, or update the comment from an earlier one
+  2. **Fork** the upstream repo via GitHub API, and bring an existing fork up to date. The attempt stops if that fails, or if the fork's default branch has commits of its own
+  3. **Clone** (depth=10) with the bot token from an inline Git credential helper. Git uses no other helper of the machine
+  4. **Branch** (`reaper/issue-{N}`)
   5. **Judge** selects relevant files by analysing the repo structure
   6. **Reaper** generates a unified diff patch via AI
   7. **Self-heal**: if `git apply --check` fails, the Reaper retries with the error context
@@ -92,8 +92,8 @@ See [Shared Squad architecture](../shared-squad-architecture.md).
 
 ### Phase 4 — Finalize
 - Records the run summary: total fixed, attempted, cost
-- Emits `phase: done`
-- Resets `runActive` flag
+- Emits `phase` with the run's status, then `done`
+- Releases the active run, so that another can start
 
 ### Example Run Request
 
@@ -148,6 +148,8 @@ Run endpoints (`/run`, `/dry-run`) return `text/event-stream` with these event t
 | `issue_confidence` | `{"id":...,"confidence":...}` | Fix |
 | `issue_result` | `{"id":...,"status":"fixed\|skipped\|rejected\|error","pr":{...}}` | Fix |
 | `cost_update` | `{"run_cost":...,"lifetime_cost":...}` | Fix |
+| `capacity` | `{"status":"waiting","message":"..."}`. All process-wide workers are busy, so the issue waits | Fix |
+| `dry_run_report` | `{"report":{...}}`, the Scout's report | Dry run |
 | `error` | `{"msg":"..."}` | Any |
 | `run_started` | `{"run_id":"...","settings":{...}}`, the settings that the run keeps to its end | Start |
 | `failguard_lesson` | `{"issue":{...},"candidate_id":"...","title":"...","lesson":"...","status":"...","message":"..."}` | Smith rejection, with RepoMemory connected |
@@ -173,7 +175,8 @@ A second run with the same id does not start.
 | `refused` | The run never started because something is missing. It has no `run_id` |
 | `busy` | Another run is going on. It has no `run_id` |
 
-`retry` is `true` when the same request may work later.
+`retry` is `true` when the same request may work later. `done` leaves it out after a run that tried
+to fix issues.
 
 `POST /runs/{run_id}/stop` stops the run that is going on. It answers 202 at once. The run then
 ends after the step it is in: no new issue starts, no further AI call is made, and nothing more is
@@ -205,13 +208,16 @@ branch from its fork and frees the slot. Until GitHub answers, the slot stays ta
 | `target_issue` | number | none | Work on this issue of `target_repo` and no other, whatever its labels. HiveCore sets it for approved work. |
 | `search_query` | string | `""` | Optional GitHub repository-search override. Blank uses `stars:>{min_stars} is:public archived:false language:{language}`. |
 | `language` | string | `"python"` | Programming language filter |
-| `min_stars` | u32 | `100` | Minimum repo stars |
-| `max_repos` | u32 | `10` | Maximum repositories represented in the run. Discovery may inspect more search results, within a hard bound, to fill this scope. |
-| `max_issues` | u32 | `5` | Max issues to process |
+| `min_stars` | u32 | `50` | Minimum repo stars |
+| `max_repos` | usize | `10` | Maximum repositories represented in the run (1-100). Discovery may inspect more search results, within a hard bound, to fill this scope. |
+| `max_issues` | usize | `10` | Max issues to process (1-100) |
+| `min_fixability_score` | i64 | `60` | Lowest Scout score (0-100) that a mission may work on. Issues below it are `held` |
 | `labels` | string[] | `["bug"]` | GitHub issue labels to filter by |
-| `concurrency` | u32 | `3` | Max concurrent fix jobs |
-| `retry_count` | u32 | `2` | Patch/test retry attempts per issue |
-| `cost_budget_usd` | f64 | `0.0` | Run cost cap (0 = the configured one). HiveCore sets it to what a mandate reserved for the run. |
+| `concurrency` | usize | `3` | Max concurrent fix jobs (1-32) |
+| `retry_count` | usize | `3` | Patch/test retry attempts per issue (0-10) |
+| `cost_budget_usd` | f64 | `0.0` | Run cost cap. `0` uses `COST_BUDGET_USD`, and a larger value than that is lowered to it. HiveCore sets it to what a mandate reserved for the run |
+| `target_selection_mode` | string | none | `direct` or `discovery`. Without it, `target_repo` decides |
+| `hivecore_mandate_id` | string | none | The mandate that this run belongs to. HiveCore sets it |
 
 ### Repo Filters (via API)
 
@@ -233,8 +239,8 @@ Both modes honor allowlist, denylist, and opt-out controls. A malformed `target_
 Run history keeps these modes visible:
 
 - Dry Stalk creates a saved `dry_run=true` run with candidate and Scout-report evidence.
-- The Dry Stalk tab shows recent no-write previews and can reload their saved candidate queue.
-- The Run History tab is reserved for guarded, write-capable hunts.
+- The Dry Stalk section shows the newest one, or the one opened from History.
+- History lists missions and Dry Stalks. Its Kind filter separates them.
 - Saved runs expose `run_style` as `targeted` or `autonomous`.
 - Targeted runs expose `target_repo`.
 
@@ -245,7 +251,7 @@ Run history keeps these modes visible:
 - **Pull requests** opened on target repos with full attribution:
   - Commit message: `fix: {title} (closes #{N})`
   - PR body includes: Reaper confidence, fixability score, files changed, test results, agent attribution, and `Closes #{N}`
-  - Draft PR if tests fail, full PR if tests pass
+  - Full PR only if tests pass. Draft PR if they fail, are disabled (the default), or could not run
 - **Run history** persisted in SQLite
 - **Rejected patches** stored with Smith feedback for later review
 - **SSE stream** for real-time UI updates
@@ -255,14 +261,14 @@ Run history keeps these modes visible:
 ## Safety Boundary
 
 - **Auth-gated**: API key (`rr-...`) required for all endpoints except `/health`, `/auth/*`, `/startup/checks`, `/capabilities`, and `/webhook/github`
-- **Bootstrap**: key generation is localhost-only
+- **Bootstrap**: the first key can be made only from the same machine. In Docker every caller looks remote, so set `REAPER_API_KEY_HASH` before the first start, as [Local Development](#local-development) shows. `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP=true` lifts the limit for everyone who can reach the port
 - **Tests opt-in**: untrusted test execution is disabled by default (`REAPER_ENABLE_UNTRUSTED_TESTS` must be `true`); a repository trusted by configured HiveCore policy may enter the Docker sandbox without that global opt-in
 - **Sandboxed execution**: Docker sandbox with `--network none`, `--cap-drop ALL`, `--pids-limit 256`, `--memory 2g`, `--cpus 2`
-- **Host execution**: requires two env vars (`REAPER_ENABLE_UNTRUSTED_TESTS=true` + `REAPER_ALLOW_HOST_TESTS=true`)
+- **Host execution**: requires `REAPER_TEST_SANDBOX=host` and `REAPER_ALLOW_HOST_TESTS=true`, and for a repository that HiveCore does not trust also `REAPER_ENABLE_UNTRUSTED_TESTS=true`
 - **Test timeout**: configurable via `REAPER_TEST_TIMEOUT_SECONDS` (default: 600s)
 - **Cost budget**: `COST_BUDGET_USD` is the hard AI-spend ceiling per run (0 = uncapped, with a warning). A request may choose a smaller `cost_budget_usd`, but cannot raise the configured ceiling. Model calls reserve estimated capacity atomically before dispatch, including concurrent and failed work. A call that fails keeps its reservation. A Dry Stalk and a follow-up on a pull request keep to the same budget, and their cost is saved. `$5` means 5. Any other text that is no amount is refused when it is saved, and a run refuses to start with it. The amounts are estimates, except where the provider reports the charge.
 - **Concurrency limiting**: Semaphore-based; configurable per run
-- **Only one run at a time**: `runActive` atomic flag prevents concurrent hunts
+- **Only one run at a time**: missions, Dry Stalks, schedules and webhook fixes share one claim (`active_run` in `/health`)
 - **Suite policy and PR capacity**: when `PATCHHIVE_HIVECORE_URL` is configured, RepoReaper fails closed on unavailable repository policy, atomically rechecks per-owner open-PR/cooldown limits, reserves both its product slot and suite-wide slot immediately before PR creation, and releases capacity on failed creation or observed PR closure/merge. Mandate runs use their canonical limits; direct and scheduled runs use conservative defaults.
 - **Release review**: every generated diff needs an explicit `safe` recommendation immediately before publication. A configured TrustGate gives it, and if TrustGate is unreachable or answers anything else, the attempt is held. Without a TrustGate, RepoReaper runs the same engine itself, with rules saved through `/review-rules`. It keeps each review, and passes RepoMemory's lessons in when RepoMemory is configured.
 - **Readiness before spending**: a run, a scheduled run, a new-issue webhook and a follow-up first prove that a patch could be published: the review works, GitHub accepts the write token, `BOT_GITHUB_EMAIL` is set and a Judge, a Reaper and a Smith exist. If not, no AI is asked and no comment or fork appears. The review is proven again before each patch is paid for, so a TrustGate or RepoMemory that stops during a run leaves the remaining issues held (`review_unavailable`).
@@ -301,16 +307,16 @@ docker compose up --build
 Backend: `http://localhost:8000`
 Frontend: `http://localhost:5173`
 
-### Canonical specialist frontend
+Tests do not run in this setup. The backend's container has no Docker client, so validation reports
+`skipped` and every pull request opens as a draft. Run the backend from source to use the Docker
+sandbox.
 
-The canonical frontend lives at `products/repo-reaper/frontend/` and passed
-final operator acceptance on 2026-07-25.
+### The page
 
-Product workflows preserved in the canonical frontend:
+The page lives at `products/repo-reaper/frontend/`. Its workflows:
 
-- Checks can recruit a starter team and edit the backend's current in-memory
-  agent team through `/agents`.
-- Checks includes provider defaults for the active team, so custom
+- Squad can recruit a starter team and edit the agent team through `/agents`.
+- Squad includes provider defaults for the active team, so custom
   OpenAI-compatible base URLs, provider keys, and optional bot overrides can be
   entered once and applied to every agent instead of pasted into each role.
 - Provider defaults can pull the current model list through RepoReaper's
@@ -319,7 +325,8 @@ Product workflows preserved in the canonical frontend:
   obvious non-text models such as embeddings, rerankers, STT/TTS/audio,
   image/video, moderation, and provider utility entries from noisy catalogs.
   Free provider models remain visible by default, and RepoReaper can narrow
-  the picker to free-marked model IDs when the operator enables Free only.
+  the picker to free-marked model IDs when the operator enables **Only free
+  models**.
 - **Codex (ChatGPT subscription)** is a distinct Squad provider. Its discovery
   path requires positively authenticated Codex evidence from
   `@patchhive/ai-local`, returns only Codex-owned gateway models, and pins model
@@ -329,8 +336,9 @@ Product workflows preserved in the canonical frontend:
 - Provider defaults can also test the selected model through
   `/models/:provider/test`, which sends a tiny prompt through RepoReaper's real
   provider runtime and reports auth, rate limit, timeout, or provider errors.
-- Mission Deck and Dry Stalk are gated until an agent team exists, so the UI no
-  longer lets a run fail with a bare `No agents configured` backend error.
+- Mission control is blocked until the squad has all five roles, and Dry Stalk
+  until it has a Scout, so a run does not fail with a bare `No agents configured`
+  backend error.
 - RepoReaper persists the active team and saved team presets in SQLite. The
   preset lifecycle is save, activate/load, and delete.
   Per-agent API keys and bot token overrides are encrypted at rest when
@@ -342,7 +350,7 @@ Product workflows preserved in the canonical frontend:
   issue scoring and dry-run analysis use the AI agent pipeline.
 
 The Squad surface covers role editing, provider defaults, live model
-discovery and testing, Agent-ready and Free filters, encrypted credential
+discovery and testing, the two model filters, encrypted credential
 posture, cooldown clearing, and the complete preset lifecycle.
 
 ### Specialist workflow and safety matrix
@@ -366,9 +374,9 @@ any run is going on, whoever started it, shows that run from its first event. Th
 selector in the top bar narrows History and Pull requests. Intake is part of Mission control and
 Dry Stalk, so there is no Sources section.
 
-RepoReaper's Squad picker enables **Agent-ready only** by default. It uses
+RepoReaper's Squad picker enables **Only models that suit agents** by default. It uses
 provider capability metadata when available and remains independent from the
-optional **Free only** price filter. Manual model entry always remains usable
+optional **Only free models** price filter. Manual model entry always remains usable
 as an explicit operator override.
 
 An issue has one score, which the Scout gives it before anything else and which
@@ -381,7 +389,7 @@ the AI wrote a second score, with the scores of the queue.
 Dry Stalk validates Scout summaries against a typed report contract. A malformed
 or truncated response gets one bounded repair request; if that also fails, the
 run retains its scored candidate evidence but finishes `partial` instead of
-claiming a complete analysis. The v3 UI renders a valid report as a human
+claiming a complete analysis. The page renders a valid report as a human
 assessment with recommendation, success band, risk, top candidate, and shortlist;
 raw JSON remains collapsed troubleshooting evidence, while copied Markdown uses
 the human-readable structure. Dry Stalk history uses candidate and score-threshold
@@ -425,7 +433,7 @@ Scheduling is a safety contract, not only a UI feature:
 - schedules persist `direct` or `discovery`; an empty target never silently
   changes a direct schedule into broad discovery;
 - `dry_run` schedules remain no-write and may run automatically within the
-  configured evidence and cost bounds. Their UI and persisted payload omit
+  configured evidence and cost bounds. Their UI omits
   patch-worker concurrency because Dry Stalk never starts a fix wave;
 - `run` schedules are a distinct write-capable action. Enabling one is an
   explicit recurring operator authorization, but every execution still passes
@@ -433,10 +441,11 @@ Scheduling is a safety contract, not only a UI feature:
   and GitHub-write gates;
 - due-work claiming, last-run status, and run-now use the shared
   `patchhive_product_core::scheduling` lifecycle;
-- one active RepoReaper operation owns the engine at a time, regardless of
-  whether it was triggered by the operator, a schedule, a webhook, or HiveCore.
+- one mission, Dry Stalk or webhook fix runs at a time, whether the operator, a
+  schedule, a webhook or HiveCore started it. An approved maintainer follow-up
+  is separate and may run beside it.
 
-RepoReaper polish backlog after the first live sandbox PR tests:
+RepoReaper backlog:
 
 - Add links from attempts to the GitHub issue status comments and PR comments
   RepoReaper posted. The current UI links to the issue and PR, but does not
@@ -450,10 +459,6 @@ RepoReaper polish backlog after the first live sandbox PR tests:
   but future write-capable products need the same distinction between
   untrusted-disabled, sandboxed-passed, sandboxed-failed, and host-approved test
   execution.
-- Add HiveCore's scoped, single-use approval records before it dispatches
-  RepoReaper's approval-required write action. Operator-started missions and
-  explicitly enabled write schedules remain RepoReaper-owned authorization;
-  HiveCore correctly refuses the write action until that suite flow exists.
 
 ### Split Backend + Frontend
 
@@ -473,21 +478,22 @@ VITE_API_URL=http://127.0.0.1:8000 npm run dev
 
 ```bash
 # Required
-REPO_REAPER_GITHUB_TOKEN_RW=ghp_...           # Classic PAT: Metadata(ro), Contents(rw), Issues(rw), Pull requests(rw)
+REPO_REAPER_GITHUB_TOKEN_RW=ghp_...           # Classic PAT: public_repo, or repo for private repositories. Add workflow if workflow files may change
 BOT_GITHUB_USER=patchhive-bot
 
-# Git identity
+# Email address on the bot's commits, also required
 BOT_GITHUB_EMAIL=bot@patchhive.dev
 
 # AI — choose one of:
 PROVIDER_API_KEY=sk-...             # Direct provider key (global fallback)
 PATCHHIVE_AI_URL=http://...         # OpenAI-compatible local gateway (e.g. @patchhive/ai-local)
+PATCHHIVE_AI_GATEWAY_API_KEY=...   # Required with PATCHHIVE_AI_URL. `npm run configure:ai-local` writes both into the root .env
 OLLAMA_BASE_URL=http://localhost:11434
 
 # Optional
 COST_BUDGET_USD=0.50                # Run cost cap
 MIN_REVIEW_CONFIDENCE=40            # Minimum Smith confidence (0–100)
-RETRY_COUNT=2                       # Patch retry attempts
+RETRY_COUNT=3                       # Retries for a fix that a webhook starts
 WEBHOOK_SECRET=whsec_...            # GitHub webhook secret for watch-mode
 REAPER_API_KEY_HASH=...             # Pre-seeded auth hash
 REAPER_SERVICE_TOKEN_HASH=...       # Service-token hash for HiveCore
@@ -521,41 +527,55 @@ PATCHHIVE_TRUST_GATE_SERVICE_TOKEN=...
 | `BOT_GITHUB_EMAIL` | ✅ | — | Email address on the bot's commits |
 | `PROVIDER_API_KEY` | ❌ | — | Fallback AI provider API key |
 | `PATCHHIVE_AI_URL` | ❌ | — | OpenAI-compatible local AI gateway |
-| `PATCHHIVE_AI_GATEWAY_API_KEY` | ❌ | — | Shared bearer for authenticated calls to the local AI gateway; not a provider credential |
+| `PATCHHIVE_AI_GATEWAY_API_KEY` | With `PATCHHIVE_AI_URL` | — | Shared bearer for authenticated calls to the local AI gateway; not a provider credential |
 | `OLLAMA_BASE_URL` | ❌ | `http://localhost:11434` | Ollama endpoint |
 | `ANTHROPIC_API_KEY` | ❌ | — | Provider-specific API key |
 | `OPENAI_API_KEY` | ❌ | — | Provider-specific API key |
-| `GEMINI_API_KEY` | ❌ | — | Provider-specific API key |
+| `OPENAI_BASE_URL` / `GROQ_BASE_URL` | ❌ | The provider's own address | Another address for that provider. `PATCHHIVE_AI_URL` wins over `OPENAI_BASE_URL` |
+| `GEMINI_API_KEY` | ❌ | — | Provider-specific API key. Falls back to `GOOGLE_API_KEY` |
 | `GROQ_API_KEY` | ❌ | — | Provider-specific API key |
 | `OPENROUTER_API_KEY` | ❌ | — | OpenRouter API key |
 | `OPENROUTER_BASE_URL` | ❌ | `https://openrouter.ai/api/v1` | Optional OpenRouter-compatible endpoint override |
-| `CUSTOM_AI_API_KEY` | ❌ | — | Provider-specific API key |
+| `CUSTOM_AI_API_KEY` | ❌ | — | Key for the `custom` provider. Falls back to `OPENAI_API_KEY`, then `PROVIDER_API_KEY` |
 | `CUSTOM_AI_BASE_URL` | ❌ | — | Provider-specific base URL. A saved key is sent only to its provider's configured or default address, so set this to use `CUSTOM_AI_API_KEY`; otherwise enter a key on the agent |
 | `COST_BUDGET_USD` | ❌ | `0` (uncapped) | Per-run AI cost cap |
 | `MIN_REVIEW_CONFIDENCE` | ❌ | `40` | Min Smith confidence to proceed |
-| `RETRY_COUNT` | ❌ | `2` | Patch/test retries per issue |
-| `REAPER_MAX_ACTIVE_WORKERS` | ❌ | `3` | Process-wide cap shared by manual, scheduled, webhook, patch, and test workers |
+| `RETRY_COUNT` | ❌ | `3` | Patch/test retries for a fix that a webhook starts. Other runs use the `retry_count` of their request |
+| `REAPER_MAX_ACTIVE_WORKERS` | ❌ | `3` | Process-wide cap shared by manual, scheduled, webhook, patch, and test workers (1-128). Maintainer follow-ups do not count |
+| `REAPER_MAX_PUBLISH_FILES` | ❌ | `100` | A patch that touches more files is not published |
+| `REAPER_MAX_PUBLISH_DIFF_BYTES` | ❌ | `1000000` | A larger diff is not published |
 | `REAPER_MAX_OPEN_PRS_PER_OWNER` | ❌ | `3` | Open pull requests per repository owner when HiveCore is not set up |
 | `WEBHOOK_SECRET` | ❌ | — | GitHub webhook secret |
 | `PATCHHIVE_OPT_OUT_LIST` | ❌ | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. RepoReaper then writes only to repositories that its GitHub account administers. Shown as a warning in the startup checks |
-| `REAPER_API_KEY_HASH` | ❌ | — | Pre-seeded auth hash (else UI generates) |
+| `PATCHHIVE_OPT_OUT_FEED_URL` / `PATCHHIVE_OPT_OUT_SYNC_KEY` | ❌ | The PatchHive registry | Read the opt-out list from this address instead, and the key for it |
+| `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | ❌ | `300` | How often the list is read (30-3600) |
+| `REAPER_API_KEY_HASH` | In Docker | — | Pre-seeded auth hash. From source, the page can make the first key instead |
 | `REAPER_SERVICE_TOKEN_HASH` | ❌ | — | Service-token hash for HiveCore |
 | `REAPER_ENCRYPTION_KEY` | ❌ | — | Encrypt active-team API keys and bot token overrides in SQLite |
 | `PATCHHIVE_ENCRYPTION_KEY` | ❌ | — | Suite-wide fallback encryption key used when `REAPER_ENCRYPTION_KEY` is unset |
-| `REAPER_DB_POOL_SIZE` | ❌ | Worker cap + 4 | SQLite connection pool size. A smaller pool makes saves wait, up to 10 seconds. After that the log says what was lost |
-| `REAPER_DB_PATH` | ❌ | `./reaper.db` | SQLite database path |
+| `REAPER_DB_POOL_SIZE` | ❌ | Worker cap + 4, or `PATCHHIVE_DB_POOL_SIZE` if that is larger | SQLite connection pool size. A smaller pool makes saves wait, up to 10 seconds. After that the log says what was lost |
+| `REAPER_DB_PATH` | ❌ | `repo-reaper.db` in the working folder | SQLite database path. `PATCHHIVE_DB_PATH` wins over it |
 | `REAPER_WORK_DIR` | ❌ | `/tmp/repo-reaper` | Clone workspace |
 | `REAPER_PORT` | ❌ | `8000` | HTTP listen port |
-| `REAPER_ENABLE_UNTRUSTED_TESTS` | ❌ | `false` | Enable test execution |
-| `REAPER_TEST_SANDBOX` | ❌ | `docker` | Test sandbox mode |
-| `REAPER_ALLOW_HOST_TESTS` | ❌ | `false` | Allow host test execution |
+| `REAPER_ENABLE_UNTRUSTED_TESTS` | ❌ | `false` | Run the tests of every repository, not only of those trusted in HiveCore |
+| `REAPER_TEST_SANDBOX` | ❌ | `docker` | Test sandbox mode, `docker` or `host` |
+| `REAPER_ALLOW_HOST_TESTS` | ❌ | `false` | Allow host test execution when `REAPER_TEST_SANDBOX=host` |
 | `REAPER_TEST_TIMEOUT_SECONDS` | ❌ | `600` | Test timeout |
+| `PATCHHIVE_HIVECORE_URL` | ❌ | — | HiveCore's address, `http://localhost:8100/api/products/hive-core` in the unified backend. Turns on its repository policy and pull request budgets. While it does not answer, RepoReaper starts no fix |
+| `PATCHHIVE_HIVECORE_SERVICE_TOKEN` | ❌ | — | Preferred HiveCore machine credential |
+| `PATCHHIVE_HIVECORE_API_KEY` | ❌ | — | Compatibility operator-key alternative |
+| `PATCHHIVE_SUITE_BOOTSTRAP_SECRET` | ❌ | — | Lets HiveCore make or rotate the service token |
 | `PATCHHIVE_REPO_MEMORY_URL` | ❌ | — | RepoMemory API endpoint |
 | `PATCHHIVE_REPO_MEMORY_SERVICE_TOKEN` | ❌ | — | Preferred scoped RepoMemory machine credential in standalone-network mode |
 | `PATCHHIVE_REPO_MEMORY_API_KEY` | ❌ | — | Compatibility RepoMemory operator API key |
-| `PATCHHIVE_TRUST_GATE_URL` | ❌ | — | Unified-suite TrustGate URL when `PATCHHIVE_SUITE_BASE_URL` is unavailable |
+| `PATCHHIVE_TRUST_GATE_URL` | ❌ | — | TrustGate address for a RepoReaper that runs alone. Without it, RepoReaper reviews patches itself. The unified backend connects its own TrustGate |
 | `PATCHHIVE_TRUST_GATE_SERVICE_TOKEN` | If TrustGate auth is enabled | — | Scoped TrustGate machine credential |
 | `PATCHHIVE_TRUST_GATE_API_KEY` | ❌ | — | Compatibility operator-key alternative to the service token |
+
+Settings that every backend reads, such as `PATCHHIVE_ENV_FILE`, `PATCHHIVE_CORS_ORIGINS`,
+`PATCHHIVE_TRUST_PROXY`, the rate limits and `RUST_LOG`, are in the
+[configuration standards](../CONFIGURATION_STANDARDS.md#shared--suite-level-variables). A RepoReaper
+that runs alone listens on `0.0.0.0` unless `PATCHHIVE_BIND_ADDR` names another address.
 
 Generate `REAPER_ENCRYPTION_KEY` or `PATCHHIVE_ENCRYPTION_KEY` with
 `openssl rand -hex 32`. Startup checks reject short values and obvious
@@ -570,7 +590,8 @@ remain readable.
 
 ```
 backend/src/
-├── main.rs                  # Entry point, router, auth endpoints, health
+├── main.rs                  # Starts the standalone program
+├── lib.rs                   # Router, auth endpoints, health, capabilities, background loops
 ├── pipeline.rs              # Run orchestration: discover, execute_run, run_fix_wave, dry_run
 ├── db.rs                    # SQLite persistence (runs, issue_attempts, pr_tracking, etc.)
 ├── github.rs                # GitHub API client (search, issues, forks, PRs, webhooks)
@@ -578,12 +599,20 @@ backend/src/
 ├── agents.rs                # AI agent coordination (score, select_files, generate_patch, smith, retry)
 ├── ai_local.rs              # PatchHive AI local gateway client
 ├── active_run.rs            # The one run that is going on: claim, stop, and follow
+├── ending.rs                # How a run ended, for `done` and for callers that ask later
+├── failed_issues.rs         # Issues that failed in the last 7 days
+├── pr_limit.rs              # Open pull requests per owner, without HiveCore
+├── provider_keys.rs         # Saved AI keys, and the address each may be sent to
+├── readiness.rs             # Can a patch be published? Asked before any AI call
+├── recovery.rs              # Lost pull requests and interrupted runs
+├── review.rs                # Release review, by TrustGate or built in
 ├── startup.rs               # Config validation and health checks
 ├── state.rs                 # AppState, AgentConfig, AgentStats types
 ├── fix_worker.rs            # Fix worker module (re-exports)
 ├── fix_worker/
 │   ├── orchestrate.rs       # fix_one — per-issue orchestrator
 │   ├── context.rs           # Clone, code selection, enriched context loading
+│   ├── follow_up.rs         # Follow-ups on RepoReaper's own pull requests
 │   ├── memory.rs            # RepoMemory context building, FailGuard candidate submission
 │   ├── patch.rs             # Patch self-heal, PR publishing
 │   ├── sse.rs               # SSE event helpers (alog, astatus, sse_ev)
@@ -591,8 +620,10 @@ backend/src/
 └── routes/
     ├── mod.rs               # Route re-exports
     ├── config.rs            # /config, /agents, /presets, /repo-lists, /cooldowns, /watch-mode
+    ├── engagement.rs        # /maintainer-engagements/*
     ├── history.rs           # /history, /runs, /diff, /leaderboard, /rejected, /pr-tracking
-    └── webhook.rs           # /webhook/github, /schedules
+    ├── review_rules.rs      # /review-rules, /release-reviews
+    └── webhook.rs           # /webhook/github, /schedules, /automation/*
 ```
 
 ### Dependencies
@@ -601,15 +632,16 @@ backend/src/
 |---------|---------|
 | `axum` | HTTP server & router |
 | `tokio` | Async runtime, mpsc channels, semaphore |
+| `tokio-stream` / `futures` | Event streams |
 | `rusqlite` | SQLite database |
 | `reqwest` | HTTP client for GitHub API & AI providers |
 | `serde` / `serde_json` | Serialization |
-| `patchhive_product_core` | Shared PatchHive primitives (auth, startup, rate-limit, RepoMemory client) |
-| `patchhive_github_pr` | GitHub token resolution, webhook signature verification |
+| `patchhive_product_core` | Shared PatchHive primitives (auth, settings files, startup, rate-limit, RepoMemory client) |
+| `patchhive_github_pr` | Pull request client, webhook signature verification |
+| `patchhive_trust_gate_engine` | The built-in release review |
 | `chrono` / `uuid` | Timestamps, IDs |
 | `tracing` / `tracing-subscriber` | Structured logging |
-| `dotenvy` | `.env` file loading |
-| `once_cell` | Static startup checks |
+| `once_cell` | Shared state, such as the database pool |
 | `anyhow` | Error handling |
 
 ### Agent Model
@@ -626,7 +658,7 @@ Agents are configured via the `/agents` API endpoint. Each agent has:
 - `id` (auto-generated UUID8 if empty)
 - `name` (human-readable)
 - `role` (one of the five above)
-- `provider` (anthropic, openai, gemini, groq, openrouter, custom, ollama)
+- `provider` (anthropic, openai, codex, gemini, groq, openrouter, custom, ollama)
 - `model` (specific model name)
 - `base_url`, `api_key`, `bot_token`, `bot_user` (per-agent overrides)
 - `status` (idle/working)
@@ -638,14 +670,17 @@ Agents are configured via the `/agents` API endpoint. Each agent has:
 |----------|---------------------|-------------------|
 | **Anthropic** | `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5`, `claude-sonnet-4-20250514` | `GET https://api.anthropic.com/v1/models` |
 | **OpenAI** | `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5.3-codex`, `gpt-5.2-codex`, `gpt-5.1`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5.1-codex`, `gpt-5.1-codex-mini`, `gpt-5.1-codex-max`, `gpt-5-codex`, `gpt-5`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-4.1-nano`, `o3`, `o4-mini`, `o3-mini` | `GET {base}/models` |
+| **Codex** (ChatGPT subscription) | `gpt-5.4` | `GET {gateway}/v1/models`, Codex models only |
 | **Gemini** | `gemini-2.0-flash`, `gemini-2.0-flash-lite`, `gemini-1.5-pro`, `gemini-2.5-pro` | `GET https://generativelanguage.googleapis.com/v1beta/models` |
 | **Groq** | `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, `mixtral-8x7b-32768` | `GET {base}/models` |
 | **OpenRouter** | `openrouter/free`, `openai/gpt-oss-20b:free` | `GET https://openrouter.ai/api/v1/models` |
 | **Custom** | `gpt-4.1-mini`, `qwen2.5-coder`, `llama3.2` | `GET {base}/models` |
 | **Ollama** | `llama3.2`, `codellama`, `deepseek-coder`, `qwen2.5-coder` | `GET {base}/api/tags` |
-| **PatchHive AI** (local gateway) | — | Via `PATCHHIVE_AI_URL/status` |
+| **PatchHive AI** (local gateway) | — | `GET {gateway}/v1/models` |
 
-**Key fallback chain**: Provider-specific API key → global `PROVIDER_API_KEY` → error. The `PATCHHIVE_AI_URL` gateway is tried first for OpenAI-compatible requests when no custom `base_url` or `api_key` is supplied.
+**Key fallback chain**: the agent's own key → provider-specific API key → global `PROVIDER_API_KEY` → error. `{gateway}` is `PATCHHIVE_AI_URL` without a `/v1` at its end.
+
+When `PATCHHIVE_AI_URL` is set, every `openai` agent uses that gateway, even if the agent has its own key or address. Only model search asks the provider directly, when you enter a key or address.
 
 ### SSE Streaming
 
@@ -663,25 +698,36 @@ The `axum::response::sse::Sse` response wraps a `tokio::sync::mpsc::Receiver` wi
 
 | Table | Purpose |
 |-------|---------|
-| `runs` | Run metadata (id, started_at, finished_at, total_fixed, total_attempted, total_cost_usd, status, config_json) |
-| `issue_attempts` | Per-issue attempt tracking (run_id, issue_number, status, skip_reason, pr_url, pr_number, agent assignments, cost, confidence, patch_diff) |
-| `pr_tracking` | PR lifecycle (pr_number, repo, state, merged, review_state, last_checked) |
+| `repo_reaper_runs` | Run metadata (id, started_at, finished_at, total_fixed, total_attempted, total_cost_usd, status, config_json) |
+| `repo_reaper_issue_attempts` | Per-issue attempt tracking (run_id, issue_number, status, skip_reason, pr_url, pr_number, agent assignments, cost_usd, confidence, patch_diff) |
+| `repo_reaper_rejected_patches` | Patches that Smith rejected, with the feedback |
+| `repo_reaper_run_artifacts` | Events of each run, read through `/runs/{run_id}/events` |
+| `repo_reaper_dry_stalk_runs` | Candidates and Scout reports of Dry Stalks |
+| `repo_reaper_publications` | Branches about to be published, to find a lost pull request |
+| `repo_reaper_pr_reservation_commits` | How far each HiveCore pull request slot got |
+| `repo_reaper_pr_tracking` | PR lifecycle (pr_number, repo, state, merged, review_state, last_checked) |
 | `patchhive_product_schedules` | Run schedules, shared with every product in the same database |
-| `team_presets` | Saved agent team configurations |
+| `repo_reaper_team_presets` | Saved agent team configurations |
 | `patchhive_repo_policy` | Allowlist/denylist/opt-out entries, shared with every product in the same database |
-| `perf` | Agent performance metrics (agent_name, provider, model, role, outcome, cost) |
-| `settings` | Key-value settings (watch_mode) |
+| `patchhive_opt_out_list` | The public opt-out list, shared in the same way |
+| `repo_reaper_agent_performance` | Totals per agent (agent_name, provider, model, role, total_fixed, total_skipped, total_errors, total_cost_usd) |
+| `repo_reaper_settings` | Key-value settings, such as watch mode and the active team |
+| `rule_sets`, `reviews` | Rules and results of the built-in release review |
 
 ### Startup Checks
 
-On boot, `startup::validate_config` runs:
+On boot, RepoReaper checks its settings (`startup::validate_config`) and the public opt-out list. With an error, `/health` says `degraded`. Errors:
 
-1. **`REPO_REAPER_GITHUB_TOKEN_RW`** — must be non-empty
-2. **`BOT_GITHUB_USER`** — must be non-empty
-3. **`PROVIDER_API_KEY`** — must be non-empty (unless using gateway)
-4. **GitHub API** — `GET https://api.github.com/user` to validate token
-5. **AI Gateway** — `GET {PATCHHIVE_AI_URL}/status` to discover ready providers
-6. **Orphan runs** — any `runs` with status `running` are recovered to `orphaned`
+1. `BOT_GITHUB_USER` or `BOT_GITHUB_EMAIL` is empty
+2. `REPO_REAPER_GITHUB_TOKEN_RW` is missing, or GitHub does not accept it
+3. `REAPER_MAX_ACTIVE_WORKERS` is not 1-128, or, without HiveCore, `REAPER_MAX_OPEN_PRS_PER_OWNER` is not 1-100
+4. The encryption key is too weak
+5. The built-in review does not work, and no TrustGate is set up
+6. The state of the public opt-out list cannot be read
+
+Warnings: no `PROVIDER_API_KEY`, an AI gateway (`GET {gateway}/health`) that is not ready, no HiveCore, no encryption key, no `WEBHOOK_SECRET`, no recent opt-out list.
+
+A run that was going on when RepoReaper stopped gets the status `crashed` at the next start.
 
 ---
 
@@ -691,11 +737,11 @@ On boot, `startup::validate_config` runs:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/auth/status` | Returns `{"auth_enabled": bool, "auth_configured": bool}` |
-| `POST` | `/auth/login` | `{"api_key": "rr-..."}` → `{"ok": true}` (localhost-only bootstrap) |
+| `GET` | `/auth/status` | Whether a key and a service token are set up, and the token's scopes and expiry |
+| `POST` | `/auth/login` | `{"api_key": "rr-..."}` → `{"ok": true}`. 401 for a wrong key, 503 when no key exists |
 | `POST` | `/auth/generate-key` | Generate first API key (localhost-only) |
-| `POST` | `/auth/generate-service-token` | Generate HiveCore service token |
-| `POST` | `/auth/rotate-service-token` | Rotate existing service token |
+| `POST` | `/auth/generate-service-token` | Generate HiveCore service token (operator key or suite bootstrap secret; localhost-only while no key exists) |
+| `POST` | `/auth/rotate-service-token` | Rotate existing service token (same rule) |
 
 ### System
 
@@ -704,10 +750,6 @@ On boot, `startup::validate_config` runs:
 | `GET` | `/health` | Health check (returns version, agent count, the run that is going on, DB status, config errors) |
 | `GET` | `/startup/checks` | Startup check results |
 | `GET` | `/capabilities` | Product capabilities contract (for HiveCore) |
-| `GET` | `/review-rules` | Rules, defaults and rule packs of the built-in review |
-| `POST` | `/review-rules` | Save a repository's rules, in TrustGate's format |
-| `DELETE` | `/review-rules/{owner}/{repo}` | Delete a repository's rules |
-| `GET` | `/release-reviews/{id}` | One saved review of a patch |
 
 ### Runs (authenticated)
 
@@ -725,15 +767,17 @@ On boot, `startup::validate_config` runs:
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/config` | Read config + provider models + roles + AI gateway status |
-| `POST` | `/config` | Save env vars (token, API key, URL, budget, confidence) |
+| `POST` | `/config` | Save server settings to the `.env` file: GitHub token, bot name and email, AI key, gateway and Ollama address, webhook secret, budget, confidence. They count after a restart |
 | `GET` | `/agents` | List configured agents + cooldowns |
 | `POST` | `/agents` | Replace entire agent team |
 | `DELETE` | `/agents/:id` | Remove an agent |
 | `GET` | `/models/:provider` | List available models (static + dynamic) |
 | `POST` | `/models/:provider` | Force model refresh with optional API key / base URL |
+| `POST` | `/models/:provider/test` | Send a tiny prompt to one model |
 | `GET` | `/ai-local/status` | PatchHive AI gateway status |
 | `GET` | `/presets` | List team presets |
 | `POST` | `/presets` | Save a team preset |
+| `POST` | `/presets/:name/load` | Make a preset the active team |
 | `DELETE` | `/presets/:name` | Delete a preset |
 | `GET` | `/repo-lists` | List allowlist/denylist/opt-out entries |
 | `POST` | `/repo-lists` | Add a repo to a list |
@@ -743,6 +787,10 @@ On boot, `startup::validate_config` runs:
 | `GET` | `/watch-mode` | Get watch mode state |
 | `POST` | `/watch-mode` | Set watch mode (auto-trigger on webhook) |
 | `GET` | `/stats/lifetime-cost` | Lifetime AI cost |
+| `GET` | `/review-rules` | Rules, defaults and rule packs of the built-in review |
+| `POST` | `/review-rules` | Save a repository's rules, in TrustGate's format |
+| `DELETE` | `/review-rules/{owner}/{repo}` | Delete a repository's rules |
+| `GET` | `/release-reviews/{id}` | One saved review of a patch |
 
 ### History (authenticated)
 
@@ -750,11 +798,15 @@ On boot, `startup::validate_config` runs:
 |--------|------|-------------|
 | `GET` | `/history` | Run history |
 | `GET` | `/runs` | Detailed run list |
+| `GET` | `/runs/{run_id}` | One run in full. `/history/{run_id}` is the same |
+| `GET` | `/runs/{run_id}/events` | Saved events of a run. `/runs/{run_id}/artifacts` is an older name |
 | `GET` | `/runs/by-operation/{operation_id}` | How the run ended that a caller started with this id |
 | `GET` | `/diff/:run_id/:issue_number` | Patch diff for a specific attempt |
 | `GET` | `/leaderboard` | Agent performance leaderboard |
 | `GET` | `/rejected` | List rejected patches |
 | `GET` | `/pr-tracking` | PR lifecycle status |
+| `POST` | `/pr-tracking/refresh` | Ask GitHub again about one pull request, named in the body |
+| `POST` | `/pr-tracking/{repo}/{pr_number}/refresh` | The same, named in the path |
 | `GET` | `/github/rate-limit` | GitHub API rate limit status |
 
 ### Webhook & Scheduling (authenticated except webhook)
@@ -762,9 +814,13 @@ On boot, `startup::validate_config` runs:
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/webhook/github` | **Public** — GitHub webhook receiver (signature-verified) |
-| `GET` | `/schedules` | List scheduled runs |
-| `POST` | `/schedules` | Create/update a schedule (cron, config) |
-| `DELETE` | `/schedules/:id` | Delete a schedule |
+| `GET` / `POST` | `/automation/{action_id}/schedules` | List the schedules of `run` or `dry_run`, or save one by name with `cadence_hours` |
+| `DELETE` | `/automation/{action_id}/schedules/{name}` | Delete a schedule |
+| `POST` | `/automation/{action_id}/schedules/{name}/run` | Run a schedule now. Answers when the run ends |
+| `GET` | `/schedules` | Older form, missions only: list schedules |
+| `POST` | `/schedules` | Older form: add a schedule. Always makes a new one |
+| `DELETE` | `/schedules/:id` | Older form: delete a schedule |
+| `PATCH` | `/schedules/:id/toggle` | Older form: switch a schedule on or off |
 | `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, no run starts, the running one is cancelled, and nothing is published |
 
 ---
@@ -781,7 +837,7 @@ When a webhook arrives, RepoReaper verifies the signature using `patchhive_githu
 
 New issues and three maintainer-feedback event families are handled:
 
-**`issues` (opened, labelled `bug`)** — triggers a new hunt with the last-used configuration through the full pipeline, if a run is not already active.
+**`issues` (opened, labelled `bug`)** — in watch mode, RepoReaper tries to fix that one issue, if no run is active. It uses `MIN_REVIEW_CONFIDENCE`, `RETRY_COUNT` and `COST_BUDGET_USD`, and needs a Scout score of at least 60.
 
 **`issue_comment` (created or edited, on a pull request), `pull_request_review`
 (submitted or edited), and `pull_request_review_comment` (created or edited)**
@@ -789,14 +845,16 @@ are normalized into maintainer-feedback evidence. Acknowledgements and questions
 do not enter the patch path. Stop, opt-out, and security language records a local
 repository exclusion before returning. A trusted explicit change request returns
 `operator_approval_required`; only the guarded maintainer action can start a
-follow-up. That action **adds a commit to the existing pull request** and never
+follow-up. The webhook's other answers are `own_comment`,
+`commenter_not_authorized` and `maintainer_message_not_a_change_request`. None of
+these answers is saved as a run.
+
+The guarded action **adds a commit to the existing pull request** and never
 opens a competing one, so it consumes no HiveCore PR budget. It refuses unless
 every one of these holds:
 
 | Gate | Refusal reason |
 |------|----------------|
-| The comment is not RepoReaper's own | `own_comment` |
-| The message receives an exact operator approval | `operator_approval_required` |
 | RepoReaper opened the pull request (present in `repo_reaper_pr_tracking`) | `not_our_pull_request` |
 | The pull request is open and unmerged | `pull_request_closed` |
 | The pull request is a draft | `pull_request_not_draft` |
@@ -810,7 +868,7 @@ every one of these holds:
 | The corrected patch reaches `MIN_REVIEW_CONFIDENCE` | `confidence_below_floor` |
 | The release review, by TrustGate or built in, finds the final diff safe | `trust_gate_rejected` |
 
-Every refusal is recorded as run evidence, so a follow-up that does not happen is visible in History and to HiveCore rather than silent. The cap is consumed when the attempt starts, so a failed follow-up cannot be retried indefinitely by re-commenting.
+Every refusal of the action is recorded as run evidence, so a follow-up that does not happen is visible in History and to HiveCore rather than silent. The cap is consumed when the attempt starts, so a failed follow-up cannot be retried indefinitely by re-commenting.
 
 Automated follow-up commits go to draft pull requests only. Validation runs before
 the commit is pushed, but its result does not hold the commit back: when tests
@@ -822,13 +880,15 @@ back into a draft to make room for the follow-up.
 
 ### Scheduled Runs
 
-Schedules are stored in the shared `patchhive_product_schedules` table with a cron expression and JSON config. The scheduler runs on a 60-second tick. Three preset cron expressions are available:
+Schedules are stored in the shared `patchhive_product_schedules` table with a number of hours between runs and a JSON request. Every 60 seconds the scheduler looks for what is due.
 
-| Preset | Expression |
-|--------|-----------|
-| `hourly` | `0 * * * *` |
-| `nightly` | `0 2 * * *` |
-| `weekly` | `0 3 * * 0` |
+The older `/schedules` endpoint takes a `cron_expr` instead. It knows these values, and anything else means 24 hours. The time of day is not kept.
+
+| Preset | Expression | Hours between runs |
+|--------|-----------|---------------------|
+| `hourly` | `0 * * * *` | 1 |
+| `nightly` | `0 2 * * *` | 24 |
+| `weekly` | `0 3 * * 0` | 168 |
 
 ---
 
@@ -883,13 +943,13 @@ cargo run --release
 | Symptom | Likely Cause | Check |
 |---------|-------------|-------|
 | `No agents configured` | Agent team not set up via API | `GET /agents` |
-| `A hunt is already active` | Only one run allowed at a time | Wait or restart |
+| `A RepoReaper operation is already active` | Only one run allowed at a time | Wait, or press **Stop mission** |
 | No issues found | Filters too restrictive or no matching repos | Check `GET /repo-lists` and search query |
 | GitHub 403 / rate limit | Token lacks permissions or rate-limited | `GET /github/rate-limit` |
 | `Apply failed` | Patch doesn't match cloned code | Run again; the fork is brought up to date for each attempt |
 | `Could not bring … up to date` | GitHub refused to sync the fork | Add the `workflow` scope if GitHub mentions workflows, or delete the fork so that a new one is made |
-| Smith rejection | Confidence below threshold | Raise `MIN_REVIEW_CONFIDENCE` or review patch quality |
-| Test failures | Environment issues or legit test breakage | Check Docker availability, review test output in history |
+| Smith rejection | Confidence below threshold | Review patch quality, or lower `MIN_REVIEW_CONFIDENCE` if you accept more risk |
+| Test failures | Environment issues or legit test breakage | Review the test output in History. `skipped` means that no test runner was found or that the backend has no `docker` program. A Docker that does not run shows as `failed` |
 | SSE connection drops | Network proxy or timeout | Ensure SSE support (no buffering proxy) |
 
 ---
@@ -911,8 +971,8 @@ cargo run --release
 
 - **Active development** — core workflow (scan → fix → PR) is fully implemented
 - Unified-backend engine mounted in-process at `/api/products/repo-reaper`
-- The canonical specialist frontend lives at `/frontend/`
-- CI: GitHub Actions for Rust backend (`cargo build`, `cargo test`, `cargo clippy`)
+- The page lives at `products/repo-reaper/frontend/`
+- CI: GitHub Actions runs `cargo fmt`, `cargo clippy` and `cargo test`, and builds the page and the exported backend
 - No Prometheus or Kubernetes integration — health checks are HTTP-based
 - Configuration is via `.env` file or environment variables
 - Auth: API key hashing + optional service tokens for HiveCore

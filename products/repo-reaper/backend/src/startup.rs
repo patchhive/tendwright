@@ -19,7 +19,7 @@ pub async fn validate_config(http: &Client) -> Vec<StartupCheck> {
     for (key, desc) in required {
         if std::env::var(key).unwrap_or_default().trim().is_empty() {
             results.push(StartupCheck::error(format!(
-                "Missing {key} ({desc}) — set in .env or Config panel"
+                "Missing {key} ({desc}). Set it in .env, or on the page under Controls, Server settings."
             )));
         } else {
             results.push(StartupCheck::ok(format!("{key} is set")));

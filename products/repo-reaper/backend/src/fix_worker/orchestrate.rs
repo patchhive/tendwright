@@ -1522,7 +1522,7 @@ async fn work_on(job: FixIssueJob) {
                     None => ("trust_gate_unavailable", json!({})),
                 };
                 review["repo"] = json!(scope.repo);
-                let detail = format!("TrustGate blocked publication: {error:#}");
+                let detail = format!("The release review blocked publication: {error:#}");
                 artifact(
                     &params.run_id,
                     &attempt_id,
@@ -1558,7 +1558,7 @@ async fn work_on(job: FixIssueJob) {
         "policy",
         "trust_gate.safe",
         "succeeded",
-        "TrustGate authorized the generated diff for publication.",
+        "The release review found the generated diff safe to publish.",
         trust_gate_review.record(),
     );
 
