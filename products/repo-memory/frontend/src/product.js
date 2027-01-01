@@ -1,0 +1,86 @@
+import { BookOpenCheck, BrainCircuit, Library, ShieldAlert } from "lucide-react";
+import { choices, countLabel } from "@patchhivehq/ui";
+import { ChecksDetails, SourcesDetails } from "./details.jsx";
+import { FailGuard } from "./failguard/failguard.jsx";
+import { Library as LibrarySection } from "./library.jsx";
+import { STANDINGS, evidenceLines, frequency, headline, kindLabel, standingOf } from "./memory.js";
+import { Packs } from "./packs.jsx";
+import { Workspace } from "./workspace.jsx";
+
+export const config = {
+  productKey: "repo-memory",
+  name: "RepoMemory",
+  subtitle: "what this code taught",
+  icon: BrainCircuit,
+  workspaceLabel: "Memory core",
+  queueLabel: "Every lesson of this run",
+  description: "Learns from merged work, reviews and failures, so the next change does not repeat them.",
+  runLabel: "Learn from history",
+  runningLabel: "Learning…",
+  actionPath: "/ingest",
+  formTitle: "Choose a repository",
+  sourceHelp: "RepoMemory needs a GitHub token that can read the repository, its pull requests and issues. It never changes anything there.",
+  searchPlaceholder: "Search lesson, kind, evidence…",
+  emptyLabel: "No lesson matches this view.",
+  defaultForm: { repo: "", merged_pr_limit: "18", issue_limit: "24", since_days: "180" },
+  fields: [
+    { key: "repo", label: "Repository", placeholder: "owner/repository", primary: true },
+    { key: "merged_pr_limit", label: "Merged pull requests", type: "number", min: 5, max: 40, help: "The newest 5 to 40." },
+    { key: "issue_limit", label: "Closed issues", type: "number", min: 5, max: 40, help: "The newest 5 to 40, without pull requests." },
+    { key: "since_days", label: "Days back", type: "number", min: 30, max: 730 },
+  ],
+  validate: (form) => /^[^/\s]+\/[^/\s]+$/.test(form.repo?.trim() || "") ? "" : "Enter a repository in owner/name format before ingesting.",
+  serialize: (form) => ({ repo: form.repo.trim(), merged_pr_limit: Number(form.merged_pr_limit) || 18, issue_limit: Number(form.issue_limit) || 24, since_days: Number(form.since_days) || 180 }),
+  formFromResult: (result) => ({ repo: result.repo || "", merged_pr_limit: String(result.params?.merged_pr_limit || 18), issue_limit: String(result.params?.issue_limit || 24), since_days: String(result.params?.since_days || 180) }),
+  historyItems: (payload) => payload?.history || [],
+  items: (result) => result?.entries || [],
+  mapItem: (entry) => ({
+    id: entry.memory_ref || entry.id,
+    title: entry.title || "Lesson",
+    meta: `${kindLabel(entry.kind)} · ${entry.repo}`,
+    summary: entry.detail,
+    evidence: evidenceLines(entry),
+    links: (entry.evidence || []).filter((evidence) => evidence.url).map((evidence, index) => ({ label: evidence.title || `Evidence ${index + 1}`, url: evidence.url })),
+    tags: entry.tags || [],
+    facts: [{ label: "Kind", value: kindLabel(entry.kind) }, { label: "Standing", value: standingOf(entry).label }, { label: "Confidence", value: `${Math.round(entry.confidence || 0)}%` }, { label: frequency(entry)[0], value: frequency(entry)[1] }, { label: "Pinned", value: entry.pinned ? "yes" : "no" }],
+    source: "RepoMemory",
+    score: Math.round(entry.confidence || 0),
+    status: standingOf(entry).label,
+    kind: entry.kind || "memory",
+    disposition: entry.disposition || "signal",
+    confidence: entry.confidence || 0,
+    frequency: entry.frequency || 0,
+    tone: { good: "ok", warn: "warn" }[standingOf(entry).tone] || "neutral",
+  }),
+  dashboard: {
+    defaultView: { kind: "all", disposition: "all", sort: "confidence" }, initialCount: 6, itemLabel: "lessons",
+    filters: (items, view) => [{ key: "kind", label: "Kind", value: view.kind, options: choices(items.map((item) => item.kind), kindLabel) }, { key: "disposition", label: "Standing", value: view.disposition, options: [{ value: "all", label: "All" }, ...Object.entries(STANDINGS).map(([value, item]) => ({ value, label: item.label }))] }],
+    filterItem: (item, view) => (view.kind === "all" || item.kind === view.kind) && (view.disposition === "all" || item.disposition === view.disposition),
+    sortItems: (left, right, sort) => sort === "frequency" ? right.frequency - left.frequency : sort === "title" ? left.title.localeCompare(right.title) : right.confidence - left.confidence,
+    sortOptions: [{ value: "confidence", label: "Highest confidence" }, { value: "frequency", label: "Most repeated" }, { value: "title", label: "Title · A to Z" }],
+  },
+  targetSubtitle: (result) => result ? countLabel(result.entries?.length, "lesson") : "Lessons of a repository",
+  historyTitle: (entry) => entry.repo,
+  historySummary: (entry) => entry.top_memory,
+  historyMeta: (entry) => entry.partial_read_warnings ? `${countLabel(entry.partial_read_warnings, "read")} did not work` : "Everything was read",
+  historyIdentity: (entry) => `run ${String(entry.id || "unknown").slice(0, 8)}`,
+  historyBadges: (entry) => [{ label: countLabel(entry.memories_created, "lesson"), tone: entry.memories_created ? "ok" : "neutral" }, { label: countLabel(entry.failures, "failure"), tone: entry.failures ? "warn" : "neutral" }, { label: entry.partial_read_warnings ? "partly read" : "fully read", tone: entry.partial_read_warnings ? "hot" : "neutral" }],
+  historySearchText: (entry) => `${entry.top_memory} ${entry.conventions} ${entry.failures} ${entry.hotspots}`,
+  historyDashboard: {
+    defaultView: { repo: "all", coverage: "all", sort: "newest" }, initialCount: 6, searchPlaceholder: "Search repository, lesson, run…",
+    filters: (entries, view) => [{ key: "repo", label: "Repository", value: view.repo, options: choices(entries.map((entry) => entry.repo)) }, { key: "coverage", label: "Read", value: view.coverage, options: [{ value: "all", label: "All" }, { value: "complete", label: "Fully" }, { value: "partial", label: "Partly" }] }],
+    filterEntry: (entry, view) => (view.repo === "all" || entry.repo === view.repo) && (view.coverage === "all" || (view.coverage === "partial" ? entry.partial_read_warnings > 0 : !entry.partial_read_warnings)),
+    sortEntries: (left, right, sort) => sort === "oldest" ? new Date(left.created_at) - new Date(right.created_at) : sort === "memories" ? (right.memories_created || 0) - (left.memories_created || 0) : sort === "repo" ? left.repo.localeCompare(right.repo) : new Date(right.created_at) - new Date(left.created_at),
+    sortOptions: [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "memories", label: "Most lessons" }, { value: "repo", label: "Repository" }],
+  },
+  headline: (app) => headline(app.result),
+  extraTabs: [
+    { id: "memory", label: "Memory", icon: Library, Section: LibrarySection },
+    { id: "failguard", label: "FailGuard", icon: ShieldAlert, Section: FailGuard },
+    { id: "packs", label: "Prompt packs", icon: BookOpenCheck, Section: Packs },
+  ],
+  sectionOrder: ["workspace", "memory", "failguard", "packs", "history", "checks", "sources"],
+  Workspace,
+  ChecksDetails,
+  SourcesDetails,
+};
