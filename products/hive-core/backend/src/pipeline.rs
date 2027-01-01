@@ -11,6 +11,7 @@ mod ai;
 mod approvals;
 mod ask;
 pub mod dispatch;
+pub(crate) mod emergency_stop;
 pub(crate) mod governance;
 pub(crate) mod home;
 mod mandates;
@@ -59,6 +60,7 @@ pub use routes::{
     validate_github_token,
 };
 
+pub use emergency_stop::{emergency_stop_status, end_emergency_stop, engage_emergency_stop};
 pub use governance::{governance_status, pause, resume, save_resource_policy};
 pub use mandates::{
     activate_mandate, archive_mandate, create_mandate, list_conductor_ticks, list_mandates,

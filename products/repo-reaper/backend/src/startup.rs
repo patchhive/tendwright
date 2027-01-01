@@ -235,6 +235,10 @@ pub async fn poll_prs(http: &Client, owner: Option<&str>) {
             continue;
         }
         let merged = state["merged"].as_bool().unwrap_or(false);
+        if merged && patchhive_product_core::emergency_stop::refusal().is_some() {
+            // Its branch has to go too, so this waits until the stop is over.
+            continue;
+        }
         let state_label = state["state"].as_str().unwrap_or("open");
         if let Ok(conn) = get_conn() {
             let _ = conn.execute(

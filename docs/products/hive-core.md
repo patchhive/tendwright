@@ -90,12 +90,34 @@ Each has its own address, and links from before the rebuild still open the right
 | Engagements | `#engagements` | What people wrote back, and the possible answers |
 | Incidents | `#incidents`, `#runbook-history` | Products whose newest run failed, and past checks |
 | Fleet | `#registry`, `#wiring`, `#capabilities`, `#drift`, `#tokens` | Availability and latency, the dependency map, actions, contract drift and service tokens |
-| Controls | `#controls` | Pauses, shared limits, repository rules, pull request limits and health |
+| Controls | `#controls` | The emergency stop and its live state, pauses, shared limits, repository rules, pull request limits and health |
 | Setup | `#setup` | Five steps from nothing to a tested suite |
 | Change log | `#audit` | Recorded suite events, every dispatched action, and your own actions in this tab |
 
 `?run=<id>` opens one run and `?filter=` narrows the list. An address that the page does not
 understand is named on the page and is otherwise left out.
+
+### Emergency stop
+
+"Pause new work" lets running work finish. The emergency stop, next to it in the bar of every
+HiveCore page, cancels what it can and blocks publication for the whole suite. It asks first,
+and only its own step in Controls ends it. New work then stays paused until someone resumes it.
+
+| What | While the stop is on |
+|---|---|
+| RepoReaper's hunts, dry runs and follow-ups | Cancelled before their next step. New ones are refused, also on RepoReaper's own page and from webhooks and schedules. They do not restart by themselves |
+| Jobs in TrustGate, MergeKeeper and ReviewBee | Cannot be cancelled. They finish, and write nothing to GitHub. What they could not report is not sent later |
+| Products that only read | Left alone, and listed as running where HiveCore can see them |
+| A publication that started before the stop | May still complete. It is listed as published, not published or not confirmed, and never as stopped |
+| AI calls on their way | Already paid for. Their answers are discarded where the work is cancelled |
+| Corrections | RepoReaper may edit its own comments to say that a run was cancelled, and may delete a branch whose publication the stop cut off |
+
+HiveCore saves the order, the suite pause and the list of publications in one transaction. The
+same database decides whether a publication may start, so each one either began before the stop
+and is listed, or never begins. HiveCore then asks every product that can write to GitHub to
+confirm, again every 5 seconds while the stop is on. A product that did not confirm is shown as
+unknown, and may still be running and publishing. Products save the order too, so a restart
+does not end it. "Ask the Hive" still works, because it changes nothing.
 
 Ctrl+K or `/` searches the pages, products and actions, and `?` lists the keyboard shortcuts.
 Saving the controls writes only the parts that changed. Inside Tendwright the setup marks the
@@ -190,7 +212,7 @@ Operator / Frontend
 - **Mandates are standing intent, not runs:** canonical SQLite records preserve requested autonomy, bounded discovery scope, budgets, politeness, lifecycle, and revision. Durable smoke tiers automatically demote requested autonomy to the highest earned level.
 - **Conductor ticks are durable, single-writer, and capacity-aware:** operator and background ticks claim a SQLite lease, consider a bounded active-mandate set, dispatch admitted SignalHive discovery, ingest concrete receipts, and feed RepoReaper work to the leased executor. PR headroom, GitHub rate, spend, sandbox, owner-politeness, pause, and reputation evidence defer or fail closed when unavailable or exhausted.
 - **Release handoff is enforced:** RepoReaper requires an explicit safe TrustGate review in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
-- **Pausing new work is durable, and is not an emergency stop:** suite, product, mandate, and repository targets block new dispatches and new pull request slots immediately, while in-flight work reports a drain state. A pause does not cancel a running job, does not stop a run that someone starts on a specialist's own page, and does not undo anything already published.
+- **Pausing new work is durable, and is not an emergency stop:** suite, product, mandate, and repository targets block new dispatches and new pull request slots immediately, while in-flight work reports a drain state. A pause does not cancel a running job, does not stop a run that someone starts on a specialist's own page, and does not undo anything already published. The [emergency stop](#emergency-stop) is separate, and the suite cannot be resumed while it is on.
 - **The dependency map is declared, and handoffs are observed:** the map in `frontend/src/lib/hive-extra.ts` says what each product needs, and what happens when the other does not answer or is not connected. Change it together with the code it describes. Observed handoffs come from the work ledger alone: delivered, failed and active work, with the last delivery.
 - **Service-token scoping:** dispatch checks that the saved service token's scopes cover the action's `required_scopes`. Legacy tokens limited to `runs:read` are rejected for action dispatch.
 - **Self-actions blocked:** HiveCore refuses to dispatch actions to itself — native HiveCore routes handle HiveCore operations.
@@ -257,13 +279,16 @@ canonical policy store; see
 | `GET` | `/engagements/:id` | Operator API key | Read one engagement and its audit events |
 | `POST` | `/engagements/:id/decision` | Operator API key | Record no-response/pause/resolution or propose an exact reply/follow-up |
 | `POST` | `/webhooks/github/engagements` | Public, signed | Ingest supported GitHub maintainer-message deliveries |
-| `GET` | `/home` | Operator API key | One small answer for the front page and the sidebar: product status, counts, the jobs that run at that moment, waiting approvals, recent runs and the suite pause. A dispatch whose run is known is left out, so that work is counted once. A part that could not be read is null |
+| `GET` | `/home` | Operator API key | One small answer for the front page and the sidebar: product status, counts, the jobs that run at that moment, waiting approvals, recent runs, the suite pause and the emergency stop. A dispatch whose run is known is left out, so that work is counted once. A part that could not be read is null |
 | `GET` | `/events` | Operator API key | Read the unified durable work, dispatch, and outcome ledger |
 | `GET` | `/blast-radius/:slug` | Operator API key | Read the handoffs of one product from the work ledger: work items, delivered, failed, active and the last delivery |
 | `GET` | `/governance` | Operator API key | Read topology, pause, smoke, resource, rate, and reputation evidence, and the most that automatic work may do right now (`earned_autonomy`) |
 | `PUT` | `/governance/resources` | Operator API key | Save suite resource admission limits |
 | `POST` | `/governance/pause` | Operator API key | Create or update durable suite/product/mandate/repository pause authority |
-| `POST` | `/governance/resume` | Operator API key | Resume one exact paused target |
+| `POST` | `/governance/resume` | Operator API key | Resume one exact paused target. The suite answers 409 `emergency_stop_on` while the emergency stop is on |
+| `GET` | `/governance/emergency-stop` | Operator API key | The newest emergency stop: what each product confirmed, its operations, and the publications that were under way |
+| `POST` | `/governance/emergency-stop` | Operator API key | Start the emergency stop, with an optional `reason`. While one is on, this asks the products again |
+| `POST` | `/governance/emergency-stop/end` | Operator API key | End the stop with this `id`. New work stays paused |
 | `GET` | `/actions/recent` | API key / Service token | Recent 30 action events |
 | `GET` | `/runs` | API key / Service token | HiveCore's own action events as contract-compatible run summaries |
 | `GET` | `/runs/:id` | API key / Service token | Single action event detail |

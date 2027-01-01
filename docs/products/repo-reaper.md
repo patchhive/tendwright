@@ -756,6 +756,7 @@ On boot, `startup::validate_config` runs:
 | `GET` | `/schedules` | List scheduled runs |
 | `POST` | `/schedules` | Create/update a schedule (cron, config) |
 | `DELETE` | `/schedules/:id` | Delete a schedule |
+| `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, no run starts, the running one is cancelled, and nothing is published |
 
 ---
 

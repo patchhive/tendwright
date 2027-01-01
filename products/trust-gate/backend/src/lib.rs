@@ -8,10 +8,12 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/review/github/pr",
                 "/reviews/changes",
                 "/webhooks/github",
+                "/emergency-stop",
                 "/api/products/trust-gate/review",
                 "/api/products/trust-gate/review/github/pr",
                 "/api/products/trust-gate/reviews/changes",
                 "/api/products/trust-gate/webhooks/github",
+                "/api/products/trust-gate/emergency-stop",
             ])
             .with_unauthorized_message("Unauthorized — provide X-API-Key or X-PatchHive-Service-Token.")
             .with_public_paths([
@@ -80,6 +82,7 @@ pub async fn recheck_settings() {
 
 pub async fn init_runtime() -> Result<()> {
     db::init_db()?;
+    patchhive_product_core::emergency_stop::restore(db::db_path().as_ref())?;
     let mut checks = startup::validate_config(&reqwest::Client::new()).await;
     checks.push(patchhive_product_core::opt_out_list::start(db::db_path().as_ref()).await);
     log_checks(&checks);
@@ -112,6 +115,10 @@ pub fn router() -> Router {
     .route("/review/github/pr", post(pipeline::review_github_pr))
     .route("/reviews/changes", post(pipeline::reviewed_changes))
     .route("/webhooks/github", post(pipeline::github_webhook))
+    .route(
+        patchhive_product_core::emergency_stop::PATH,
+        patchhive_product_core::emergency_stop::route("trust-gate", db::db_path()),
+    )
     .layer(middleware::from_fn(auth::auth_middleware))
     .layer(middleware::from_fn(rate_limit_middleware))
     .with_state(AppState::new())

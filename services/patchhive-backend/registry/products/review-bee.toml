@@ -118,3 +118,8 @@ description = "Read a ReviewBee review detail."
 method = "POST"
 path = "/api/products/review-bee/webhooks/github"
 description = "Receive signed GitHub PR review webhooks."
+
+[[routes]]
+method = "POST"
+path = "/api/products/review-bee/emergency-stop"
+description = "Obey HiveCore's emergency stop or its end, and report what is still running."

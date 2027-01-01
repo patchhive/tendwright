@@ -96,6 +96,10 @@ async fn reply(
         ));
     }
 
+    if let Some(reason) = patchhive_product_core::emergency_stop::refusal() {
+        return Err(api_error(StatusCode::CONFLICT, "emergency_stop", reason));
+    }
+
     let owned = match request.artifact_kind {
         ReplyArtifactKind::PullRequest => tracked_pull_request(&request.repository, request.number)
             .await

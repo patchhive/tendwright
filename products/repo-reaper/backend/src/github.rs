@@ -126,6 +126,7 @@ pub async fn gh_post(
     token: Option<&str>,
 ) -> Result<Value> {
     refuse_unwanted_write(http, path).await?;
+    patchhive_product_core::emergency_stop::check()?;
     let resp = http
         .post(format!("{}{path}", github_api_base()))
         .headers(gh_headers(token)?)
@@ -157,6 +158,8 @@ pub async fn gh_post(
     Ok(resp.json().await?)
 }
 
+/// RepoReaper changes only its own comments with this. That stays possible during an emergency
+/// stop, so that none of them goes on saying that it is at work.
 pub async fn gh_patch(
     http: &Client,
     path: &str,

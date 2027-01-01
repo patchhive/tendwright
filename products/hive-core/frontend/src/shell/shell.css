@@ -68,3 +68,11 @@ kbd { padding: 1px 6px; border: 1px solid var(--surface-border); border-radius: 
 .comb-terms { display: grid; gap: 10px; margin: 0; }
 .comb-terms dt { color: var(--text-strong); font-weight: 600; }
 .comb-terms dd { margin: 0; }
+/* The emergency stop is filled, so that nobody takes it for the pause next to it. */
+.comb-button[data-alarm] { border-color: transparent; background: #b3261e; color: #fff; font-weight: 700; }
+.comb-button[data-alarm]:hover:not(:disabled) { background: #98190f; color: #fff; }
+.comb-panel[data-alarm] { border-color: var(--tone-bad); }
+.comb-notice ul { margin: 4px 0 0; padding-left: 20px; list-style: disc; }
+.stop-lists { display: grid; gap: 16px; margin-top: 16px; }
+.stop-lists h3 { margin: 0 0 6px; color: var(--text-strong); font-size: 15px; font-weight: 650; }
+@media (max-width: 350px) { .shell-bar { gap: 3px; } .shell-bar .shell-menu .comb-button { padding: 0 7px; } }

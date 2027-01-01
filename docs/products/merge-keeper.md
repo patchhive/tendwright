@@ -360,6 +360,7 @@ Error codes:
 | `GET` | `/history` | List last 30 assessment history items. Public. |
 | `GET` | `/history/:id` | Get a single full assessment by ID. Public. |
 | `GET` | `/runs` | HiveCore contract-compatible runs list (delegates to history). Public. |
+| `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, nothing is written to GitHub. Running jobs cannot be cancelled and are reported as such |
 
 **`GET /overview` response shape**:
 ```json

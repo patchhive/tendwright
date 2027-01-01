@@ -117,6 +117,9 @@ const STAY_HERE: &str = "
     repo-reaper/watch-mode repo-reaper/runs/* repo-reaper/review-rules*
     trust-gate/rules* trust-gate/templates*
 
+    repo-reaper/emergency-stop trust-gate/emergency-stop merge-keeper/emergency-stop
+    review-bee/emergency-stop
+
     repo-memory/memories/* repo-memory/failguard/* repo-memory/context
     trust-gate/review trust-gate/reviews/changes repo-reaper/pr-tracking/*
 

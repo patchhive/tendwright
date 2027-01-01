@@ -51,7 +51,7 @@ export function PauseDialog({ onClose, onDone, target }: { onClose: () => void; 
       <dl className="comb-terms">
         <div><dt>Stops now</dt><dd>{target.scope === "mandate" ? "New searches, work and pull request slots of this mandate. An action that is already approved can still be sent." : `New dispatches from HiveCore, including approved ones, and new pull request slots for ${name}.`}</dd></div>
         <div><dt>Keeps going</dt><dd>Runs that already started, and runs that someone starts on a specialist's own page. Without a new slot RepoReaper cannot open a pull request, but one that already has its slot still can.</dd></div>
-        <div><dt>Cannot be undone</dt><dd>Anything already sent to GitHub or spent on AI. To cancel a running hunt, use Stop in <a href={productAddress("repo-reaper")}>RepoReaper</a>.</dd></div>
+        <div><dt>Cannot be undone</dt><dd>Anything already sent to GitHub or spent on AI. To cancel one running hunt, use Stop in <a href={productAddress("repo-reaper")}>RepoReaper</a>. To cancel all of them and block publication, use the emergency stop.</dd></div>
       </dl>
       <label className="comb-field"><span>Reason (optional)</span><input className="comb-input" onChange={(event) => setReason(event.target.value)} value={reason} /></label>
       {problem ? <p className="comb-notice" data-tone="bad" role="alert">{problem}</p> : null}

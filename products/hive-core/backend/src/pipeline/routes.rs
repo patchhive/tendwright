@@ -228,10 +228,30 @@ pub async fn capabilities() -> Json<contract::ProductCapabilities> {
             .credential_requirements(["suite:control"]),
             contract::action(
                 "pause_suite",
-                "Emergency pause",
+                "Pause new work",
                 "POST",
                 "/governance/pause",
                 "Block new matching work under durable pause authority while in-flight work drains.",
+                false,
+                contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
+            )
+            .credential_requirements(["suite:control"]),
+            contract::action(
+                "emergency_stop",
+                "Emergency stop",
+                "POST",
+                "/governance/emergency-stop",
+                "Pause the suite, ask running work to cancel, and refuse every new write to GitHub until the stop is ended.",
+                false,
+                contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
+            )
+            .credential_requirements(["suite:control"]),
+            contract::action(
+                "end_emergency_stop",
+                "End the emergency stop",
+                "POST",
+                "/governance/emergency-stop/end",
+                "Allow work and writes to GitHub again. The suite stays paused until it is resumed.",
                 false,
                 contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
             )
