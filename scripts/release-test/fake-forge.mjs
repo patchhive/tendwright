@@ -148,7 +148,8 @@ async function model({ messages }) {
     return JSON.parse(prompt.slice(prompt.indexOf("["))).map(({ id, number }) => ({ id, score: number === world.best ? 99 : 90, reason: "small" }));
   }
   if (role.includes("reviewing GitHub issues")) {
-    const best = { repo: "acme/calc", title: "Wrong line", score: 90, why: "small" };
+    const [, number, repo] = prompt.match(/^- #(\d+) \[[^\]]*\] (\S+): /m);
+    const best = { repo, number: Number(number), why: "small" };
     return { summary: "one small fix", top_candidate: best, success_band: "high", risk: "low", recommendation: "safe to attempt", candidates: [] };
   }
   if (role.includes("Software architect")) return ["calc.txt"];
