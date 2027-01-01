@@ -281,7 +281,7 @@ politeness   = { per_owner_open_prs = 1, cooldown_after_close = "14d" }
 Runs are the *output* of a mandate. This is the difference between a suite that can be
 orchestrated and a suite that runs itself.
 
-Mandates live canonically in HiveCore SQLite and are managed through
+**Built as of 2026-08-02:** mandates live canonically in HiveCore SQLite and are managed through
 the operator API and v3 deck. Their lifecycle is `active | paused | archived | unknown`; edits use
 an optimistic revision, and malformed stored lifecycle evidence is never treated as active.
 The requested autonomy is kept exactly. What a mandate may really do is the lower of that and
