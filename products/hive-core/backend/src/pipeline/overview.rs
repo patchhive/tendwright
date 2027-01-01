@@ -27,6 +27,7 @@ use super::{
     resolve_api_url, resolved_auth_mode, resolved_legacy_api_key_configured,
     resolved_machine_auth_configured, resolved_service_token_configured, ProductAuthStatusBody,
     ProductHealthBody, ProductProbeSnapshot, ProductStoredAuth, StartupChecksBody,
+    LISTED_DISPATCHES,
 };
 use patchhive_product_core::contract;
 
@@ -732,7 +733,7 @@ pub(super) async fn fetch_product_health(
     let runs_error = fetched_runs.as_ref().err().cloned().unwrap_or_default();
     let (mut recent_runs, unreadable_runs) =
         fetched_runs.map_or((Vec::new(), 0), |body| (body.runs, body.unreadable_runs));
-    let counts = RunCounts::of(&recent_runs, chrono::Utc::now());
+    let counts = RunCounts::of(&recent_runs, RunCounts::LISTED, chrono::Utc::now());
     recent_runs.truncate(KEPT_RUNS);
     let runs = if runs_ok {
         Observation::observed(RunsEvidence {
@@ -866,11 +867,32 @@ pub(super) async fn fetch_product_health(
     }
 }
 
+/// HiveCore runs nothing itself, and a product counts the runs that it was asked for. So only
+/// a dispatch that failed before there was a run of it is counted here.
+fn own_counts(
+    dispatches: &[contract::ProductRunSummary],
+    now: chrono::DateTime<chrono::Utc>,
+) -> RunCounts {
+    let all = RunCounts::of(dispatches, LISTED_DISPATCHES as usize, now);
+    let failed: Vec<_> = dispatches
+        .iter()
+        .filter(|run| run.lifecycle_status == contract::RunLifecycleStatus::Failed)
+        .filter(|run| run.raw["made_run"].is_null())
+        .cloned()
+        .collect();
+    RunCounts {
+        // One failed request to one product does not say that HiveCore keeps failing.
+        failed_in_a_row: 0,
+        at_least: all.at_least,
+        ..RunCounts::of(&failed, usize::MAX, now)
+    }
+}
+
 pub(super) fn local_hive_core_probe() -> ProductProbeSnapshot {
     let checks = startup::startup_checks();
     let (startup_errors, startup_warns, startup_infos) = startup::summarize_check_levels(&checks);
     let db_ok = db::health_check();
-    let action_runs = hive_core_action_run_values(100);
+    let action_runs = hive_core_action_run_values(LISTED_DISPATCHES);
     let action_runs_failed = action_runs.is_err();
     let status = if startup_errors > 0 || !db_ok || action_runs_failed {
         "degraded"
@@ -891,7 +913,7 @@ pub(super) fn local_hive_core_probe() -> ProductProbeSnapshot {
         Ok(values) => {
             let body = contract::runs_from_history("hive-core", values);
             let mut runs = body.runs;
-            let counts = RunCounts::of(&runs, chrono::Utc::now());
+            let counts = own_counts(&runs, chrono::Utc::now());
             runs.truncate(KEPT_RUNS);
             let evidence = Observation::observed(RunsEvidence {
                 run_count: runs.len() as u32,
@@ -1038,4 +1060,30 @@ pub(super) fn summarize_products(products: &[ProductRuntimeItem]) -> OverviewSum
     }
 
     summary
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dispatch_is_not_counted_beside_the_run_that_came_of_it() {
+        let now = chrono::Utc::now();
+        let dispatch = |status: &str, made_run: Value| json!({ "id": "evt", "status": status, "made_run": made_run, "created_at": now.to_rfc3339() });
+        let dispatches = contract::runs_from_values(
+            "hive-core",
+            vec![
+                dispatch("failed", json!("run-1")),
+                dispatch("completed", json!("run-2")),
+                dispatch("dispatched", Value::Null),
+                dispatch("failed", Value::Null),
+            ],
+        );
+        let expected = RunCounts {
+            started: 1,
+            failed: 1,
+            ..RunCounts::default()
+        };
+        assert_eq!(own_counts(&dispatches.runs, now), expected);
+    }
 }

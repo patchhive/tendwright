@@ -1,7 +1,7 @@
 // RepoReaper's page: which section is open, which repository and which run it is about.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Crosshair, FileSliders, GitPullRequest, History as HistoryIcon, Radio, ShieldCheck, Users } from "lucide-react";
-import { AppFrame, Hero, ProductIcon, RepositoryPicker, historyNotice, inRepository, suiteProduct, useFailedRuns, useRepositoryChoice } from "@patchhivehq/ui";
+import { AppFrame, Hero, PageFooter, ProductIcon, RepositoryPicker, historyNotice, inRepository, suiteProduct, useFailedRuns, useRepositoryChoice } from "@patchhivehq/ui";
 import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { API } from "./config.js";
 import Checks from "./checks.jsx";
@@ -141,7 +141,7 @@ export default function Page({ fetcher, onSignOut }) {
         {tab === "squad" ? <Squad reaper={reaper} /> : null}
         {tab === "controls" ? <Controls onUse={(mode, scope) => { setScope(mode, scope); go(mode); }} reaper={reaper} scopes={scopes} /> : null}
         {tab === "checks" ? <Checks reaper={reaper} /> : null}
-        <footer className="comb-footer"><b>RepoReaper by PatchHive</b><span>autonomous patch execution</span><span>Autonomous maintenance suite</span></footer>
+        <PageFooter job="autonomous patch execution" name="RepoReaper" />
       </main>
     </AppFrame>
   );

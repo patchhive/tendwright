@@ -3,6 +3,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
@@ -19,9 +20,38 @@ use super::types::api_error;
 
 type ApiFailure = (StatusCode, Json<ApiEnvelope<Value>>);
 
-pub async fn list_mandates() -> Result<Json<ApiEnvelope<Vec<MandateRecord>>>, ApiFailure> {
-    db::mandates(200)
-        .map(|items| Json(ok(items)))
+/// A mandate beside what it has really spent, so that its budget can be judged.
+#[derive(Serialize)]
+pub struct MandateWithSpend {
+    #[serde(flatten)]
+    mandate: MandateRecord,
+    /// The day is a UTC day, as in the budget itself.
+    ai_today: AiToday,
+}
+
+#[derive(Serialize)]
+struct AiToday {
+    spent_cents: u64,
+    reserved_cents: u64,
+}
+
+pub async fn list_mandates() -> Result<Json<ApiEnvelope<Vec<MandateWithSpend>>>, ApiFailure> {
+    let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    db::mandates_with_spend(&day, 200)
+        .map(|items| {
+            let items = items.into_iter();
+            Json(ok(items
+                .map(
+                    |(mandate, (spent_cents, reserved_cents))| MandateWithSpend {
+                        mandate,
+                        ai_today: AiToday {
+                            spent_cents,
+                            reserved_cents,
+                        },
+                    },
+                )
+                .collect()))
+        })
         .map_err(storage_error)
 }
 

@@ -28,7 +28,7 @@ export const config = {
   requiresRepo: false,
   fields: [
     { key: "repo_path", label: "Folder or GitHub repository", placeholder: "/home/you/code/project or owner/repository", primary: true, help: "A folder must be inside an allowed one. A GitHub repository is copied for the scan and deleted after it." },
-    { key: "max_files", label: "Most files to read", type: "number", min: 25, max: 1500, help: "From 25 to 1500 source files." },
+    { key: "max_files", label: "Maximum files", type: "number", min: 25, max: 1500, help: "From 25 to 1500 source files." },
   ],
   validate: (form) => {
     if (!form.repo_path?.trim()) return "Enter an allowed local repository path or a public owner/repository target.";
@@ -109,7 +109,7 @@ export const config = {
     searchPlaceholder: "Search repository, summary, number…",
     filters: (items, view) => [
       { key: "safety", label: "Evidence", value: view.safety, options: [{ value: "all", label: "All" }, { value: "high", label: "Has high confidence" }, { value: "medium", label: "Only review candidates" }, { value: "empty", label: "No findings" }] },
-      { key: "trigger", label: "Started", value: view.trigger, options: [{ value: "all", label: "All" }, { value: "operator", label: "By hand" }, { value: "schedule", label: "By a schedule" }] },
+      { key: "trigger", label: "Started", value: view.trigger, options: [{ value: "all", label: "All" }, { value: "operator", label: "Manual" }, { value: "schedule", label: "Scheduled" }] },
       { key: "repo", label: "Repository", value: view.repo, options: choices(items.map((entry) => entry.repo_name || entry.repo_path)) },
     ],
     filterEntry: (entry, view) => {

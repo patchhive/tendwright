@@ -53,7 +53,7 @@ export function RunDialog({ onClose, run }: { onClose: () => void; run: RunEvent
       });
       setExplained(text);
     } catch (cause) {
-      tell("bad", "There is no explanation", messageOf(cause));
+      tell("bad", "The failure could not be explained", messageOf(cause));
     } finally {
       setBusy(false);
     }
@@ -63,18 +63,18 @@ export function RunDialog({ onClose, run }: { onClose: () => void; run: RunEvent
     <Dialog onClose={onClose} title={run.capability}>
       <div className="comb-actions"><State tone={RUN_TONES[run.status]}>{run.word}</State>{odd ? <span className="comb-pill" data-tone="warn">{odd}</span> : null}</div>
       {run.summary && run.summary !== run.capability ? <p>{run.summary}</p> : null}
-      <Facts facts={[["Specialist", run.product], ["Repository", run.repository ?? "Not about one"], ["Started", run.startedAt ? when(run.startedAt) : null], ["Took", run.durationMs === null ? "Not reported" : duration(run.durationMs)], ...(run.errorCode ? [["Error", run.errorCode] as [string, string]] : []), ...(run.stage ? [["Failed at", run.stage] as [string, string]] : [])]} />
+      <Facts facts={[["Specialist", run.product], ["Repository", run.repository ?? "None"], ["Started", run.startedAt ? when(run.startedAt) : null], ["Duration", run.durationMs === null ? "Not reported" : duration(run.durationMs)], ...(run.errorCode ? [["Error", run.errorCode] as [string, string]] : []), ...(run.stage ? [["Failed at", run.stage] as [string, string]] : [])]} />
       <div className="comb-actions">
         <a className="comb-button" data-main data-small href={`${productAddress(run.slug)}?run=${encodeURIComponent(run.id)}`}>Open in {run.product}</a>
         <CopyText label="Copy the record" value={known ? record?.detail : buildPayload(run)} />
-        {run.status === "failed" ? <button className="comb-button" data-small disabled={!known || busy} onClick={explain} title={known ? undefined : "The specialist kept no record to explain"} type="button"><Sparkles aria-hidden="true" size={14} />{busy ? "Thinking…" : "Explain the failure"}</button> : null}
+        {run.status === "failed" ? <button className="comb-button" data-small disabled={!known || busy} onClick={explain} title={known ? undefined : "The specialist saved no record to explain"} type="button"><Sparkles aria-hidden="true" size={14} />{busy ? "Thinking…" : "Explain the failure"}</button> : null}
       </div>
-      {explained ? <div className="ask-answer"><b>A draft, written by an AI from the record below</b><p>{explained}</p></div> : null}
+      {explained ? <div className="ask-answer"><b>AI draft, based on the record below</b><p>{explained}</p></div> : null}
       {read.data || read.problem ? known ? <>
-        {logs.length ? <div><h3 className="comb-fine">What it wrote down</h3><pre className="comb-pre" tabIndex={0}>{logs.join("\n")}</pre></div> : null}
+        {logs.length ? <div><h3 className="comb-fine">Log</h3><pre className="comb-pre" tabIndex={0}>{logs.join("\n")}</pre></div> : null}
         <Evidence value={record?.detail} />
-      </> : <p className="comb-notice" data-tone="warn">{read.problem || read.data?.message || record?.error || `${run.product} kept no record of this run${record?.detail_path ? ` at ${record.detail_path}` : ""}. What you see above is all there is.`}</p> : <p role="status">Reading its record…</p>}
-      <div><h3 className="comb-fine">Who feels it when {run.product} fails</h3><Reach slug={run.slug} /></div>
+      </> : <p className="comb-notice" data-tone="warn">{read.problem || read.data?.message || record?.error || `${run.product} saved no record of this run${record?.detail_path ? ` at ${record.detail_path}` : ""}. Everything that is known is shown above.`}</p> : <p role="status">Reading its record…</p>}
+      <div><h3 className="comb-fine">Dependencies of {run.product}</h3><Reach slug={run.slug} /></div>
       <p className="comb-fine comb-path">Run {run.id}</p>
     </Dialog>
   );
@@ -89,14 +89,14 @@ function Volume({ slug, onSlug }: { slug: string; onSlug: (slug: string) => void
   const note = map.counted ? `${count(map.counted, "run")} since ${when(map.earliest)}, in your time zone${map.undated ? `. ${map.undated} more have no usable time` : ""}` : map.undated ? `${count(map.undated, "run")}, none with a usable time` : "No run to place yet";
   return (
     <Panel>
-      <PanelHead note={note} title="When runs start">
+      <PanelHead note={note} title="Activity by hour">
         <select aria-label="Specialist" className="comb-repository" onChange={(event) => onSlug(event.target.value)} value={slug}><option value="">Every specialist</option>{names.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
       </PanelHead>
       <div className="week" role="img" aria-label={`Runs by day and hour. ${DAYS.map((day, index) => `${day} ${map.grid[index].reduce((sum, value) => sum + value, 0)}`).join(", ")}.`}>
         <span />{Array.from({ length: 24 }, (_, hour) => <i key={hour}>{hour % 6 ? "" : hour}</i>)}
         {map.grid.flatMap((hours, day) => [<b key={day}>{DAYS[day].slice(0, 3)}</b>, ...hours.map((value, hour) => <span data-runs={value || undefined} key={`${day}-${hour}`} style={value ? { "--heat": `${20 + (value / most) * 80}%` } as React.CSSProperties : undefined} title={`${DAYS[day]}, ${hour}:00: ${count(value, "run")}`} />)])}
       </div>
-      <p className="comb-fine comb-after">HiveCore keeps the newest runs of each specialist, so a busy one reaches back less far. The busiest hour here has {count(map.counted ? most : 0, "run")}.</p>
+      <p className="comb-fine comb-after">HiveCore keeps only the newest runs of each specialist, so a busy one covers a shorter time. The busiest hour here has {count(map.counted ? most : 0, "run")}.</p>
     </Panel>
   );
 }
@@ -129,22 +129,22 @@ export function Runs({ live, repository, run: wanted, tab }: { live: LiveSuite; 
   ];
   const gap = live.version ? runEvidenceGap(PRODUCTS) : "";
   const open = RUNS.find((run) => run.id === wanted);
-  const title = !live.version ? "Runs" : failed ? `${count(failed, "run")} failed in the last day` : running ? `${count(running, "run is", "runs are")} going on now` : recent.length ? `${count(recent.length, "run")} in the last day, and none failed` : "No runs in the last day";
+  const title = !live.version ? "Runs" : failed ? `${count(failed, "run")} failed in the last day` : running ? `${count(running, "run is", "runs are")} in progress` : recent.length ? `${count(recent.length, "run")} in the last day, and none failed` : "No runs in the last day";
   return (
     <>
-      <Head label="Runs" title={title}>{repository ? `Only runs about ${repository}.` : "Every specialist's newest runs. The list reads itself again every ten seconds."}</Head>
-      {live.error ? <p className="comb-notice" data-tone="bad" role="alert"><b>Runs could not be read just now.</b> {live.error}</p> : live.version ? null : <p className="comb-fine" role="status">Reading…</p>}
+      <Head label="Runs" title={title}>{repository ? `Only runs about ${repository}.` : "Every specialist's newest runs. Refreshes automatically every ten seconds."}</Head>
+      {live.error ? <p className="comb-notice" data-tone="bad" role="alert"><b>Runs could not be read.</b> {live.error}</p> : live.version ? null : <p className="comb-fine" role="status">Reading…</p>}
       {gap ? <p className="comb-notice" data-tone="warn" role="status">{gap}</p> : null}
       {live.version && wanted && !open ? <p className="comb-notice" data-tone="warn" role="status">Run {wanted} is not among the newest runs, so it cannot be opened here. Its specialist may still have it.</p> : null}
       {live.version ? <>
-        <div className="section-tabs"><PanelTabs active={tab || "list"} label="Runs" onChange={(id) => go(id === "volume" ? "/control/#heatmap" : "/control/#runs")} tabs={[{ id: "list", label: "Newest runs", count: mine.length }, { id: "volume", label: "When runs start" }]} /></div>
+        <div className="section-tabs"><PanelTabs active={tab || "list"} label="Runs" onChange={(id) => go(id === "volume" ? "/control/#heatmap" : "/control/#runs")} tabs={[{ id: "list", label: "Newest runs", count: mine.length }, { id: "volume", label: "Activity by hour" }]} /></div>
         {tab === "volume" ? <Volume onSlug={setSlug} slug={slug} /> : (
           <Panel>
             <PanelHead note={`${visible.length} of ${mine.length} shown`} title="Newest runs" />
             <ListControls filters={filters} onQuery={setQuery} onReset={() => { views.resetView(); setQuery(""); }} query={query} searchLabel="Search title, repository or run id" sortOptions={[{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }, { value: "longest", label: "Longest first" }]} views={views} />
             {mine.length ? <MoreList empty="No run matches." first={12} items={visible} noun="runs" renderItem={(run: RunEvent) => {
               const odd = unusual(run);
-              return <Row data-product={run.slug} detail={<>{[run.product, run.repository !== run.capability && run.repository, age(run.startedAt), duration(run.durationMs), odd].filter(Boolean).join(", ")}{run.summary && run.summary !== run.capability ? <span className="one-line">{run.summary}</span> : null}</>} end={<State tone={RUN_TONES[run.status]}>{run.word}</State>} key={`${run.slug}-${run.id}`} mark={<ProductMark slug={run.slug} />} onClick={() => go(`/control/?run=${encodeURIComponent(run.id)}#runs`)} title={run.capability} />;
+              return <Row data-product={run.slug} detail={<>{[run.product, run.repository !== run.capability && run.repository, age(run.startedAt), run.durationMs !== null && duration(run.durationMs), odd].filter(Boolean).join(", ")}{run.summary && run.summary !== run.capability ? <span className="one-line">{run.summary}</span> : null}</>} end={<State tone={RUN_TONES[run.status]}>{run.word}</State>} key={`${run.slug}-${run.id}`} mark={<ProductMark slug={run.slug} />} onClick={() => go(`/control/?run=${encodeURIComponent(run.id)}#runs`)} title={run.capability} />;
             }} resetKey={`${needle}|${JSON.stringify(view)}|${repository}`} /> : <EmptyNote>{repository ? `No specialist has a run about ${repository}.` : "No specialist has run yet. Open one to start."}</EmptyNote>}
           </Panel>
         )}

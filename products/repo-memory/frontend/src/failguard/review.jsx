@@ -67,7 +67,7 @@ function Desk({ apiBase, busy, candidate, fetcher, onClose, post }) {
       <Simulation apiBase={apiBase} fetcher={fetcher} lesson={lessonScope(candidate.repo, candidate.id, form)} />
       <div className="decide">
         <button className="comb-button" data-main disabled={busy || !canSave(form)} onClick={() => post(`${at}/promote`, lessonBody(form), { leave: "guardrails" })} type="button">Promote to a guardrail</button>
-        <RunField field={{ key: "reason", label: "Why not? (optional)" }} form={reason} setForm={setReason} />
+        <RunField field={{ key: "reason", label: "Reason (optional)" }} form={reason} setForm={setReason} />
         <button className="comb-button" data-danger disabled={busy} onClick={() => post(`${at}/dismiss`, reason)} type="button">Dismiss</button>
       </div>
     </Panel>
@@ -110,7 +110,7 @@ export function Review({ apiBase, busy, candidates, chosen, fetcher, missing, on
         <Panel>
           <PanelHead note={`${visible.length} of ${plural(candidates.length, "candidate")} shown`} title="Failures to review"><div className="comb-actions"><button className="comb-button" data-small onClick={() => setWindow("suggest")} type="button">Report a failure</button><button className="comb-button" data-small onClick={() => setWindow("capture")} type="button">Write a lesson</button></div></PanelHead>
           <ListControls filters={filters} onQuery={setQuery} onReset={() => { views.resetView(); setQuery(""); }} query={query} searchLabel="Search repository, failure, lesson…" sortOptions={ORDERS} views={views} />
-          <MoreList empty={view.status === "open" && !needle ? "Nothing waits for you." : "No candidate matches this view."} first={8} items={visible} noun="candidates" renderItem={(item) => {
+          <MoreList empty={view.status === "open" && !needle ? "Nothing is awaiting review." : "No candidate matches this view."} first={8} items={visible} noun="candidates" renderItem={(item) => {
             const state = candidateState(item);
             return <button aria-pressed={item.id === chosen?.id} className="candidate" key={item.id} onClick={() => onChoose(item.id)} type="button"><span><b>{plainText(item.title)}</b><small>{[sourceLabel(item.source_type), item.repo, (item.occurrence_count || 1) > 1 && `seen ${item.occurrence_count} times`].filter(Boolean).join(", ")}</small></span><State tone={state.tone}>{state.label}</State></button>;
           }} resetKey={`${query}|${JSON.stringify(view)}`} />

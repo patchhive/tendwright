@@ -9,7 +9,6 @@
 .lists-end { padding: 14px 4px 0; border-top: 1px solid var(--surface-border); }
 .lists-end a { color: var(--text-strong); font-weight: 600; }
 .fleet-facts { margin-bottom: 14px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-.status-words { display: flex; flex: none; align-items: center; gap: 8px; color: var(--text-body); font-size: 13px; font-weight: 600; }
 .entry-detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ticker { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 2px 4px; color: var(--text-body); font-size: 14px; }
 .ticker b { color: var(--text-mute); font: 600 12px/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .13em; text-transform: uppercase; }
@@ -24,3 +23,13 @@
   .home-comb .honeycomb-cell { gap: 3px; }
   .comb-hero:has(.home-comb) { padding-inline: 14px; }
 }
+.entry-group summary { list-style: none; cursor: pointer; }
+.entry-group summary::-webkit-details-marker { display: none; }
+.entry-group summary:hover { background: var(--surface-dim); }
+.entry-group .comb-row-text b::after { content: " ▸"; color: var(--text-mute); }
+.entry-group[open] > summary .comb-row-text b::after { content: " ▾"; }
+.entry-group > :not(summary) { margin-left: 54px; width: auto; }
+.entry-group > .comb-row b::after { content: none !important; }
+.entry-group > .comb-row .comb-row-mark { display: none; }
+.entry-group > p { padding: 10px 4px 14px; border-top: 1px solid var(--surface-border); }
+.entry-group a { color: var(--text-strong); }

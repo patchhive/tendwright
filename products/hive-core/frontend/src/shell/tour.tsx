@@ -5,12 +5,12 @@ import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 import { go } from "./address";
 
 const STEPS = [
-  { href: "/#home", title: "Command deck", text: "One cell for each specialist, and the list of what needs you. A cell breathes only while that specialist really works." },
-  { href: "/control/#approvals", title: "Approvals", text: "Nothing risky happens without your yes. Each yes is for one exact action, and it works once." },
-  { href: "/control/#runs", title: "Runs", text: "Everything the specialists did, newest first. Open one for its full record." },
-  { href: "/control/#incidents", title: "Incidents", text: "A streak of failed runs opens one, and the next success closes it. A runbook checks a specialist without changing anything." },
-  { href: "/control/#registry", title: "Fleet", text: "How each specialist is doing, what it can do, and who depends on it." },
-  { href: "/control/#audit", title: "Change log", text: "What the server recorded. What you did in this tab is listed apart, because it goes away." },
+  { href: "/#home", title: "Command deck", text: "One cell for each specialist, and the list of what needs attention. A cell moves only while that specialist is working." },
+  { href: "/control/#approvals", title: "Approvals", text: "Risky actions wait for your approval. Each approval covers one exact action, once." },
+  { href: "/control/#runs", title: "Runs", text: "Every run of every specialist, newest first. Open one for its full record." },
+  { href: "/control/#incidents", title: "Incidents", text: "A streak of failed runs opens one, and the next success closes it. A runbook runs read-only checks against a specialist." },
+  { href: "/control/#registry", title: "Fleet", text: "Availability, capabilities and the dependency map." },
+  { href: "/control/#audit", title: "Change log", text: "Events that the server recorded. Your own actions in this tab are listed separately, because they are not saved." },
 ].filter((stop) => IN_TENDWRIGHT || stop.href !== "/#home");
 const KEY = "hivecore.tour.step";
 
@@ -48,7 +48,7 @@ export function Tour() {
   const last = now === STEPS.length - 1;
   return (
     <aside aria-label="Tour" aria-live="polite" className="tour comb-tones">
-      <div><small>Stop {now + 1} of {STEPS.length}</small><button aria-label="End the tour" className="comb-icon-button" onClick={() => show(-1)} type="button"><X size={16} /></button></div>
+      <div><small>Step {now + 1} of {STEPS.length}</small><button aria-label="End the tour" className="comb-icon-button" onClick={() => show(-1)} type="button"><X size={16} /></button></div>
       <h2>{here.title}</h2>
       <p>{here.text}</p>
       <div className="comb-actions">

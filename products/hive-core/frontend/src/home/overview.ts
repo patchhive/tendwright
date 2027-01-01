@@ -1,9 +1,9 @@
 // What the front page counts and lists, from the one answer that HiveCore gives it.
-import { statusWord, type StatusWord } from "@patchhivehq/ui/sidebar";
+import { productWord, statusWord, type StatusWord } from "@patchhivehq/ui/sidebar";
 import { inRepository } from "@patchhivehq/ui/repository-choice";
 import { productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 import { runTitle } from "@/lib/hive-data";
-import type { HomeJob, HomeProduct, HomeRun, RunCounts, SuiteHome } from "@patchhivehq/ui/suite-home";
+import { attentionOf, type HomeJob, type HomeProduct, type HomeRun, type RunCounts, type SuiteHome } from "@patchhivehq/ui/suite-home";
 
 export interface Count {
   /** Null when no product could be counted. */
@@ -21,7 +21,11 @@ const DAY = 86_400_000;
 function countListed(runs: HomeRun[], now: number): RunCounts {
   const today = runs.filter((run) => now - Date.parse(run.created_at) < DAY);
   const inState = (list: HomeRun[], ...states: string[]) => list.filter((run) => states.includes(run.lifecycle_status)).length;
+  // A run that still goes on neither breaks a streak nor proves a recovery.
+  const ended = today.filter((run) => ["completed", "failed"].includes(run.lifecycle_status)).sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at));
+  const success = ended.findIndex((run) => run.lifecycle_status === "completed");
   return {
+    failed_in_a_row: success < 0 ? ended.length : success,
     running: inState(runs, "running"), waiting: inState(runs, "queued", "standby"), started: today.length,
     completed: inState(today, "completed"), failed: inState(today, "failed"), at_least: false,
   };
@@ -51,26 +55,29 @@ export function onlyRepository(home: SuiteHome, repository: string, now = Date.n
 /** Every repository that a run, a job, an approval or a message names. */
 export const repositoriesOf = (home: SuiteHome) => [...home.runs, ...home.working, ...(home.approvals ?? []), ...(home.messages ?? [])].map(({ repository }) => repository);
 
-/** The sum over every product that answered. Says so when some did not. */
+/** The sum over every product that answered. Says so when some did not, and when a product
+    lists only its newest runs, so that the real number can be higher. */
 export function countRuns(home: SuiteHome, key: Counted): Count {
   const products = inUse(home);
   const counts = products.flatMap((product) => (product.counts ? [product.counts] : []));
   const missing = products.length - counts.length;
-  const note = missing ? `${plural(missing, "product")} not counted` : null;
   if (!counts.length) return { value: null, note: null };
   const total = counts.reduce((sum, count) => sum + count[key], 0);
-  return { value: counts.some((count) => count.at_least) && total ? `${total}+` : total, note };
+  const least = total > 0 && counts.some((count) => count.at_least);
+  const note = [least && "at least", missing && `${plural(missing, "product")} not counted`].filter(Boolean).join(", ");
+  return { value: least ? `${total}+` : total, note: note || null };
 }
 
-export function countWaitingForYou(home: SuiteHome): Count {
-  if (!home.approvals && !home.messages) return { value: null, note: null };
-  const note = !home.approvals ? "approvals not counted" : !home.messages ? "messages not counted" : null;
-  return { value: (home.approvals?.length ?? 0) + (home.messages?.length ?? 0), note };
+/** The same number as the badge in the sidebar and the length of the list. */
+export function countAttention(home: SuiteHome): Count {
+  const { total, words } = attentionOf(home);
+  const unread = unreadParts(home);
+  return { value: total, note: unread.length ? `${unread.join(" and ")} not counted` : words || null };
 }
 
 export function countStatuses(home: SuiteHome): Record<StatusWord, number> {
-  const counts = { healthy: 0, degraded: 0, down: 0, unknown: 0 };
-  for (const product of inUse(home)) counts[statusWord(product.status)] += 1;
+  const counts = { healthy: 0, degraded: 0, failing: 0, down: 0, unknown: 0 };
+  for (const product of inUse(home)) counts[productWord(product)] += 1;
   return counts;
 }
 
@@ -83,11 +90,18 @@ export interface Entry {
   href: string;
   state: string;
   tone: "bad" | "warn" | "good" | "run" | "neutral";
+  /** The single runs behind one line, for a product that failed more than once. */
+  runs?: Entry[];
+  /** How many more there are than `runs` lists. */
+  unlisted?: number;
 }
 
 const RUN_TONES: Record<string, Entry["tone"]> = {
   completed: "good", failed: "bad", running: "run", queued: "neutral", standby: "neutral", held: "warn",
 };
+
+/** A state that the suite has no word for keeps the product's own, such as "dispatched". */
+const runWord = (run: HomeRun) => (run.lifecycle_status === "unknown" && run.status ? run.status.replaceAll("_", " ") : run.lifecycle_status);
 
 export function runEntry(run: HomeRun): Entry {
   return {
@@ -97,28 +111,44 @@ export function runEntry(run: HomeRun): Entry {
     detail: [nameOf(run.product), run.summary !== run.title && run.summary].filter(Boolean).join(" · "),
     at: run.created_at,
     href: `${productAddress(run.product)}?run=${encodeURIComponent(run.id)}`,
-    state: run.lifecycle_status,
+    state: runWord(run),
     tone: RUN_TONES[run.lifecycle_status] ?? "neutral",
   };
 }
 
-/** Approvals, messages, products that are down, and failed runs of the last day. */
+/** One line for a product with failed runs. Repeated failures stay together, each with its own record. */
+function failedEntry(product: HomeProduct, runs: HomeRun[], now: number): Entry {
+  const listed = runs.filter((run) => run.product === product.slug && run.lifecycle_status === "failed" && now - Date.parse(run.created_at) < DAY).map(runEntry);
+  const failed = product.counts?.failed ?? listed.length;
+  if (failed === 1 && listed.length === 1) return listed[0];
+  const streak = product.counts?.failed_in_a_row ?? 0;
+  const reasons = [...new Set(listed.map((run) => run.detail))];
+  return {
+    key: `failed-${product.slug}`, product: product.slug,
+    title: `${nameOf(product.slug)}: ${plural(failed, "failed run")} in 24 hours`,
+    detail: [streak > 1 && (streak === failed ? "No success in between" : `The last ${streak} in a row`), reasons.length === 1 && reasons[0].replace(`${nameOf(product.slug)} · `, "")].filter(Boolean).join(" · "),
+    at: listed[0]?.at ?? null, href: "/control/#runs", state: "failed", tone: "bad", runs: listed, unlisted: failed - listed.length,
+  };
+}
+
+/** Approvals, messages, products that are down, and products with failed runs in the last day. */
 export function needsYou(home: SuiteHome, now = Date.now()): Entry[] {
+  const { down = [], failed = [] } = attentionOf(home);
   return [
     ...(home.approvals ?? []).map((approval): Entry => ({
       key: approval.id, product: approval.product, title: approval.action,
       detail: [nameOf(approval.product), approval.repository].filter(Boolean).join(" · "),
-      at: approval.created_at, href: "/control/#approvals", state: "needs approval", tone: "warn",
+      at: approval.created_at, href: "/control/#approvals", state: "awaiting approval", tone: "warn",
     })),
     ...(home.messages ?? []).map((message): Entry => ({
       key: message.id, product: message.product, title: `@${message.author} wrote on ${message.repository} #${message.number}`,
-      detail: nameOf(message.product), at: message.received_at, href: "/control/#engagements", state: "needs an answer", tone: "warn",
+      detail: nameOf(message.product), at: message.received_at, href: "/control/#engagements", state: "awaiting reply", tone: "warn",
     })),
-    ...inUse(home).filter((product) => statusWord(product.status) === "down").map((product): Entry => ({
-      key: `down-${product.slug}`, product: product.slug, title: `${nameOf(product.slug)} does not answer`,
-      detail: "Its other pages may not work until it does", at: null, href: "/control/#registry", state: "down", tone: "bad",
+    ...down.map((product): Entry => ({
+      key: `down-${product.slug}`, product: product.slug, title: `${nameOf(product.slug)} is not reachable`,
+      detail: "See the dependency map for what this affects", at: null, href: "/control/#registry", state: "down", tone: "bad",
     })),
-    ...home.runs.filter((run) => run.lifecycle_status === "failed" && now - Date.parse(run.created_at) < DAY).map(runEntry),
+    ...failed.map((product) => failedEntry(product, home.runs, now)),
   ];
 }
 
@@ -137,5 +167,5 @@ export function unreadParts(home: SuiteHome): string[] {
 }
 
 export function delay(product: HomeProduct): string {
-  return product.latency_ms === null ? "no delay measured" : `answered in ${product.latency_ms} ms`;
+  return product.latency_ms === null ? "no latency measured" : `answered in ${product.latency_ms} ms`;
 }

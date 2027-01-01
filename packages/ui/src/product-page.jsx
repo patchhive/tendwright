@@ -8,7 +8,7 @@ import { ProductIcon } from "./honeycomb.jsx";
 import { historyUnknown } from "./history-read.js";
 import { ListControls, RepositoryPicker } from "./list-controls.jsx";
 import { OutsideLink } from "./outside-link.jsx";
-import { Dialog, EmptyNote, Hero, Panel, PanelHead, Row, State } from "./page-parts.jsx";
+import { Dialog, EmptyNote, Hero, PageFooter, Panel, PanelHead, Row, State } from "./page-parts.jsx";
 import { suiteProduct } from "./suite-products.js";
 import { IN_TENDWRIGHT } from "./tendwright.js";
 import { useProductApp } from "./use-product-app.js";
@@ -250,7 +250,7 @@ export function ProductPage({ apiBase, auth, config, fetcher }) {
         {activeTab === "history" ? <HistorySection app={app} config={config} /> : null}
         {activeTab === "checks" ? <ChecksSection app={app} config={config} /> : null}
         {activeTab === "sources" ? <SettingsSection app={app} config={config} onRun={app.run} /> : null}
-        <footer className="comb-footer"><b>{config.name} by PatchHive</b><span>{config.subtitle}</span><span>Autonomous maintenance suite</span></footer>
+        <PageFooter job={config.subtitle} name={config.name} />
       </main>
       {app.selected ? <Finding config={config} item={app.selected} onClose={() => app.setSelected(null)} /> : null}
     </AppFrame>

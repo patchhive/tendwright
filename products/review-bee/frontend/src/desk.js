@@ -35,8 +35,8 @@ export function headline(result) {
   const pull = `${result.pr_title || result.repo} (#${result.pr_number})`;
   if (!left.length) {
     return result.status === "quiet"
-      ? { title: "No one has asked for a change", lead: `${pull} has no review feedback to act on. That says nothing about its tests or its risk.` }
-      : { title: "Every ask is settled", lead: `${pull} has no open review feedback. That says nothing about its tests or its risk.` };
+      ? { title: "No changes requested", lead: `${pull} has no review feedback to act on. That says nothing about its tests or its risk.` }
+      : { title: "Every requested change is resolved", lead: `${pull} has no open review feedback. That says nothing about its tests or its risk.` };
   }
   const people = [...new Set(left.flatMap((item) => item.commenter_logins || []))];
   return { title: `${plural(left.length, "thing")} left to fix`, lead: `${pull}${people.length ? `, asked by ${names(people)}` : ""}.` };

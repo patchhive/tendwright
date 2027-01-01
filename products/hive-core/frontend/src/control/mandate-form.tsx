@@ -7,7 +7,7 @@ import { remember } from "@/shell/session-log";
 
 /** What a mandate asks to be allowed to do. What it gets is worked out again each time it starts something. */
 export const AUTONOMY: Record<MandateAutonomy, string> = {
-  observe: "Only look", propose: "Propose work", act_with_approval: "Act after my yes", act: "Act alone",
+  observe: "Observe only", propose: "Propose work", act_with_approval: "Act with approval", act: "Act autonomously",
 };
 
 const EMPTY: MandateConfig = {
@@ -31,14 +31,14 @@ export function MandateForm({ mandate, onClose, onSaved }: { mandate?: MandateRe
 
   async function save() {
     const config: MandateConfig = { ...form, name: form.name.trim(), objective: form.objective.trim(), scope: { ...form.scope, search_query: form.scope.search_query.trim(), topics: list(topics), languages: list(languages) }, limits: { ...form.limits, cost_budget_cents_per_day: Math.round(Number(cost) * 100) } };
-    if (!config.scope.search_query && !config.scope.topics.length && !config.scope.languages.length) return setProblem("Say where to look: a search, a topic or a language.");
+    if (!config.scope.search_query && !config.scope.topics.length && !config.scope.languages.length) return setProblem("Enter a search, a topic or a language.");
     if (config.scope.search_query.startsWith("repo:")) return setProblem("A mandate searches across repositories, so the search cannot start with repo:.");
     setBusy(true);
     setProblem("");
     try {
       const saved = await (mandate ? updateMandate(mandate.id, mandate.revision, config) : createMandate(config));
-      tell("good", mandate ? "Mandate saved" : "Mandate made", mandate ? saved.config.name : `${saved.config.name} is ${saved.lifecycle.state}.`);
-      remember({ kind: "action", title: mandate ? "Changed a mandate" : "Made a mandate", detail: saved.config.name });
+      tell("good", mandate ? "Mandate saved" : "Mandate created", mandate ? saved.config.name : `${saved.config.name} is ${saved.lifecycle.state}.`);
+      remember({ kind: "action", title: mandate ? "Edited a mandate" : "Created a mandate", detail: saved.config.name });
       onSaved();
       onClose();
     } catch (cause) {
@@ -48,31 +48,31 @@ export function MandateForm({ mandate, onClose, onSaved }: { mandate?: MandateRe
   }
 
   return (
-    <Dialog onClose={onClose} title={mandate ? `Change ${mandate.config.name}` : "New mandate"}>
+    <Dialog onClose={onClose} title={mandate ? `Edit ${mandate.config.name}` : "New mandate"}>
       <form className="comb-stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <label className="comb-field"><span>Name</span><input className="comb-input" maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Keep small Rust tools healthy" required value={form.name} /></label>
-        <label className="comb-field"><span>What should it achieve?</span><textarea className="comb-input" onChange={(event) => setForm({ ...form, objective: event.target.value })} required rows={2} value={form.objective} /></label>
-        <fieldset className="mandate-part"><legend>Where it looks</legend><div className="comb-form">
+        <label className="comb-field"><span>Objective</span><textarea className="comb-input" onChange={(event) => setForm({ ...form, objective: event.target.value })} required rows={2} value={form.objective} /></label>
+        <fieldset className="mandate-part"><legend>Scope</legend><div className="comb-form">
           <label className="comb-field"><span>Languages</span><input className="comb-input" onChange={(event) => setLanguages(event.target.value)} placeholder="rust, typescript" value={languages} /></label>
           <label className="comb-field"><span>Topics</span><input className="comb-input" onChange={(event) => setTopics(event.target.value)} placeholder="cli, developer-tools" value={topics} /></label>
           <label className="comb-field"><span>GitHub search</span><input className="comb-input" onChange={(event) => scope({ search_query: event.target.value })} value={form.scope.search_query} /></label>
-          {number("Stars, at least", form.scope.min_stars, 0, 1_000_000, (min_stars) => scope({ min_stars }))}
-          {number("Repositories each time", form.scope.max_repositories, 1, 25, (max_repositories) => scope({ max_repositories }))}
-          {number("Issues to read in each", form.scope.issues_per_repository, 5, 100, (issues_per_repository) => scope({ issues_per_repository }))}
+          {number("Minimum stars", form.scope.min_stars, 0, 1_000_000, (min_stars) => scope({ min_stars }))}
+          {number("Repositories per run", form.scope.max_repositories, 1, 25, (max_repositories) => scope({ max_repositories }))}
+          {number("Issues per repository", form.scope.issues_per_repository, 5, 100, (issues_per_repository) => scope({ issues_per_repository }))}
           {number("An issue is stale after (days)", form.scope.stale_days, 1, 730, (stale_days) => scope({ stale_days }))}
         </div></fieldset>
-        <fieldset className="mandate-part"><legend>What it may do</legend>
+        <fieldset className="mandate-part"><legend>Autonomy and limits</legend>
           <div className="ladder">{Object.entries(AUTONOMY).map(([id, label]) => <label key={id}><input checked={form.requested_autonomy === id} name="autonomy" onChange={() => setForm({ ...form, requested_autonomy: id as MandateAutonomy })} type="radio" /><span>{label}</span></label>)}</div>
-          <p className="comb-fine">This is the most it may do. Each time it starts something, HiveCore may allow less, going by the latest smoke tests and how earlier pull requests were received.</p>
+          <p className="comb-fine">This is an upper limit. HiveCore may allow less each time, depending on the latest smoke tests and the outcomes of earlier pull requests.</p>
           <div className="comb-form">
-            {number("Open pull requests", form.limits.pr_budget, 0, 100, (pr_budget) => limits({ pr_budget }))}
-            {number("For each owner", form.limits.per_owner_open_prs, 1, 20, (per_owner_open_prs) => limits({ per_owner_open_prs }))}
-            {number("Wait after a closed one (days)", form.limits.cooldown_after_close_days, 0, 365, (cooldown_after_close_days) => limits({ cooldown_after_close_days }))}
-            <label className="comb-field"><span>Cost for each day (US$)</span><input className="comb-input" max={10_000} min={0} onChange={(event) => setCost(event.target.value)} required step="0.01" type="number" value={cost} /></label>
+            {number("Maximum open pull requests", form.limits.pr_budget, 0, 100, (pr_budget) => limits({ pr_budget }))}
+            {number("Maximum open per owner", form.limits.per_owner_open_prs, 1, 20, (per_owner_open_prs) => limits({ per_owner_open_prs }))}
+            {number("Cooldown after a rejection (days)", form.limits.cooldown_after_close_days, 0, 365, (cooldown_after_close_days) => limits({ cooldown_after_close_days }))}
+            <label className="comb-field"><span>AI budget per day (US$)</span><input className="comb-input" max={10_000} min={0} onChange={(event) => setCost(event.target.value)} required step="0.01" type="number" value={cost} /></label>
           </div>
         </fieldset>
         {problem ? <p className="comb-notice" data-tone="bad" role="alert">{problem}</p> : null}
-        <div className="comb-actions"><button className="comb-button" data-main disabled={busy} type="submit">{busy ? "Saving…" : mandate ? "Save" : "Make it"}</button><button className="comb-button" onClick={onClose} type="button">Cancel</button></div>
+        <div className="comb-actions"><button className="comb-button" data-main disabled={busy} type="submit">{busy ? "Saving…" : mandate ? "Save" : "Create mandate"}</button><button className="comb-button" onClick={onClose} type="button">Cancel</button></div>
       </form>
     </Dialog>
   );

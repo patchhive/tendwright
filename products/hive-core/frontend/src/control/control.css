@@ -124,9 +124,9 @@ fieldset.mandate-part { min-width: 0; margin: 0; padding: 16px 0 0; border: 0; b
 .wiring .honeycomb { --cell: clamp(74px, 7vw, 104px); padding: 8px 0 20px; }
 .wiring .honeycomb-cell[data-tie="none"] { background: var(--surface-border); color: var(--text-dim); }
 .wiring .honeycomb-cell[data-tie="none"]::before { background: var(--surface-dim); }
-.wiring .honeycomb-cell:is([data-tie="waits"], [data-tie="needed"]) { background: var(--accent-edge); color: var(--accent); }
-.wiring .honeycomb-cell:is([data-tie="waits"], [data-tie="needed"])::before { background: var(--accent-tint); }
-.wiring .honeycomb-cell:is([data-tie="waits"], [data-tie="needed"]) .honeycomb-name { color: var(--text-strong); }
+.wiring .honeycomb-cell:is([data-tie="waits"], [data-tie="needed"], [data-tie="both"]) { background: var(--accent-edge); color: var(--accent); }
+.wiring .honeycomb-cell:is([data-tie="waits"], [data-tie="needed"], [data-tie="both"])::before { background: var(--accent-tint); }
+.wiring .honeycomb-cell:is([data-tie="waits"], [data-tie="needed"], [data-tie="both"]) .honeycomb-name { color: var(--text-strong); }
 .wiring .honeycomb-cell[data-tie="self"] { background: var(--accent); }
 .wiring .honeycomb-cell[data-tie="self"]::before { inset: 4px; }
 .reach { display: grid; gap: 18px; }
@@ -213,3 +213,15 @@ fieldset.mandate-part { min-width: 0; margin: 0; padding: 16px 0 0; border: 0; b
   .comb-row:has(> .comb-state) .comb-row-text { flex-basis: calc(100% - 60px); }
   .comb-row > .comb-state { margin-left: 52px; }
 }
+.dependency header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.dependency-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0; }
+.dependency dl { display: grid; gap: 8px; margin: 10px 0 0; }
+.dependency dt { color: var(--text-strong); font-weight: 600; }
+.dependency dd { margin: 0; }
+.spend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; }
+.spend meter { flex: 1 1 140px; height: 12px; }
+.spend b { color: var(--tone); font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend[data-tone="neutral"] b { color: var(--text-strong); }
+.stops-may { margin: 0 0 14px; font-size: 14px; }
+.spend small { flex: 1 0 100%; color: var(--text-mute); font-size: 13px; }
+.comb-evidence .link, .stops-may .link { display: inline-block; padding: 6px 0; color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

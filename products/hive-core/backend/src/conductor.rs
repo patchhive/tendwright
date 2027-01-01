@@ -251,6 +251,16 @@ impl WorkLifecycle {
         }
     }
 
+    /// When the receiving product took the work, if it did.
+    pub fn delivered_at(&self) -> Option<&str> {
+        match self {
+            Self::Dispatched { dispatched_at, .. } => Some(dispatched_at),
+            Self::Shipped { shipped_at, .. } => Some(shipped_at),
+            Self::Completed { completed_at, .. } => Some(completed_at),
+            _ => None,
+        }
+    }
+
     pub fn is_terminal(&self) -> bool {
         matches!(
             self,
@@ -291,6 +301,12 @@ pub struct WorkHandoffEdge {
     pub to_product: String,
     pub work_items: u32,
     pub active_work_items: u32,
+    /// Work that reached the second product and was not turned down.
+    pub delivered: u32,
+    /// Work that ended without reaching a result there.
+    pub failed: u32,
+    /// When the newest delivery was. Empty when nothing was delivered yet.
+    pub last_delivered_at: Option<String>,
     pub last_observed_at: String,
 }
 

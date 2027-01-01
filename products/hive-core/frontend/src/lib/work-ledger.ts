@@ -75,6 +75,10 @@ export interface WorkHandoffEdge {
   to_product: string;
   work_items: number;
   active_work_items: number;
+  delivered: number;
+  failed: number;
+  /** Null when nothing was delivered yet. */
+  last_delivered_at: string | null;
   last_observed_at: string;
 }
 

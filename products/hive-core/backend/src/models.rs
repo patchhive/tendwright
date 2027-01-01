@@ -294,18 +294,27 @@ pub struct RunCounts {
     pub started: u32,
     pub completed: u32,
     pub failed: u32,
+    /// The newest runs of the last 24 hours that failed one after the other.
+    #[serde(default)]
+    pub failed_in_a_row: u32,
     /// The product lists only its newest runs, and all of them are from the last 24 hours.
     pub at_least: bool,
 }
 
 impl RunCounts {
     /// Every product lists at least this many runs, if it has them.
-    const LISTED: usize = 25;
+    pub const LISTED: usize = 25;
 
-    pub fn of(runs: &[contract::ProductRunSummary], now: chrono::DateTime<Utc>) -> Self {
+    /// `listed` is how many runs the list holds at the most.
+    pub fn of(
+        runs: &[contract::ProductRunSummary],
+        listed: usize,
+        now: chrono::DateTime<Utc>,
+    ) -> Self {
         use contract::RunLifecycleStatus as Status;
         let mut counts = Self::default();
         let mut older = false;
+        let mut recent: Vec<(chrono::DateTime<Utc>, bool)> = Vec::new();
         for run in runs {
             match run.lifecycle_status {
                 Status::Running => counts.running += 1,
@@ -313,18 +322,28 @@ impl RunCounts {
                 _ => {}
             }
             let started = chrono::DateTime::parse_from_rfc3339(&run.created_at);
-            if !started.is_ok_and(|started| now - started.to_utc() < chrono::Duration::hours(24)) {
+            let Some(started) = started
+                .ok()
+                .map(|started| started.to_utc())
+                .filter(|started| now - *started < chrono::Duration::hours(24))
+            else {
                 older = true;
                 continue;
-            }
+            };
             counts.started += 1;
+            // A run that still goes on neither breaks a streak nor proves a recovery.
+            if matches!(run.lifecycle_status, Status::Completed | Status::Failed) {
+                recent.push((started, run.lifecycle_status == Status::Failed));
+            }
             match run.lifecycle_status {
                 Status::Completed => counts.completed += 1,
                 Status::Failed => counts.failed += 1,
                 _ => {}
             }
         }
-        counts.at_least = !older && runs.len() >= Self::LISTED;
+        recent.sort_by_key(|(started, _)| std::cmp::Reverse(*started));
+        counts.failed_in_a_row = recent.iter().take_while(|(_, failed)| *failed).count() as u32;
+        counts.at_least = !older && runs.len() >= listed;
         counts
     }
 }

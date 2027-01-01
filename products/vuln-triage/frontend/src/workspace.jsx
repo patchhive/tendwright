@@ -54,7 +54,7 @@ function CaseFile({ app, entry }) {
       <Climb finding={top} />
       <Facts facts={[[findings.length > 1 ? "The oldest is open for" : "Open for", oldest.length ? plural(Math.max(...oldest), "day") : null], ["Likely owner", ownerOf(top)], isDependency(top) && ["Affected versions", rangeOf(top) || null], isDependency(top) && ["Chance of an attack in 30 days", likelihoodOf(top)]]} />
       {findings.length > 1 ? <div className="comb-after">{findings.slice(0, 6).map((finding) => <Row detail={finding.identifiers?.slice(0, 2).join(", ")} end={<State tone={severityTone(severityOf(finding))}>{severityOf(finding)}</State>} key={keyOf(finding)} onClick={() => open(finding)} title={plainText(finding.summary) || nameOf(finding)} />)}{findings.length > 6 ? <p className="comb-fine comb-after">{findings.length - 6} more are in the list below.</p> : null}</div> : null}
-      <div className="comb-actions comb-after"><OutsideLink href={top.html_url}>Open the alert</OutsideLink><button className="comb-button" data-small onClick={() => open(top)} type="button">All the evidence</button></div>
+      <div className="comb-actions comb-after"><OutsideLink href={top.html_url}>Open the alert</OutsideLink><button className="comb-button" data-small onClick={() => open(top)} type="button">Show all evidence</button></div>
     </Panel>
   );
 }

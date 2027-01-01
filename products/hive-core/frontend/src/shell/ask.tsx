@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/http";
 import { messageOf } from "./notices";
 import { remember } from "./session-log";
 
-const SUGGESTIONS = ["Which specialists are degraded, and why?", "What failed in the last hour?", "Which specialists can I not send work to?", "What should I look at first today?"];
+const SUGGESTIONS = ["Which specialists are degraded, and why?", "What failed in the last hour?", "Which specialists cannot receive work?", "What needs attention first?"];
 
 interface Asked {
   question: string;
@@ -72,7 +72,7 @@ export function AskDialog({ ask: now, onClose }: { ask: ReturnType<typeof useAsk
       {now.state === "idle" ? <div className="comb-inline">{SUGGESTIONS.map((question) => <button className="comb-button" data-small key={question} onClick={() => { setText(question); void now.ask(question); }} type="button">{question}</button>)}</div> : (
         <div aria-busy={busy} aria-live="polite" className="ask-answer" data-tone={now.state === "failed" ? "bad" : undefined}>
           <b>{now.question}</b>
-          <p>{now.state === "waiting" ? "Reading what the suite recorded…" : now.answer}</p>
+          <p>{now.state === "waiting" ? "Reading the recorded data…" : now.answer}</p>
           {now.state === "stopped" ? <p className="comb-fine">You stopped this answer, so it is not complete.</p> : null}
         </div>
       )}

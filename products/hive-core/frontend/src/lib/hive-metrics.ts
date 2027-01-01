@@ -41,7 +41,7 @@ export function runHeatmap(productName?: string): Heatmap {
   let earliest: number | null = null;
 
   for (const run of RUNS) {
-    if (productName && run.product !== productName) continue;
+    if (run.madeRun || (productName && run.product !== productName)) continue;
     if (!run.startedAt) {
       // Counted separately rather than dropped silently, so a feed carrying no
       // timestamps reads as "nothing placeable" instead of "nothing happened".

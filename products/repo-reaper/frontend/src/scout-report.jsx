@@ -17,7 +17,7 @@ export function ScoutReport({ report }) {
       {top?.title ? <div><h3>Best candidate: {top.title}</h3><p className="comb-fine">{top.repo}{top.score == null ? "" : `, ${top.score} / 100`}</p><p>{top.why}</p></div> : null}
       <div><h3>Risk</h3><p>{report.risk || "The Scout named no risk."}</p></div>
       {candidates.length ? <div><h3>Shortlist</h3>{candidates.map((candidate, index) => <Row detail={<>{candidate.repo}{candidate.score == null ? "" : `, ${candidate.score} / 100`}<br />{candidate.reason}</>} end={<State tone={tone(candidate.call)}>{candidate.call || "review"}</State>} key={`${candidate.repo}-${candidate.title}-${index}`} title={candidate.title || "Untitled"} />)}</div> : null}
-      <details><summary>The whole report as data</summary><pre className="comb-pre">{JSON.stringify(report, null, 2)}</pre></details>
+      <details><summary>Show raw report data</summary><pre className="comb-pre">{JSON.stringify(report, null, 2)}</pre></details>
     </div>
   );
 }

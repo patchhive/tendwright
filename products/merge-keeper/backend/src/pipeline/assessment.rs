@@ -105,6 +105,20 @@ fn on_by_default(name: &str) -> bool {
         .unwrap_or(true)
 }
 
+/// How big the change is. What GitHub did not say stays unknown.
+pub(crate) fn size_in_words(metrics: &MergeMetrics) -> String {
+    format!(
+        "{} files, +{} / -{}",
+        known(metrics.changed_files),
+        known(metrics.additions),
+        known(metrics.deletions)
+    )
+}
+
+pub(crate) fn known(number: Option<u32>) -> String {
+    number.map_or_else(|| "unknown".into(), |number| number.to_string())
+}
+
 pub async fn build_assessment(
     state: &AppState,
     context: &GitHubMergeContext,
@@ -119,6 +133,11 @@ pub async fn build_assessment(
         review_thread_metrics(context);
     let commit_health = &context.commit_health;
 
+    let patches = parse_diff(&context.diff);
+    let changed_files = context
+        .pr
+        .changed_files
+        .or_else(|| (!patches.is_empty()).then_some(patches.len() as u32));
     let metrics = MergeMetrics {
         approvals,
         changes_requested,
@@ -131,7 +150,7 @@ pub async fn build_assessment(
         successful_checks: commit_health.successful_contexts + commit_health.successful_checks,
         pending_checks: commit_health.pending_contexts + commit_health.pending_checks,
         failing_checks: commit_health.failing_contexts + commit_health.failing_checks,
-        changed_files: context.pr.changed_files,
+        changed_files,
         additions: context.pr.additions,
         deletions: context.pr.deletions,
     };
@@ -296,20 +315,19 @@ pub async fn build_assessment(
         ));
     }
 
-    if context.pr.changed_files >= 20 || context.pr.additions >= 900 {
+    let size = size_in_words(&metrics);
+    if metrics.changed_files >= Some(20) || metrics.additions >= Some(900) {
         warnings.push(make_signal(
             "wide-diff",
             "warn",
             "The diff is getting wide",
             format!(
-                "This PR touches {} files with +{} / -{}, which makes merge confidence harder even when individual signals look okay.",
-                context.pr.changed_files, context.pr.additions, context.pr.deletions
+                "This PR is big ({size}), which makes merge confidence harder even when individual signals look okay."
             ),
             vec![],
         ));
     }
 
-    let patches = parse_diff(&context.diff);
     let changed_paths = patches
         .iter()
         .flat_map(|patch| patch.paths().map(String::from))
@@ -319,10 +337,7 @@ pub async fn build_assessment(
         revision: context.pr.head_sha.clone(),
         title: format!("#{} {}", context.pr.number, context.pr.title),
     };
-    let diff_summary = format!(
-        "{} files, +{} / -{}",
-        context.pr.changed_files, context.pr.additions, context.pr.deletions
-    );
+    let diff_summary = size;
     let task_summary = format!(
         "Assess merge readiness for PR #{}: {}",
         context.pr.number, context.pr.title

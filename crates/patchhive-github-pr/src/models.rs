@@ -28,12 +28,13 @@ pub struct GitHubPullRequestDetail {
     pub head_ref: String,
     #[serde(default)]
     pub base_ref: String,
+    /// None when GitHub did not say, which is not the same as an empty change.
     #[serde(default)]
-    pub additions: u32,
+    pub additions: Option<u32>,
     #[serde(default)]
-    pub deletions: u32,
+    pub deletions: Option<u32>,
     #[serde(default)]
-    pub changed_files: u32,
+    pub changed_files: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

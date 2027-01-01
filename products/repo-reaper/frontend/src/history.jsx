@@ -35,7 +35,7 @@ export default function History({ go, openRun, opened, reaper, repository, runs 
   return (
     <Panel>
       <div className="reaper-tabs">
-        <PanelTabs active={list} label="What to look at" onChange={setList} tabs={[{ id: "runs", label: "Runs", count: unknown ? null : runs.length }, { id: "rejected", label: "Rejected patches", count: rejected?.length ?? null }, { id: "agents", label: "Agent outcomes" }]} />
+        <PanelTabs active={list} label="Checks" onChange={setList} tabs={[{ id: "runs", label: "Runs", count: unknown ? null : runs.length }, { id: "rejected", label: "Rejected patches", count: rejected?.length ?? null }, { id: "agents", label: "Agent outcomes" }]} />
         <button className="comb-button" data-small disabled={reaper.loading} onClick={reaper.refresh} type="button">{reaper.loading ? "Refreshing…" : "Refresh"}</button>
       </div>
       {list === "runs" ? <Runs openRun={openRun} repository={repository} runs={runs} unknown={unknown} /> : null}

@@ -25,7 +25,7 @@ export const PARTS = [
   { id: "tokens", label: "Service tokens", key: "t" },
   { id: "drift", label: "Contract drift", key: "x" },
   { id: "capabilities", label: "Capabilities", key: "q" },
-  { id: "wiring", label: "Who needs whom", key: "w" },
-  { id: "heatmap", label: "When runs start", key: "v" },
+  { id: "wiring", label: "Dependency map", key: "w" },
+  { id: "heatmap", label: "Activity by hour", key: "v" },
   { id: "runbook-history", label: "Runbook history", key: "k" },
 ].map((part) => ({ href: `/control/#${part.id}`, ...part }));

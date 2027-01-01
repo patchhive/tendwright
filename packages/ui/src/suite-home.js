@@ -57,10 +57,33 @@ export function useSuiteHome(on = true, every = EVERY) {
   return { ...read, refresh };
 }
 
-/** Approvals that wait and runs that failed in the last day. Null when neither could be read. */
-export function waitingCount(home) {
-  if (!home) return null;
-  const failed = home.products.filter((product) => product.enabled && product.counts).reduce((sum, product) => sum + product.counts.failed, 0);
-  const total = (home.approvals?.length || 0) + failed;
-  return total || (home.approvals ? 0 : null);
+/** So many failures one after the other are a pattern, and no longer one bad run. */
+export const FAILING_STREAK = 3;
+
+/** A product can answer perfectly well while everything it does fails. Those are two facts. */
+export function isFailing(product) {
+  return (product.counts?.failed_in_a_row || 0) >= FAILING_STREAK;
+}
+
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * What needs someone: one for each approval and message, and one for each product that is down
+ * or had a failed run in the last day. The badge, the tile and the list all count this way, so
+ * ten failures of one product are one thing to look at. `total` is null when nothing was read.
+ */
+export function attentionOf(home) {
+  if (!home) return { total: null, words: "" };
+  const inUse = home.products.filter((product) => product.enabled);
+  const down = inUse.filter((product) => product.status === "offline");
+  const failed = inUse.filter((product) => product.status !== "offline" && product.counts?.failed);
+  const approvals = home.approvals?.length || 0;
+  const messages = home.messages?.length || 0;
+  const total = approvals + messages + down.length + failed.length;
+  const read = home.approvals || home.messages || inUse.some((product) => product.counts);
+  const words = [
+    approvals && plural(approvals, "approval"), messages && plural(messages, "message"),
+    down.length && `${plural(down.length, "product")} down`, failed.length && `${plural(failed.length, "product")} with failed runs`,
+  ].filter(Boolean).join(", ");
+  return { down, failed, total: total || (read ? 0 : null), words };
 }

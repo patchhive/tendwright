@@ -9,8 +9,8 @@ import { remember } from "./session-log";
 /** What an action changes, before someone sends it. */
 export function effectWords(action: Pick<DispatchableAction, "effect">): string {
   switch (action.effect.kind) {
-    case "read_only": return "Only reads";
-    case "writes_local_state": return "Saves something in Tendwright";
+    case "read_only": return "Read only";
+    case "writes_local_state": return "Writes to Tendwright only";
     case "writes_external_state": return "Writes outside Tendwright, such as on GitHub";
     case "mutates_repository": return action.effect.opens_pull_request ? "Changes a repository and opens a pull request" : "Changes a repository";
   }
@@ -41,7 +41,7 @@ export function DispatchDialog({ onClose, onDone }: { onClose: () => void; onDon
     try {
       input = JSON.parse(body.trim() || "{}");
     } catch {
-      setProblem("What you send has to be valid JSON.");
+      setProblem("The input has to be valid JSON.");
       return;
     }
     setProblem("");
@@ -49,25 +49,25 @@ export function DispatchDialog({ onClose, onDone }: { onClose: () => void; onDon
     const result = await dispatchAction(product.productKey, action.id, input);
     setBusy(false);
     setOutcome(result);
-    remember({ kind: result.ok ? "action" : "info", title: result.ok ? "Sent an action" : result.approvalRequired ? "Asked for approval" : "An action was not done", detail: `${product.productName}, ${action.label}. ${result.message}` });
+    remember({ kind: result.ok ? "action" : "info", title: result.ok ? "Sent an action" : result.approvalRequired ? "Asked for approval" : "An action failed", detail: `${product.productName}, ${action.label}. ${result.message}` });
     onDone();
   }
 
   return (
-    <Dialog onClose={onClose} title="Send one action">
-      <p>HiveCore sends it to the specialist for you. Only actions that a specialist offers right now are listed.</p>
+    <Dialog onClose={onClose} title="Dispatch an action">
+      <p>HiveCore sends the action to the specialist. Only actions that are available right now are listed.</p>
       {catalog ? (
         <label className="comb-field"><span>Action</span>
           <select className="comb-input" onChange={(event) => { setChosen(event.target.value); setBody("{}"); setOutcome(null); setProblem(""); }} value={chosen}>
             <option value="">Choose one</option>
-            {catalog.map((row) => <optgroup key={row.productKey} label={row.productName}>{row.actions.map((item) => <option key={item.id} value={`${row.productKey}/${item.id}`}>{item.label}{refusalReason(item) ? " (not possible here)" : ""}</option>)}</optgroup>)}
+            {catalog.map((row) => <optgroup key={row.productKey} label={row.productName}>{row.actions.map((item) => <option key={item.id} value={`${row.productKey}/${item.id}`}>{item.label}{refusalReason(item) ? " (not available)" : ""}</option>)}</optgroup>)}
           </select>
         </label>
-      ) : problem ? null : <p role="status">Asking the specialists what they offer…</p>}
+      ) : problem ? null : <p role="status">Loading available actions…</p>}
       {action ? <>
         {action.description ? <p>{action.description}</p> : null}
-        <Facts facts={[["What it changes", effectWords(action)], ["Your approval", action.approval === "operator_required" ? "Needed for each one" : "Not needed"], ["Starts a run", action.startsRun ? "Yes" : "No"], ["Address", `${action.method} ${action.path}`], ["Token scopes", action.requiredScopes.join(", ") || "None"], ["Credentials", action.credentialRequirements.join(", ") || "None"]]} />
-        <label className="comb-field"><span>What to send (JSON)</span><textarea className="comb-input" onChange={(event) => setBody(event.target.value)} rows={5} spellCheck={false} value={body} /><small className="comb-fine">It goes out exactly as written. What you leave out gets the specialist's own default, and that is not always the careful choice.</small></label>
+        <Facts facts={[["Effect", effectWords(action)], ["Approval", action.approval === "operator_required" ? "Required each time" : "Not required"], ["Starts a run", action.startsRun ? "Yes" : "No"], ["Endpoint", `${action.method} ${action.path}`], ["Token scopes", action.requiredScopes.join(", ") || "None"], ["Credentials", action.credentialRequirements.join(", ") || "None"]]} />
+        <label className="comb-field"><span>Input (JSON)</span><textarea className="comb-input" onChange={(event) => setBody(event.target.value)} rows={5} spellCheck={false} value={body} /><small className="comb-fine">Sent exactly as written. Anything you leave out gets the specialist's own default, which is not always the cautious choice.</small></label>
         {refusal ? <p className="comb-notice" data-tone="bad">{refusal}</p> : isMutatingAction(action) && action.effect.kind !== "writes_local_state" ? <p className="comb-notice" data-tone="warn">{effectWords(action)}. Check the target before you send it.</p> : null}
       </> : null}
       {problem ? <p className="comb-notice" data-tone="bad" role="alert">{problem}</p> : null}
@@ -78,7 +78,7 @@ export function DispatchDialog({ onClose, onDone }: { onClose: () => void; onDon
           {outcome.eventId || outcome.approvalId ? <p className="comb-path comb-fine">Recorded as {outcome.eventId || outcome.approvalId}</p> : null}
         </div>
       ) : null}
-      <div className="comb-actions"><button className="comb-button" data-main disabled={!action || Boolean(refusal) || busy} onClick={send} type="button"><Send aria-hidden="true" size={15} />{busy ? "Sending…" : "Send it"}</button><button className="comb-button" onClick={onClose} type="button">Close</button></div>
+      <div className="comb-actions"><button className="comb-button" data-main disabled={!action || Boolean(refusal) || busy} onClick={send} type="button"><Send aria-hidden="true" size={15} />{busy ? "Sending…" : "Dispatch"}</button><button className="comb-button" onClick={onClose} type="button">Close</button></div>
     </Dialog>
   );
 }

@@ -1,4 +1,4 @@
-export type Status = "ok" | "warn" | "crit" | "offline" | "unknown";
+export type Status = "ok" | "warn" | "crit" | "off" | "unknown";
 
 export interface Product {
   id: string;
@@ -49,6 +49,8 @@ export interface RunEvent {
   /** What a failed run says about itself. Null when the product did not say. */
   errorCode: string | null;
   stage: string | null;
+  /** For a request that HiveCore sent: the run that came of it, which its product lists itself. */
+  madeRun: { slug: string; id: string } | null;
 }
 
 /** Some products give a run its own id as a title. That says nothing, so it gets a plain name. */

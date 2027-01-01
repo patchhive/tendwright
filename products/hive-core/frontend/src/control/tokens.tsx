@@ -26,22 +26,22 @@ export function Tokens() {
     setBusy(row.slug);
     const result = await provisionThroughHiveCore(row.slug);
     tell(result.ok ? "good" : "bad", result.ok ? `${row.productName} has a new token` : `${row.productName} got no token`, result.message);
-    if (result.ok) remember({ kind: "action", title: "Made a service token", detail: row.productName });
+    if (result.ok) remember({ kind: "action", title: "Created a service token", detail: row.productName });
     setBusy("");
     void read.refresh();
     refresh();
   }
   return (
     <Panel>
-      <PanelHead note="HiveCore makes them, and each product keeps its own. You only see their state here, never a token." title={!read.data ? "Service tokens" : blocked ? `HiveCore cannot send work to ${count(blocked, "product")}` : silent ? `${count(silent, "product")} did not say what HiveCore may send` : "HiveCore can send work to every product that takes it"} />
+      <PanelHead note="HiveCore issues one token per product. Only their state is shown, never the token." title={!read.data ? "Service tokens" : blocked ? `HiveCore cannot send work to ${count(blocked, "product")}` : silent ? `${count(silent, "product")} did not report its permissions` : "HiveCore can send work to every product that accepts it"} />
       <ReadNote of="Token states" read={read} />
       <div className="tokens">{rows.map((row) => (
         <article data-product={row.slug} key={row.productId}>
           <header><span className="comb-row-mark"><ProductMark slug={row.slug} /></span><h3>{row.productName}</h3><State tone={TONES[row.state]}>{TOKEN_STATE_LABEL[row.state]}</State></header>
           <p>{row.detail}</p>
-          {row.knownScopes.length && !["broker", "built_in"].includes(row.state) ? <ul aria-label="What it allows">{row.knownScopes.map((scope) => <li className="comb-pill" data-off={row.scopes.includes(scope) ? undefined : "true"} key={scope}>{scope}{row.scopes.includes(scope) ? "" : ": no"}</li>)}</ul> : null}
-          <p className="comb-fine">{[row.name, row.rotatedAt && `renewed ${day(row.rotatedAt)}`, row.expiresAt && `runs out ${day(row.expiresAt)}`, row.fingerprint && `fingerprint ${row.fingerprint}`, cannot(row) && "HiveCore cannot send it work"].filter(Boolean).join(", ")}</p>
-          {["missing", "legacy", "expired", "expiring"].includes(row.state) ? <button className="comb-button" data-small disabled={Boolean(busy)} onClick={() => void renew(row)} type="button">{row.state === "missing" ? <KeyRound aria-hidden="true" size={14} /> : <RefreshCw aria-hidden="true" size={14} />}{busy === row.slug ? "Working…" : row.state === "missing" ? "Make a token" : "Renew it"}</button> : null}
+          {row.knownScopes.length && !["broker", "built_in"].includes(row.state) ? <ul aria-label="Scopes">{row.knownScopes.map((scope) => <li className="comb-pill" data-off={row.scopes.includes(scope) ? undefined : "true"} key={scope}>{scope}{row.scopes.includes(scope) ? "" : ": no"}</li>)}</ul> : null}
+          <p className="comb-fine">{[row.name, row.rotatedAt && `renewed ${day(row.rotatedAt)}`, row.expiresAt && `expires ${day(row.expiresAt)}`, row.fingerprint && `fingerprint ${row.fingerprint}`, cannot(row) && "HiveCore cannot send it work"].filter(Boolean).join(", ")}</p>
+          {["missing", "legacy", "expired", "expiring"].includes(row.state) ? <button className="comb-button" data-small disabled={Boolean(busy)} onClick={() => void renew(row)} type="button">{row.state === "missing" ? <KeyRound aria-hidden="true" size={14} /> : <RefreshCw aria-hidden="true" size={14} />}{busy === row.slug ? "Working…" : row.state === "missing" ? "Create token" : "Renew token"}</button> : null}
         </article>
       ))}</div>
     </Panel>

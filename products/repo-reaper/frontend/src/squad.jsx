@@ -59,7 +59,7 @@ export default function Squad({ reaper }) {
         <div className="comb-stack">
           <Presets busy={busy} perform={perform} presets={reaper.presets} team={team} />
           <Panel>
-            <PanelHead note="A provider that refuses too many calls rests for a while" title="Resting providers" />
+            <PanelHead note="A provider that refuses too many calls is paused for a while" title="Rate-limited providers" />
             {Object.entries(cooldowns || {}).map(([provider, seconds]) => <Row detail={`${plural(Math.ceil(seconds / 60), "minute")} left`} end={<button className="comb-button" data-small disabled={busy} onClick={() => perform(`cooldowns/${encodeURIComponent(provider)}`, { method: "DELETE" }, `${PROVIDERS[provider] || provider} can be used again.`, false)} type="button">Use again now</button>} key={provider} title={PROVIDERS[provider] || provider} />)}
             {cooldowns && Object.keys(cooldowns).length ? null : <EmptyNote>{cooldowns ? "No provider is resting." : "This could not be read."}</EmptyNote>}
           </Panel>

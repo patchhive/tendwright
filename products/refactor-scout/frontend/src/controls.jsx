@@ -1,13 +1,13 @@
 import { NotesPanel, PresetPanel, RepositoryListPanel, RunField, SchedulePanel, ServiceTokenPanel } from "@patchhivehq/ui";
 import { DEFAULT_SETTINGS, describe, settingsProblem, toPayload, toSettings } from "./inspection.js";
 
-const MODE = { key: "mode", label: "Where to look", type: "select", options: [{ value: "direct", label: "One repository or folder" }, { value: "discovery", label: "Search GitHub" }] };
-const MOST = { key: "max_files", label: "Most files to read", type: "number", min: 25, max: 1500 };
+const MODE = { key: "mode", label: "Scope", type: "select", options: [{ value: "direct", label: "One repository or folder" }, { value: "discovery", label: "Search GitHub" }] };
+const MOST = { key: "max_files", label: "Maximum files", type: "number", min: 25, max: 1500 };
 const DIRECT = [{ key: "repo_path", label: "Repository or folder", placeholder: "owner/repository or /folder" }, MOST];
 const DISCOVERY = [
-  { key: "query", label: "Words to search for", placeholder: "developer tools" }, { key: "topics", label: "Topics", placeholder: "cli, maintenance" },
-  { key: "languages", label: "Languages", placeholder: "rust, python" }, { key: "min_stars", label: "Fewest stars", type: "number", min: 1 },
-  { key: "cooldown_days", label: "Days before the same repository again", type: "number", min: 1, max: 365 }, MOST,
+  { key: "query", label: "Search keywords", placeholder: "developer tools" }, { key: "topics", label: "Topics", placeholder: "cli, maintenance" },
+  { key: "languages", label: "Languages", placeholder: "rust, python" }, { key: "min_stars", label: "Minimum stars", type: "number", min: 1 },
+  { key: "cooldown_days", label: "Days before rescanning a repository", type: "number", min: 1, max: 365 }, MOST,
 ];
 
 function ScopeFields({ settings, setSettings }) {

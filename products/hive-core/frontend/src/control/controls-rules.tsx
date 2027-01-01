@@ -13,9 +13,9 @@ function Rule({ onChange, onRemove, policy }: { onChange: (patch: Partial<Reposi
   const check = (label: string, checked: boolean, patch: (checked: boolean) => Partial<RepositoryPolicy>) => <label className="comb-check"><input checked={checked} disabled={locked} onChange={(event) => onChange(patch(event.target.checked))} type="checkbox" /> {label}</label>;
   return (
     <li className="rule" data-locked={locked || undefined}>
-      <header><b className="comb-path">{policy.repository}</b>{locked ? <State tone="bad">its owner opted out</State> : <button aria-label={`Remove the rule for ${policy.repository}`} className="comb-icon-button" onClick={onRemove} type="button"><Trash2 aria-hidden="true" size={16} /></button>}</header>
-      <div className="comb-actions">{check("Trusted", policy.trusted, (trusted) => ({ trusted, ...(trusted ? { operator_excluded: false } : {}) }))}{check("On the allow list", policy.allowlisted, (allowlisted) => ({ allowlisted }))}{check("Leave it alone", policy.operator_excluded, (operator_excluded) => ({ operator_excluded, ...(operator_excluded ? { trusted: false } : {}) }))}</div>
-      {locked ? <p className="comb-fine">The owner's wish comes before any rule of yours, so this one cannot be changed here.{policy.notes ? ` ${policy.notes}` : ""}</p> : <input aria-label={`Why, for ${policy.repository}`} className="comb-input" onChange={(event) => onChange({ notes: event.target.value })} placeholder="Why, if you like" value={policy.notes} />}
+      <header><b className="comb-path">{policy.repository}</b>{locked ? <State tone="bad">owner opted out</State> : <button aria-label={`Remove the rule for ${policy.repository}`} className="comb-icon-button" onClick={onRemove} type="button"><Trash2 aria-hidden="true" size={16} /></button>}</header>
+      <div className="comb-actions">{check("Trusted", policy.trusted, (trusted) => ({ trusted, ...(trusted ? { operator_excluded: false } : {}) }))}{check("Allowlisted", policy.allowlisted, (allowlisted) => ({ allowlisted }))}{check("Excluded", policy.operator_excluded, (operator_excluded) => ({ operator_excluded, ...(operator_excluded ? { trusted: false } : {}) }))}</div>
+      {locked ? <p className="comb-fine">The owner's opt-out overrides your rules, so this cannot be changed here.{policy.notes ? ` ${policy.notes}` : ""}</p> : <input aria-label={`Reason for ${policy.repository}`} className="comb-input" onChange={(event) => onChange({ notes: event.target.value })} placeholder="Reason (optional)" value={policy.notes} />}
     </li>
   );
 }
@@ -30,19 +30,19 @@ export function Repositories({ onChange, policies, sync }: { onChange: (policies
   const change = (repository: string, patch: Partial<RepositoryPolicy>) => onChange(policies.map((policy) => (policy.repository === repository ? { ...policy, ...patch } : policy)));
   return (
     <Panel>
-      <PanelHead note="These hold for every specialist" title="Rules for single repositories" />
-      <p className="comb-notice" data-tone={list.warn ? "warn" : "neutral"}><b>Owners who opted out in public.</b> {list.text}</p>
+      <PanelHead note="Apply to every specialist" title="Repository rules" />
+      <p className="comb-notice" data-tone={list.warn ? "warn" : "neutral"}><b>Public opt-out list.</b> {list.text}</p>
       <form className="comb-controls" onSubmit={(event) => { event.preventDefault(); if (!wanted || known) return; onChange([{ repository: wanted, trusted: false, operator_excluded: false, allowlisted: false, public_opt_out: false, source: "operator", notes: "", updated_at: "" }, ...policies]); setName(""); }}>
         <label className="comb-field"><span>Add a repository</span><input className="comb-input" onChange={(event) => setName(event.target.value)} pattern="\s*[\w.\-]+/[\w.\-]+\s*" placeholder="owner/repository" value={name} /></label>
         <button className="comb-button" disabled={!wanted || known} type="submit"><Plus aria-hidden="true" size={15} />{known ? "Already listed" : "Add"}</button>
       </form>
       {policies.length > 8 ? <SearchField label="Search the rules" onChange={setQuery} value={query} /> : null}
-      {policies.length ? <MoreList empty="No rule matches." first={12} items={shown} noun="rules" renderItem={(policy: RepositoryPolicy) => <Rule key={policy.repository} onChange={(patch) => change(policy.repository, patch)} onRemove={() => onChange(policies.filter((item) => item !== policy))} policy={policy} />} resetKey={query} /> : <EmptyNote>No rule for a single repository yet, so the general limits hold everywhere.</EmptyNote>}
+      {policies.length ? <MoreList empty="No rule matches." first={12} items={shown} noun="rules" renderItem={(policy: RepositoryPolicy) => <Rule key={policy.repository} onChange={(patch) => change(policy.repository, patch)} onRemove={() => onChange(policies.filter((item) => item !== policy))} policy={policy} />} resetKey={query} /> : <EmptyNote>No repository rule yet. The general limits apply everywhere.</EmptyNote>}
     </Panel>
   );
 }
 
-const LIFE: Record<string, [string, string]> = { reserved: ["run", "set aside"], committed: ["good", "pull request open"], released: ["neutral", "free again"], expired: ["neutral", "ran out"], unknown: ["bad", "unknown"] };
+const LIFE: Record<string, [string, string]> = { reserved: ["run", "reserved"], committed: ["good", "pull request open"], released: ["neutral", "released"], expired: ["neutral", "expired"], unknown: ["bad", "unknown"] };
 
 function Reservation({ onDone, reservation }: { onDone: () => void; reservation: PrReservation }) {
   const [busy, setBusy] = useState(false);
@@ -52,23 +52,23 @@ function Reservation({ onDone, reservation }: { onDone: () => void; reservation:
     setBusy(true);
     try {
       await releasePrReservation(reservation.id);
-      tell("good", "The slot is free again", reservation.repository);
-      remember({ kind: "destructive", title: "Freed a pull request slot", detail: `${nameOf(reservation.product)}, ${reservation.repository}` });
+      tell("good", "Slot released", reservation.repository);
+      remember({ kind: "destructive", title: "Released a pull request slot", detail: `${nameOf(reservation.product)}, ${reservation.repository}` });
     } catch (cause) {
-      tell("bad", "The slot is not free", messageOf(cause));
+      tell("bad", "The slot was not released", messageOf(cause));
     }
     setBusy(false);
     onDone();
   }
-  return <Row data-product={reservation.product} detail={[nameOf(reservation.product), `run ${reservation.run_id}`, age(reservation.updated_at), "reason" in life && life.reason, "expires_at" in life && life.expires_at && `runs out ${when(life.expires_at)}`].filter(Boolean).join(", ")} end={<span className="comb-actions"><State tone={tone}>{label}</State>{["reserved", "committed"].includes(life.state) ? <button className="comb-button" data-small disabled={busy} onClick={free} type="button">Free it</button> : null}</span>} mark={<ProductMark slug={reservation.product} />} title={reservation.repository} />;
+  return <Row data-product={reservation.product} detail={[nameOf(reservation.product), `run ${reservation.run_id}`, age(reservation.updated_at), "reason" in life && life.reason, "expires_at" in life && life.expires_at && `expires ${when(life.expires_at)}`].filter(Boolean).join(", ")} end={<span className="comb-actions"><State tone={tone}>{label}</State>{["reserved", "committed"].includes(life.state) ? <button className="comb-button" data-small disabled={busy} onClick={free} type="button">Release</button> : null}</span>} mark={<ProductMark slug={reservation.product} />} title={reservation.repository} />;
 }
 
 export function Budgets({ budgets, onDone, onLimit }: { budgets: PrBudgetStatus; onDone: () => void; onLimit: (product: string, limit: number) => void }) {
-  const field = (id: string, label: string, limit: number, used: number, remaining: number) => <label className="comb-field budget" data-product={id || undefined} key={id || "suite"}><span>{label}</span><input className="comb-input" min={0} onChange={(event) => onLimit(id, Math.max(0, Math.round(event.target.valueAsNumber || 0)))} type="number" value={limit} /><meter aria-label={`${used} used`} max={Math.max(limit, used, 1)} min={0} value={used} /><small className="comb-fine">{used} open or set aside, {remaining} left when last read</small></label>;
+  const field = (id: string, label: string, limit: number, used: number, remaining: number) => <label className="comb-field budget" data-product={id || undefined} key={id || "suite"}><span>{label}</span><input className="comb-input" min={0} onChange={(event) => onLimit(id, Math.max(0, Math.round(event.target.valueAsNumber || 0)))} type="number" value={limit} /><meter aria-label={`${used} used`} max={Math.max(limit, used, 1)} min={0} value={used} /><small className="comb-fine">{used} open or reserved, {remaining} available</small></label>;
   return (
     <>
-      <Panel><PanelHead note="How many pull requests may be open at once" title="Limits on pull requests" /><div className="comb-form budgets">{field("", "Whole suite", budgets.suite_limit, budgets.suite_used, budgets.suite_remaining)}{budgets.products.map((item) => field(item.product, nameOf(item.product), item.limit, item.used, item.remaining))}</div>{budgets.reconciliation.state === "observed" ? null : <p className="comb-fine comb-after">Not compared with GitHub: {budgets.reconciliation.reason}</p>}</Panel>
-      <Panel><PanelHead note="A specialist takes a slot before it starts, so two cannot both take the last one" title="Slots taken" /><MoreList empty="No slot has been taken yet." first={10} items={budgets.reservations} noun="slots" renderItem={(reservation: PrReservation) => <Reservation key={reservation.id} onDone={onDone} reservation={reservation} />} /></Panel>
+      <Panel><PanelHead note="Maximum number of open pull requests" title="Pull request limits" /><div className="comb-form budgets">{field("", "Whole suite", budgets.suite_limit, budgets.suite_used, budgets.suite_remaining)}{budgets.products.map((item) => field(item.product, nameOf(item.product), item.limit, item.used, item.remaining))}</div>{budgets.reconciliation.state === "observed" ? null : <p className="comb-fine comb-after">Not compared with GitHub: {budgets.reconciliation.reason}</p>}</Panel>
+      <Panel><PanelHead note="A specialist reserves a slot before it publishes, so the limit holds" title="Reserved slots" /><MoreList empty="No slot has been reserved yet." first={10} items={budgets.reservations} noun="slots" renderItem={(reservation: PrReservation) => <Reservation key={reservation.id} onDone={onDone} reservation={reservation} />} /></Panel>
     </>
   );
 }

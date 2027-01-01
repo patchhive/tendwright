@@ -12,7 +12,7 @@ test("files with open work come first, and feedback without a file keeps a place
 
 test("the headline counts a partly done item as left", () => {
   assert.equal(headline({ pr_number: 7, pr_title: "Fix", checklist: items }).title, "3 things left to fix");
-  assert.equal(headline({ pr_number: 7, checklist: [items[0]], status: "clear" }).title, "Every ask is settled");
+  assert.equal(headline({ pr_number: 7, checklist: [items[0]], status: "clear" }).title, "Every requested change is resolved");
   assert.match(headline({ pr_number: 7, checklist: [], status: "quiet" }).lead, /nothing about its tests/);
 });
 

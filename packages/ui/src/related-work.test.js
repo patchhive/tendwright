@@ -7,7 +7,7 @@ const gate = (id, pr_number, day, recommendation = "block") => ({ id, repo: "acm
 
 test("only the newest answer about the same pull request is linked", () => {
   const rows = relatedWork([{ repo: "Acme/Calc", number: 7 }], [list("trust-gate", [gate("old", 7, 1), gate("new", 7, 3, "warn"), gate("other", 8, 4)])], "review-bee");
-  assert.deepEqual(rows.map((row) => [row.address, row.label]), [["/apps/trust-gate/?run=new", "Needs a look"]]);
+  assert.deepEqual(rows.map((row) => [row.address, row.label]), [["/apps/trust-gate/?run=new", "Needs review"]]);
 });
 
 test("a rejection leads to its FailGuard candidate, in any state", () => {
@@ -28,7 +28,7 @@ test("every pull request of one RepoReaper mission leads to that mission", () =>
   const reaper = NEIGHBORS.find((one) => one.slug === "repo-reaper");
   const entries = entriesIn(reaper, { prs: [pull(3, { state: "closed", merged: 1 }), pull(4), pull(5, { state: "closed" })] });
   const rows = relatedWork([3, 4, 5].map((number) => ({ repo: "acme/calc", number })), [list("repo-reaper", entries)], "trust-gate");
-  assert.deepEqual(rows.map((row) => [row.address, row.label]), ["Wrote it, merged", "Wrote it, open", "Wrote it, closed"].map((label) => ["/apps/repo-reaper/?run=m1", label]));
+  assert.deepEqual(rows.map((row) => [row.address, row.label]), ["Author, merged", "Author, open", "Author, closed"].map((label) => ["/apps/repo-reaper/?run=m1", label]));
   assert.equal(entriesIn(reaper, { error: "no" }), null);
 });
 

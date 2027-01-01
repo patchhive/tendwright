@@ -30,7 +30,7 @@ function Files({ result }) {
   const counted = ["block", "warn", "safe"].map((status) => ({ status, verdict: verdictOf({ recommendation: status }), count: files.filter((one) => one.status === status).length })).filter((one) => one.count);
   return (
     <Panel>
-      <PanelHead note="Each box is a file, as large as its share of the changed lines. Stripes mean generated." title="Where the change is">
+      <PanelHead note="Each box is a file, as large as its share of the changed lines. Stripes mean generated." title="Changed files by size">
         <div className="map-key">{counted.map(({ count, status, verdict }) => <State key={status} tone={verdict.tone}>{verdict.label}: {count}</State>)}</div>
       </PanelHead>
       {file ? <>
@@ -56,7 +56,7 @@ function Memory({ context }) {
         {entries.map((entry, index) => <li key={entry.id || index}><b>{entry.title}.</b> {entry.prompt_line || entry.detail}</li>)}
         {entries.length || guardrails.length ? null : (context.prompt_lines || []).map((line, index) => <li key={`${line}-${index}`}>{line}</li>)}
       </ul>
-      <details className="comb-more-checks"><summary>Show all of it as data</summary><pre className="comb-pre">{JSON.stringify(context, null, 2)}</pre></details>
+      <details className="comb-more-checks"><summary>Show raw data</summary><pre className="comb-pre">{JSON.stringify(context, null, 2)}</pre></details>
     </Panel>
   );
 }
@@ -67,7 +67,7 @@ function Numbers({ result }) {
   const { github, metrics = {} } = result;
   return (
     <Panel>
-      <PanelHead title="Everything counted" />
+      <PanelHead title="Metrics" />
       <Facts facts={[
         ["Files", metrics.files_changed], ["Source files", metrics.source_files_changed], ["Test files", metrics.tests_changed], ["Generated files", metrics.generated_files], ["Risky files", metrics.risky_files], ["Hard rules broken", metrics.blocked_findings], ["Warnings", metrics.warning_findings],
         ["Written by", result.ai_source || null], ["Source", result.source_kind === "github_pr" ? "Pull request" : "Pasted diff"], github?.head_ref && ["Branch", `${github.head_ref} into ${github.base_ref || "an unknown branch"}`], github?.trigger && ["Started by", github.trigger === "manual_pr_lookup" ? "A person, on this page" : inWords(github.trigger)],

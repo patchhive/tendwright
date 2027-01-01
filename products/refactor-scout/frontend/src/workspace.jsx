@@ -24,7 +24,7 @@ function Matrix({ findings, onPick, pick }) {
   const rest = unranked(findings);
   return (
     <Panel>
-      <PanelHead note="Choose a corner to see only that part of the map" title="Where is it safe and small?">{pick ? <button className="comb-button" data-small onClick={() => onPick(null)} type="button">Show everything</button> : null}</PanelHead>
+      <PanelHead note="Choose a corner to see only that part of the map" title="Where is it safe and small?">{pick ? <button className="comb-button" data-small onClick={() => onPick(null)} type="button">Clear filter</button> : null}</PanelHead>
       <div className="corners">
         <span />{EFFORTS.map((effort) => <b key={effort.id}>{effort.label}</b>)}
         {STRENGTHS.map((strength) => [<b key={strength.id}>{strength.short}</b>, ...EFFORTS.map((effort) => {
@@ -88,7 +88,7 @@ export function Workspace({ app, config }) {
       <div className="comb-split">
         <FindingsPanel app={app} config={config} />
         <Panel>
-          <PanelHead note={result.trigger_type === "schedule" ? `Started by the schedule ${result.schedule_name || ""}` : "Started by hand"} title="This scan"><CopyButton content={scanMarkdown(result)} label="Copy it" onError={app.setError} /></PanelHead>
+          <PanelHead note={result.trigger_type === "schedule" ? `Started by the schedule ${result.schedule_name || ""}` : "Started by hand"} title="This scan"><CopyButton content={scanMarkdown(result)} label="Copy the report" onError={app.setError} /></PanelHead>
           <Facts facts={[["Files read", metrics.files_scanned], ["Files skipped", metrics.files_skipped], ["Findings", metrics.opportunities], ["High confidence", metrics.high_safety], ["Review candidates", metrics.medium_safety], ["Large files", metrics.large_file_count], ["Long functions", metrics.long_function_count], ["Repeated values", metrics.repeated_literal_count]]} />
           <p className="comb-fine comb-after comb-path">{isGitHub(result.repo_path) ? "A temporary copy from GitHub, deleted after the scan." : result.repo_path}</p>
           <p className="comb-fine comb-after">A finding is a place to look at. It does not prove that a change is safe.</p>

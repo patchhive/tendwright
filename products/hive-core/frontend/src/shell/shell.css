@@ -64,3 +64,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--surface-border); border-radius: 
   .notices { top: 72px; right: 4vw; }
   .tour { right: 4vw; bottom: 14px; }
 }
+.status-words { display: flex; flex: none; align-items: center; gap: 8px; color: var(--text-body); font-size: 13px; font-weight: 600; }
+.comb-terms { display: grid; gap: 10px; margin: 0; }
+.comb-terms dt { color: var(--text-strong); font-weight: 600; }
+.comb-terms dd { margin: 0; }

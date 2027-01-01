@@ -40,10 +40,12 @@ declare module "@patchhivehq/ui/honeycomb" {
 
 declare module "@patchhivehq/ui/sidebar" {
   import type { ReactNode } from "react";
-  export type StatusWord = "healthy" | "degraded" | "down" | "unknown";
+  import type { HomeProduct } from "@patchhivehq/ui/suite-home";
+  export type StatusWord = "healthy" | "degraded" | "failing" | "down" | "unknown";
   /** A product that is switched off gives other words. Only one in use has a status. */
   export function statusWord(status: string): StatusWord;
-  export function StatusDot(props: { status: string }): ReactNode;
+  export function productWord(product: HomeProduct): StatusWord;
+  export function StatusDot(props: { status?: string; word?: StatusWord }): ReactNode;
 }
 
 declare module "@patchhivehq/ui/repository-choice" {
@@ -63,6 +65,8 @@ declare module "@patchhivehq/ui/suite-home" {
     started: number;
     completed: number;
     failed: number;
+    /** The newest runs of the last day that failed one after the other. */
+    failed_in_a_row: number;
     at_least: boolean;
   }
   export interface HomeProduct {
@@ -76,6 +80,8 @@ declare module "@patchhivehq/ui/suite-home" {
     product: string;
     id: string;
     lifecycle_status: string;
+    /** The product's own word for the state. */
+    status: string;
     title: string;
     summary: string;
     repository: string | null;
@@ -103,6 +109,16 @@ declare module "@patchhivehq/ui/suite-home" {
     failed: boolean;
     refresh: () => Promise<void>;
   }
+  export interface Attention {
+    /** Null when nothing could be read. */
+    total: number | null;
+    /** What the total is made of. */
+    words: string;
+    down?: HomeProduct[];
+    failed?: HomeProduct[];
+  }
+  export function attentionOf(home: SuiteHome | null): Attention;
+  export const FAILING_STREAK: number;
   export function useSuiteHome(on?: boolean, every?: number): SuiteRead;
 }
 
@@ -132,6 +148,7 @@ declare module "@patchhivehq/ui" {
   export function PanelTabs(props: { active: string; label: string; onChange: (id: string) => void; tabs: { id: string; label: string; count?: number | null }[] }): ReactNode;
   export function Row(props: Omit<HTMLAttributes<HTMLElement>, "title"> & { detail?: ReactNode; end?: ReactNode; href?: string; mark?: ReactNode; title: ReactNode; "data-product"?: string }): ReactNode;
   export function State(props: { children: ReactNode; tone?: Tone }): ReactNode;
+  export function PageFooter(props: { name: string; job: string }): ReactNode;
   export function EmptyNote(props: { children: ReactNode }): ReactNode;
   export function RepositoryPicker(props: { chosen: string; names: (string | null)[]; onChoose: (name: string) => void; onOther?: () => void }): ReactNode;
   export function SearchField(props: { label: string; onChange: (value: string) => void; value: string }): ReactNode;

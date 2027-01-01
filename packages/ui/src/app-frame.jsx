@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Menu } from "lucide-react";
 import { Badge, Sidebar } from "./sidebar.jsx";
 import { isSidebarShortcut, readSidebar, rememberWorkspace, setSidebar, toggleSidebar } from "./sidebar-store.js";
-import { useSuiteHome, waitingCount } from "./suite-home.js";
+import { attentionOf, useSuiteHome } from "./suite-home.js";
 import { IN_TENDWRIGHT, signOut } from "./tendwright.js";
 
 const NARROW = "(max-width: 1100px)";
@@ -66,7 +66,7 @@ export function AppFrame({ activeSection = "", children, failedRuns = 0, header 
     else document.querySelector("#comb-side a, #comb-side button")?.focus({ preventScroll: true });
   }, [hidden, narrow]);
 
-  const waiting = suite ? waitingCount(suite.home) : failedRuns;
+  const attention = suite ? attentionOf(suite.home) : { total: failedRuns, words: "failed runs" };
   return (
     <div className="comb-frame" data-drawer={drawer || undefined} data-open={open || undefined} data-side={drawer ? undefined : side.state}>
       <Sidebar
@@ -87,7 +87,7 @@ export function AppFrame({ activeSection = "", children, failedRuns = 0, header 
       <div className="comb-page" inert={drawer && open}>
         {header || hidden ? (
           <div className="comb-bar">
-            {hidden ? <button aria-controls="comb-side" aria-expanded="false" className="comb-icon-button comb-menu" onClick={() => (drawer ? setOpen(true) : change(side.shown))} ref={menuButton} type="button"><Menu aria-hidden="true" size={19} /><span className="sr-only">Open the menu</span><Badge count={waiting} label={suite ? "waiting or failed" : "failed runs"} /></button> : null}
+            {hidden ? <button aria-controls="comb-side" aria-expanded="false" className="comb-icon-button comb-menu" onClick={() => (drawer ? setOpen(true) : change(side.shown))} ref={menuButton} type="button"><Menu aria-hidden="true" size={19} /><span className="sr-only">Open the menu</span><Badge count={attention.total} label={suite ? `need attention: ${attention.words}` : attention.words} title={suite ? `Needs attention: ${attention.words}` : undefined} /></button> : null}
             {header}
           </div>
         ) : null}

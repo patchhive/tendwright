@@ -13,7 +13,7 @@ export function Failures({ candidates, onChoose }) {
   const at = (time) => (span ? ((time - start) / span) * 100 : 50);
   return (
     <Panel>
-      <PanelHead note="Reports of the same problem count as one failure. The bar goes from the first report to the last." title="What keeps going wrong" />
+      <PanelHead note="Reports of the same problem count as one failure. The bar goes from the first report to the last." title="Recurring failures" />
       {list.length ? <><div className="failures">
         <MoreList first={12} items={list} noun="failures" renderItem={(item) => (
           <button data-tone={candidateState(item.candidate).tone} key={item.key} onClick={() => onChoose(item.candidate.id)} type="button">
@@ -41,7 +41,7 @@ function Outcome({ busy, outcome, post }) {
       {missed ? <p>This failure came back in a change that the lesson did not match. Check the lesson's files.</p> : (
         <form className="comb-inline" onSubmit={(event) => { event.preventDefault(); post(`outcomes/${encodeURIComponent(outcome.id)}`, form); }}>
           <select aria-label="Result" className="comb-input" onChange={(event) => setForm({ ...form, state: event.target.value })} value={form.state}>{DECISIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
-          <input aria-label="Reason" className="comb-input" maxLength={500} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Reason, if you like" value={form.note} />
+          <input aria-label="Reason" className="comb-input" maxLength={500} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Reason (optional)" value={form.note} />
           <button className="comb-button" disabled={busy || (form.state === outcome.state && form.note === outcome.note)} type="submit">Save</button>
         </form>
       )}
@@ -61,7 +61,7 @@ function Weeks({ candidates }) {
 }
 
 export function Results({ busy, candidates, data, post, repo }) {
-  if (!data) return <Panel><PanelHead title="What came of it" /><EmptyNote>The results could not be read.</EmptyNote></Panel>;
+  if (!data) return <Panel><PanelHead title="Outcomes" /><EmptyNote>The results could not be read.</EmptyNote></Panel>;
   const { counts = {}, outcomes = [] } = data;
   const matched = matchedChanges(counts);
   const states = Object.entries(STATES).filter(([state]) => state !== "missed" && counts[state]);

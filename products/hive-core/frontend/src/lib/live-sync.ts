@@ -48,7 +48,7 @@ interface ApiRegistryProduct {
 
 /** Translate the typed runtime status without inventing health for unknown values. */
 function toStatus(item: ApiProduct): Status {
-  if (!item.enabled) return "offline";
+  if (!item.enabled) return "off";
   switch (item.status) {
     case "online":
       return "ok";
@@ -88,6 +88,12 @@ function textIn(raw: unknown, ...names: string[]): string | null {
 export function repositoryIn(raw: unknown): string | null {
   const name = textIn(raw, "repo", "repository", "target_repo");
   return name && /^[^/\s]+\/[^/\s]+$/.test(name) ? name : null;
+}
+
+function madeRun(slug: string, raw: unknown): RunEvent["madeRun"] {
+  const id = slug === "hive-core" ? textIn(raw, "made_run") : null;
+  const target = textIn(raw, "product_slug");
+  return id && target ? { slug: target, id } : null;
 }
 
 interface ApiProductRuns {
@@ -193,6 +199,7 @@ async function syncRuns(signal: AbortSignal): Promise<void> {
       repository: repositoryIn(summary.raw),
       errorCode: failed ? textIn(summary.raw, "error_code", "failure_code", "code") : null,
       stage: failed ? textIn(summary.raw, "failed_stage", "stage", "phase") : null,
+      madeRun: madeRun(slug, summary.raw),
     };
   });
   RUNS.length = 0;
@@ -203,6 +210,7 @@ async function syncRuns(signal: AbortSignal): Promise<void> {
   const cutoff = Date.now() - 24 * 3_600_000;
   const recent = new Map<string, number>();
   for (const event of events) {
+    if (event.madeRun) continue;
     const at = Date.parse(event.startedAt);
     if (Number.isNaN(at) || at < cutoff) continue;
     recent.set(event.product, (recent.get(event.product) ?? 0) + 1);

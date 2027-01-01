@@ -47,7 +47,7 @@ export function Summary({ dry, run }) {
       {reasonLines(end.reason).map((line) => <p className="comb-fine" key={line}>{line}</p>)}
       {pulls.length ? <div className="comb-actions reaper-after">{pulls.map((issue) => <OutsideLink href={issue.prUrl} key={issue.prUrl}>{issue.repo} pull request #{issue.prNumber}</OutsideLink>)}</div> : null}
       {run.lessons.length ? <div className="reaper-learned"><h3>FailGuard lessons from this mission</h3><Lessons lessons={run.lessons} /></div> : null}
-      {run.settings ? <details className="reaper-after"><summary>The settings that this run had</summary><Settings list={[...settingsList({ dry, request: run.settings, where: run.where }), ["AI budget", run.budget ? `$${run.budget.toFixed(2)}` : "No limit"]]} /></details> : null}
+      {run.settings ? <details className="reaper-after"><summary>Settings of this run</summary><Settings list={[...settingsList({ dry, request: run.settings, where: run.where }), ["AI budget", run.budget ? `$${run.budget.toFixed(2)}` : "No limit"]]} /></details> : null}
     </Panel>
   );
 }

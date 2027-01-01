@@ -20,7 +20,7 @@ export function historyUnknown(read) {
 
 export function historyNotice(read) {
   if (historyUnknown(read)) return "Saved runs could not be read, so their number is unknown.";
-  if (read.failed) return `Saved runs could not be read just now. The list below is from ${read.at.toLocaleString()}.`;
+  if (read.failed) return `Saved runs could not be read. The list below is from ${read.at.toLocaleString()}.`;
   if (read.unreadable === 1) return "One saved run could not be read and is left out.";
   if (read.unreadable) return `${read.unreadable} saved runs could not be read and are left out.`;
   return "";

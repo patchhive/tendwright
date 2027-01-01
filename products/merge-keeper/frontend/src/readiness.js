@@ -50,7 +50,7 @@ export function gatesOf(result) {
   ];
   const known = new Set(GATES.flatMap((gate) => gate.keys || []));
   const facts = {
-    // Without a required approval this gate is open, also when nobody looked. Then it says so.
+    // Without a required approval nothing was passed here, so this gate is neither open nor shut.
     approvals: metrics?.unreviewed ? "Nobody has reviewed this" : say(count(metrics, "approvals"), "approval"),
     checks: `${count(metrics, "successful_checks") ?? "Unknown"} passed`,
     threads: `${count(metrics, "open_review_threads") ?? "Unknown"} open`,
@@ -59,7 +59,8 @@ export function gatesOf(result) {
   };
   return GATES.map((gate) => {
     const mine = signals.filter((signal) => (gate.keys ? gate.keys.includes(signal.key) : !known.has(signal.key)));
-    const state = mine.some((signal) => signal.state === "closed") ? "closed" : mine.length ? "waiting" : "open";
+    const passed = gate.id === "approvals" && result.approval_required === false && !metrics?.approvals ? "off" : "open";
+    const state = mine.some((signal) => signal.state === "closed") ? "closed" : mine.length ? "waiting" : passed;
     return { ...gate, state, reason: mine[0]?.label || facts[gate.id], more: Math.max(0, mine.length - 1) };
   });
 }

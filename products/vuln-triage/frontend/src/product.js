@@ -62,7 +62,7 @@ export const config = {
       ...(isDependency(finding) ? [
         { label: "Ecosystem", value: finding.ecosystem || "Unknown" },
         { label: "Affected versions", value: rangeOf(finding) || "Unknown" },
-        { label: "Safe from", value: safeFrom(finding) || "No safe version is known" },
+        { label: "Fixed in", value: safeFrom(finding) || "No safe version is known" },
         { label: "Attack within 30 days", value: likelihoodOf(finding) },
       ] : []),
       { label: "Open for", value: daysOpen(finding) === null ? null : plural(daysOpen(finding), "day") },
@@ -116,7 +116,7 @@ export const config = {
   historyIdentity: (entry) => `scan ${String(entry.id || "unknown").slice(0, 8)}`,
   historyBadges: (entry) => [
     entry.fix_now ? { label: `${entry.fix_now} fix now`, tone: "hot" }
-      : !fullyRead(entry) ? { label: "Not everything read", tone: "warn" }
+      : !fullyRead(entry) ? { label: "Incomplete data", tone: "warn" }
         : entry.plan_next ? { label: `${entry.plan_next} plan next`, tone: "warn" }
           : entry.tracked_findings ? { label: `${entry.watch} watch`, tone: "neutral" } : { label: "Nothing open", tone: "ok" },
   ],
@@ -127,7 +127,7 @@ export const config = {
     filters: (entries, view) => [
       { key: "repo", label: "Repository", value: view.repo, options: choices(entries.map((entry) => entry.repo)) },
       { key: "urgency", label: "Urgency", value: view.urgency, options: [{ value: "all", label: "All" }, { value: "fix-now", label: "Has fix now" }, { value: "plan-next", label: "Has plan next" }, { value: "watch-only", label: "Watch only" }] },
-      { key: "feed", label: "Alerts from", value: view.feed, options: [{ value: "all", label: "All" }, { value: "code", label: "Code scanning" }, { value: "dependencies", label: "Dependabot" }] },
+      { key: "feed", label: "Source", value: view.feed, options: [{ value: "all", label: "All" }, { value: "code", label: "Code scanning" }, { value: "dependencies", label: "Dependabot" }] },
     ],
     filterEntry: (entry, view) => (view.repo === "all" || entry.repo === view.repo)
       && (view.urgency === "all" || (view.urgency === "fix-now" && entry.fix_now > 0) || (view.urgency === "plan-next" && entry.plan_next > 0) || (view.urgency === "watch-only" && !entry.fix_now && !entry.plan_next))

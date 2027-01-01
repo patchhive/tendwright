@@ -39,7 +39,7 @@ function Preview({ apiBase, fetcher, onError, repo }) {
     } catch (error) { onError(error.message); } finally { setBusy(false); }
   }
   const fields = [
-    { key: "consumer", label: "Who asks", placeholder: IN_TENDWRIGHT ? "trust-gate, repo-reaper, merge-keeper" : "The name of your agent" }, { key: "task_summary", label: "The task", placeholder: "Fix the flaky worker timeout" },
+    { key: "consumer", label: "Requested by", placeholder: IN_TENDWRIGHT ? "trust-gate, repo-reaper, merge-keeper" : "The name of your agent" }, { key: "task_summary", label: "Task", placeholder: "Fix the flaky worker timeout" },
     { key: "changed_paths", label: "Changed files, one on each line", type: "textarea", rows: 3 }, { key: "diff_summary", label: "What the change does", type: "textarea", rows: 2 },
   ];
   return (
@@ -85,7 +85,7 @@ export function Library({ apiBase, app, fetcher }) {
     .sort((left, right) => (view.sort === "frequency" ? (right.frequency || 0) - (left.frequency || 0) : view.sort === "title" ? left.title.localeCompare(right.title) : (right.confidence || 0) - (left.confidence || 0)));
   const filters = [
     { key: "kind", label: "Kind", value: view.kind, options: choices(inRepo.map((entry) => entry.kind), kindLabel) },
-    { key: "disposition", label: "Standing", value: view.disposition, options: [{ value: "all", label: "All" }, ...Object.entries(STANDINGS).map(([value, item]) => ({ value, label: item.label }))] },
+    { key: "disposition", label: "Status", value: view.disposition, options: [{ value: "all", label: "All" }, ...Object.entries(STANDINGS).map(([value, item]) => ({ value, label: item.label }))] },
   ];
 
   async function decide(entry, disposition) {
