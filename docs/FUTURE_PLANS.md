@@ -1,9 +1,8 @@
 # Future Plans
 
-Tracked planning scratchpad for PatchHive.
-Use this to capture later ideas so they do not get lost between product pushes.
-This is the canonical roadmap scratchpad; exploratory notes should be folded
-back here instead of living in parallel long-term.
+**Status: proposed.** A scratchpad for later ideas, so they don't get lost between product pushes.
+Nothing here is promised or built. When an idea ships, take it out of this list and describe it in
+the product's own doc. Fold loose notes in here instead of keeping a second list.
 
 ## SignalHive
 
@@ -34,8 +33,6 @@ back here instead of living in parallel long-term.
 ## TrustGate
 
 - Add incident-informed rule tuning later so painful failures can become future guardrails.
-- TrustGate is now the mandatory fail-closed release gate before RepoReaper opens an autonomous PR.
-- FailGuard producer wiring is complete for TrustGate and RepoReaper: TrustGate `warn`/`block` reviews and Smith rejections now submit reviewable candidates when RepoMemory is configured.
 - Extend promoted FailGuard guardrails with machine-checkable predicates so selected lessons can become exact TrustGate rules and deterministic RepoReaper preflight validators instead of contextual instructions.
 - Add inline file-level findings with stronger path anchors so repo owners can see exactly which parts of a diff triggered the risk call.
 - Add simulation mode for historical PRs so teams can tune TrustGate rules against old merges before enforcing them live.
@@ -52,7 +49,7 @@ back here instead of living in parallel long-term.
 - Add maintainer relationship memory that captures tone, pacing, acceptance/rejection patterns, review preferences, and recurring human expectations separately from code conventions.
 - Add a rejection learning loop where rejected PRs, maintainer edits, rejection reasons, and follow-up outcomes feed back into RepoMemory and TrustGate so PatchHive gets measurably better after each interaction.
 - Consider AI-assisted summarization or retrieval later through `patchhive-ai-local`, but keep the base memory loop useful without AI.
-- FailGuard's reviewed loop now correlates candidates, compiles promoted lessons into TrustGate, RepoReaper, MergeKeeper, and ReleaseSentry suggestions, and records later context matches. ReviewBee/revert/incident producers, HiveCore recurrence reporting, guardrail revision/retirement, and machine-checkable predicates remain future work.
+- Add more FailGuard producers (ReviewBee, reverted pull requests, incidents and failed releases), show recurring failures in HiveCore, and add a way to revise a guardrail without retiring it. See `docs/products/failguard.md`.
 
 ## MergeKeeper
 
@@ -67,7 +64,6 @@ back here instead of living in parallel long-term.
 
 - Add workflow-completion webhooks or scheduled rescans later so FlakeSting can stay fresh without manual reruns.
 - Add quarantine-ready export or handoff output later once teams want to turn suspect signals into concrete CI cleanup work.
-- Add timeline-style flaky pressure views later so teams can see longer movement across many scans, not just one compare-against-previous step.
 - Add runner/OS clustering so teams can see when a signal is really “Ubuntu 24 + Python 3.12” instability instead of a universally flaky test.
 - Add PR or commit correlation so flaky signals can be connected back to the changes that most often precede them.
 - Add flaky ownership hints later so the output can point to likely codeowners, CI owners, or test suite owners.
@@ -87,12 +83,12 @@ back here instead of living in parallel long-term.
 ## VulnTriage
 
 - Add finding trend history so teams can see whether a repo's security pressure is rising, improving, or just moving around.
-- Add codeowner-aware ownership hints later so findings land closer to the humans who can actually act on them.
+- Read CODEOWNERS for ownership hints, so findings land closer to the humans who can actually act on them. Today a hint is a guess from the file's path.
 - Add suppression or accepted-risk controls so known findings do not keep dominating every scan forever.
 - Add report export modes later once teams want to turn the ranked queue into a planning artifact or weekly security digest.
 - Add historical compare mode so operators can see which findings are new, which were cleared, and which keep surviving scan after scan.
 - Add time-to-patch tracking so PatchHive can measure how quickly monitored repos move from advisory to merged fix.
-- Add public repository fallback intelligence for outbound discovery where GitHub security alert feeds are unavailable: OSV and GHSA advisory lookup, manifest and lockfile parsing, public dependency inference, and lightweight vulnerable-usage heuristics.
+- Add public repository fallback intelligence for outbound discovery where GitHub security alert feeds are unavailable: OSV and GHSA advisory lookup, manifest and lockfile parsing, public dependency inference, and lightweight code-pattern and vulnerable-usage heuristics.
 - Add a real-time CVE response workflow where VulnTriage identifies affected
   monitored repos, assesses severity and exploitability, and queues typed fix
   candidates for RepoReaper revalidation and patch generation. TrustGate then
@@ -107,11 +103,10 @@ back here instead of living in parallel long-term.
 - Let TrustGate and RepoMemory influence fix planning earlier, not just as later-stage context, so bad patch paths get avoided sooner.
 - Add resume-from-checkpoint support for long runs so failed hunts can continue without restarting the whole queue.
 - Add stronger maintainer-facing PR summaries that explain the issue, the fix approach, the test evidence, and any remaining uncertainty.
-- Add repo-level patch budgets and cooldowns so PatchHive can stay active without overwhelming one ecosystem or maintainer group.
 - Add warm-intro mode so PatchHive’s first PR to a new repo is intentionally small, conservative, heavily documented, and trust-building before it attempts more ambitious work.
 - Add smart PR batching so related fixes can be grouped into fewer coherent PRs instead of overwhelming maintainers with a high-volume trickle.
 - Add maintainer pacing awareness so PatchHive can back off when maintainers are slow, avoid bad timing, and respect repo-specific review cadence.
-- Add follow-up outcome tracking so merged RepoReaper fixes feed back into later PatchHive decisions, including downstream effects, maintainer refactors, follow-up issues, and related failures.
+- Let what became of merged fixes feed back into later decisions: downstream effects, maintainer refactors, follow-up issues, and related failures. The registry already looks whether a merged fix is still there after 30, 60 and 90 days, but nothing acts on it.
 - Add DepTriage -> RepoReaper dependency migration execution for cases where the right next step is not just ranking an update, but making the version bump, fixing breakage, running tests, and opening the PR.
 - Accept typed work-candidate handoffs from read-only specialists instead of
   requiring every fix to begin as a GitHub issue hunt. RepoReaper must re-read
@@ -121,14 +116,8 @@ back here instead of living in parallel long-term.
 
 ## HiveCore
 
-- Product run detail drill-downs are in place through HiveCore's server-side `/products/:slug/runs/:id` proxy, so stored product API keys stay off the browser.
-- Contract drift reporting now shows health, startup checks, capabilities, run list, and run detail support for each product.
 - Add suite-wide schedule views once more products expose schedule metadata through `/capabilities`.
 - Add global allowlist, denylist, and opt-out propagation only when each product supports explicit settings-apply semantics.
-- The repository-owner opt-out page is built, and goes online with the registry. See
-  `docs/registry-hosting.md`.
-- Structured trusted-repository policy and atomic per-product plus suite-wide PR
-  budgets are implemented. See `docs/hivecore-repository-safety-and-pr-budgets.md`.
 - Extend the implemented SignalHive -> RepoReaper -> TrustGate work path with
   product-specific mappings for the remaining read-only specialists.
 - Add a deterministic repository-profile intake that records a pinned commit,
@@ -156,7 +145,7 @@ back here instead of living in parallel long-term.
   provisional HiveCore direction rather than a standalone product. Compare its
   exact routing, API, and UI shape with other orchestration proposals before
   implementation; see `docs/future-product-opportunities.md`.
-- Extend contract drift reporting later with field-level schema validation once product contracts start versioning beyond `patchhive.product.contract.v1`.
+- Extend HiveCore's contract drift reporting later with field-level schema validation once product contracts start versioning beyond `patchhive.product.contract.v1`.
 - Add a PatchHive status view or public status page later that shows product availability, recent activity, and suite health once PatchHive is trusted as an ongoing contributor.
 
 ## Shared Platform
@@ -183,8 +172,8 @@ back here instead of living in parallel long-term.
 
 ## PatchHive Identity & Reputation
 
-- Build a public PatchHive contributor profile page on GitHub and patchhive.dev with contribution philosophy, contact info, acceptance-rate trends, and enough context for maintainers to understand PatchHive quickly.
-- Build a public PatchHive transparency dashboard with PRs opened, acceptance rate, median time to merge, product breakdowns, ecosystem breakdowns, safety outcomes, and contribution quality over time.
+- Build a public PatchHive contributor profile page on GitHub and patchhive.dev with contribution philosophy, contact info, and enough context for maintainers to understand PatchHive quickly. The registry's site already has the record of its pull requests.
+- Extend the registry's statistics with what they still lack: the median time to merge, acceptance over time, breakdowns by product and ecosystem, and safety outcomes.
 - Track reputation at the PatchHive account level so maintainers can judge the bot by visible contribution history instead of marketing claims.
 - Explore small sponsorships from the PatchHive account to repos it contributes to most, so the project supports the ecosystem it depends on.
 
@@ -262,7 +251,6 @@ Use this section for bigger, later-stage ideas. Favor evidence-weighted forecast
 - Add transitive vulnerability propagation mapping that shows how alerts flow through dependency trees and which top-level packages carry the practical fix path.
 - Add vulnerability trend correlation that finds recurring weakness classes, affected subsystems, and repeated dependency families over time.
 - Add fix-complexity estimates based on affected paths, dependency depth, available patched versions, migration scope, and required validation evidence.
-- Add public vuln intelligence fallback for third-party public repos, using OSV/GHSA advisory lookup, manifest and lockfile parsing, public dependency inference, and code-pattern heuristics when GitHub code scanning or Dependabot alert APIs are not accessible.
 
 ### RepoReaper
 

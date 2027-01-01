@@ -62,7 +62,6 @@ Many docs also describe plans. There, a line under the heading says whether a pa
 | [Suite runs and fix capabilities](suite-runs-and-fix-capabilities.md) | Runs across products, and the plan for one queue of fixes. |
 | [Maintainer engagement loop](maintainer-engagement-loop.md) | What happens when a maintainer answers on GitHub. |
 | [Product operating modes](product-operating-modes.md) | Work on a target you name, or on one that a product finds. |
-| [MaintainerBot operating mode](maintainerbot-operating-mode.md) | The same products, packaged as a bot that looks after Rust crates. |
 | [Shared product scheduling](shared-scheduling-architecture.md) | How products keep and run their schedules. |
 | [Shared Squad architecture](shared-squad-architecture.md) | RepoReaper's team of agents, and the plan to share it. |
 | [Product API contract v1](product-api-contract-v1.md) | The routes and shapes that every product's backend has. |
@@ -119,7 +118,7 @@ safety, write it down here before anyone builds it. Leave an open question marke
 | Doc | What it covers |
 | --- | --- |
 | [Future plans](FUTURE_PLANS.md) | A scratchpad of ideas. |
-| [Future product opportunities](future-product-opportunities.md) | Possible products, what they overlap with, and which come first. |
+| [Future product opportunities](future-product-opportunities.md) | Possible products, what they overlap with, and which come first. Also MaintainerBot, the suite as a service for Rust crates. |
 | [Email and agentic webmail](inbound-email-architecture.md) | A design for reading and answering mail. |
 
 ## Archive
