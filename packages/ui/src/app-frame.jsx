@@ -56,13 +56,15 @@ export function AppFrame({ activeSection = "", children, failedRuns = 0, header 
   }, [close, narrow, open]);
 
   // Focus follows the menu: into the drawer, and to the menu button when the menu goes away.
-  const wasHidden = useRef(hidden);
+  // A window that only changes its width moves the menu too, but nobody asked for the focus then.
+  const was = useRef({ hidden, narrow });
   useEffect(() => {
-    if (wasHidden.current === hidden) return;
-    wasHidden.current = hidden;
+    const before = was.current;
+    was.current = { hidden, narrow };
+    if (before.hidden === hidden || before.narrow !== narrow) return;
     if (hidden) menuButton.current?.focus();
     else document.querySelector("#comb-side a, #comb-side button")?.focus({ preventScroll: true });
-  }, [hidden]);
+  }, [hidden, narrow]);
 
   const waiting = suite ? waitingCount(suite.home) : failedRuns;
   return (

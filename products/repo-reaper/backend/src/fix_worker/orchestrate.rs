@@ -616,6 +616,25 @@ pub async fn fix_one(job: FixIssueJob) {
     .inspect_err(|error| tracing::warn!("could not read what {} says: {error:#}", scope.repo))
     .ok();
 
+    // Between two steps of the attempt: end it here if the run was stopped.
+    let stopped = async |cost: f64, patch: Option<&str>, confidence: i32| {
+        if !cancelled(&params) {
+            return false;
+        }
+        update_issue_status_comment(
+            &http,
+            &issue,
+            &scope,
+            &bot_token,
+            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
+        )
+        .await;
+        attempt_finisher
+            .skipped("cancelled", cost, patch, confidence)
+            .await;
+        true
+    };
+
     let issue_ctx = match clone_issue_repo(
         &http,
         &tx,
@@ -642,16 +661,7 @@ pub async fn fix_one(job: FixIssueJob) {
         }
     };
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher.skipped("cancelled", cost, None, 0).await;
+    if stopped(cost, None, 0).await {
         return;
     }
 
@@ -668,16 +678,7 @@ pub async fn fix_one(job: FixIssueJob) {
     )
     .await;
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher.skipped("cancelled", cost, None, 0).await;
+    if stopped(cost, None, 0).await {
         return;
     }
 
@@ -931,23 +932,7 @@ pub async fn fix_one(job: FixIssueJob) {
     };
 
     {
-        if cancelled(&params) {
-            update_issue_status_comment(
-                &http,
-                &issue,
-                &scope,
-                &bot_token,
-                issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-            )
-            .await;
-            attempt_finisher
-                .skipped(
-                    "cancelled",
-                    cost,
-                    Some(&smith_review.final_patch),
-                    confidence,
-                )
-                .await;
+        if stopped(cost, Some(&smith_review.final_patch), confidence).await {
             return;
         }
         let _ = tx
@@ -1180,23 +1165,7 @@ pub async fn fix_one(job: FixIssueJob) {
         let _ = tx.send(astatus(&smith.id, "idle", "")).await;
     }
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher
-            .skipped(
-                "cancelled",
-                cost,
-                Some(&smith_review.final_patch),
-                confidence,
-            )
-            .await;
+    if stopped(cost, Some(&smith_review.final_patch), confidence).await {
         return;
     }
 
@@ -1401,23 +1370,7 @@ pub async fn fix_one(job: FixIssueJob) {
         json!({"runner": test.runner, "status": test.status.as_str()}),
     );
 
-    if cancelled(&params) {
-        update_issue_status_comment(
-            &http,
-            &issue,
-            &scope,
-            &bot_token,
-            issue_comment_held(&issue, &params.run_id, &attempt_id, "cancelled"),
-        )
-        .await;
-        attempt_finisher
-            .skipped(
-                "cancelled",
-                cost,
-                Some(&smith_review.final_patch),
-                confidence,
-            )
-            .await;
+    if stopped(cost, Some(&smith_review.final_patch), confidence).await {
         return;
     }
 
@@ -1573,6 +1526,10 @@ pub async fn fix_one(job: FixIssueJob) {
         return;
     }
 
+    // The last moment to stop: from here on a pull request may exist.
+    if stopped(cost, Some(&smith_review.final_patch), confidence).await {
+        return;
+    }
     if let Err(reason) = place.still_free().await {
         artifact(
             &params.run_id,

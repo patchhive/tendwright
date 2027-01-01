@@ -114,7 +114,8 @@ const STAY_HERE: &str = "
     signal-hive/presets* signal-hive/schedules* signal-hive/repo-lists* signal-hive/smoke
     repo-reaper/presets* repo-reaper/schedules* repo-reaper/repo-lists* repo-reaper/automation/*
     repo-reaper/config repo-reaper/models/* repo-reaper/agents* repo-reaper/cooldowns/*
-    repo-reaper/watch-mode repo-reaper/review-rules* trust-gate/rules* trust-gate/templates*
+    repo-reaper/watch-mode repo-reaper/runs/* repo-reaper/review-rules*
+    trust-gate/rules* trust-gate/templates*
 
     repo-memory/memories/* repo-memory/failguard/* repo-memory/context
     trust-gate/review trust-gate/reviews/changes repo-reaper/pr-tracking/*

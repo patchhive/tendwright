@@ -1,3 +1,4 @@
+use crate::active_run::ActiveRunGuard;
 use crate::agents::{agent_score_issues, with_cost_budget, AiCostBudget};
 use crate::db::{
     delete_product_schedule, finish_run, get_product_schedule, list_product_schedules,
@@ -5,9 +6,7 @@ use crate::db::{
     RunStart, RunStatus, DRY_RUN_SCHEDULE_ACTION, RUN_SCHEDULE_ACTION,
 };
 use crate::fix_worker::FollowUpRequest;
-use crate::pipeline::{
-    execute_dry_run, execute_run, ActiveRunGuard, RunExecutionResult, RunRequest,
-};
+use crate::pipeline::{execute_dry_run, execute_run, RunExecutionResult, RunRequest};
 use crate::state::AppState;
 use axum::{
     body::Body,
@@ -423,7 +422,7 @@ fn maintainer_follow_up_request<'a>(
 }
 
 async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
-    let Ok(_active_run) = ActiveRunGuard::claim(state.run_active.clone()) else {
+    let Ok(active) = ActiveRunGuard::claim(state.active_run.clone()) else {
         tracing::info!(
             repo,
             "RepoReaper webhook issue skipped because another operation is active"
@@ -488,7 +487,7 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         gatekeepers
     };
 
-    use crate::fix_worker::{fix_one, FixAgentPools, FixIssueJob, FixParams, FixRunContext};
+    use crate::fix_worker::{fix_one, sse, FixAgentPools, FixIssueJob, FixParams, FixRunContext};
     let pools = FixAgentPools {
         judges,
         reapers: reaper_list,
@@ -575,10 +574,12 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
     {
         return;
     }
+    active.started(&run_id, false);
     let (tx, mut rx) = tokio::sync::mpsc::channel(32);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let tx = active.keep(tx);
+    let _ = tx.send(sse("issues", json!({ "issues": [iss] }))).await;
     let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
-    let cancel_requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     let context = FixRunContext {
         agents: std::sync::Arc::new(pools),
@@ -588,7 +589,7 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
             retry_count,
             min_conf,
             run_id: run_id.clone(),
-            cancel_requested,
+            cancel_requested: active.cancel.clone(),
             hivecore_mandate_id: None,
         },
         tx,
@@ -612,6 +613,13 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         );
         return;
     };
+    let stopped = conn
+        .query_row(
+            "SELECT COUNT(*) FROM repo_reaper_issue_attempts WHERE run_id=?1 AND skip_reason='cancelled'",
+            [&run_id],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok_and(|stopped| stopped > 0);
     let total_fixed: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM repo_reaper_issue_attempts WHERE run_id=?1 AND status='fixed'",
@@ -628,7 +636,12 @@ async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
         .unwrap_or(0);
     let rc = run_cost.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1_000_000.0;
     drop(conn);
-    let finish = || finish_run(&run_id, total_fixed, total_attempted, rc, RunStatus::Done);
+    let status = if stopped || (total_attempted == 0 && active.stopped_by_person()) {
+        RunStatus::Cancelled
+    } else {
+        RunStatus::Done
+    };
+    let finish = || finish_run(&run_id, total_fixed, total_attempted, rc, status);
     let _ = save(&format!("the result of run {run_id}, ${rc:.4}"), finish).await;
 }
 

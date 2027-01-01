@@ -88,13 +88,7 @@ async fn begin(night: &Night, entry: &str) -> String {
                 held || !night.world().pulls.is_empty()
             })
             .await;
-            until(|| {
-                !night
-                    .state
-                    .run_active
-                    .load(std::sync::atomic::Ordering::SeqCst)
-            })
-            .await;
+            until(|| !night.state.active_run.is_active()).await;
             String::from_utf8_lossy(&LOG.lock().unwrap()[before..]).into_owned()
         }
         _ => {
@@ -142,6 +136,7 @@ async fn alone() {
     without_the_list_only_an_administrators_repository_is_written_to(&night).await;
     nothing_is_spent_when_nothing_can_be_published(&night).await;
     a_reviewed_draft_is_opened(&night).await;
+    a_person_stops_a_webhook_run(&night).await;
     a_bad_review_stops_the_pull_request(&night).await;
     an_owner_gets_a_limited_number_of_pull_requests(&night).await;
     std::fs::remove_dir_all(night.folder).unwrap();
@@ -252,6 +247,37 @@ async fn a_reviewed_draft_is_opened(night: &Night) {
         assert_eq!(review["rules"]["repo"], REPO);
     }
     assert_eq!(reviews().len(), 3);
+}
+
+async fn a_person_stops_a_webhook_run(night: &Night) {
+    forget_pushed_branches(night);
+    let asked = night.world().patches_asked("fixable");
+    night.world().pause = Some(("reaper", asked + 1));
+    let stop = async {
+        until(|| night.world().patches_asked("fixable") > asked).await;
+        let active = night.state.active_run.describe();
+        assert_eq!(
+            night
+                .state
+                .active_run
+                .stop(active["run_id"].as_str().unwrap()),
+            Some(true)
+        );
+        night.world().pause = None;
+        until(|| !night.state.active_run.is_active()).await;
+        active["run_id"].as_str().unwrap().to_string()
+    };
+    let state = &night.state;
+    // `begin` waits for a pull request or a refusal, and there will be neither.
+    let run_id = tokio::select! {
+        _ = begin(night, "webhook") => panic!("a stopped run opened a pull request"),
+        run_id = stop => run_id,
+    };
+    assert!(!state.active_run.is_active() && night.world().pulls.is_empty());
+    let conn = db::get_conn().unwrap();
+    let sql = "SELECT status FROM repo_reaper_runs WHERE id=?1";
+    let status: String = conn.query_row(sql, [run_id], |row| row.get(0)).unwrap();
+    assert_eq!(status, "cancelled");
 }
 
 async fn a_bad_review_stops_the_pull_request(night: &Night) {

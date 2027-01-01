@@ -191,10 +191,15 @@ export function MetricCard({ label, value, footerLeft, footerRight, icon: Icon }
 
 export { NO_HISTORY_READ, historyNotice, historyReadFailed, historyUnknown, historyWasRead } from "./history-read.js";
 export { AppFrame } from "./app-frame.jsx";
-export { RepositoryPicker, SearchField } from "./list-controls.jsx";
+export { ListControls, RepositoryPicker, SearchField } from "./list-controls.jsx";
+export { inRepository, useRepositoryChoice } from "./repository-choice.js";
+export { suiteProduct } from "./suite-products.js";
 export { StatusDot } from "./sidebar.jsx";
-export { Dialog, EmptyNote, Hero, Panel, PanelHead, PanelTabs, Row, State, StatTiles } from "./page-parts.jsx";
-export { FindingsPanel, MoreList, OutsideLink, ProductPage, age, toneOf } from "./product-page.jsx";
+export { CopyButton, Dialog, EmptyNote, Facts, Hero, Panel, PanelHead, PanelTabs, Row, State, StatTiles } from "./page-parts.jsx";
+export { FindingsPanel, MoreList, OutsideLink, ProductPage, StartupPanel, age, toneOf, useFailedRuns } from "./product-page.jsx";
+export { RunField } from "./form-fields.jsx";
+export { ProductIcon } from "./honeycomb.jsx";
+export { SchedulePanel } from "./schedules.jsx";
 export { countLabel, IntegratedProductApp, PriorityHighlights, ProductLoginScreen, readJson } from "./integrated-product.jsx";
 export { ActivityTimeline, CopyMarkdownButton, DashboardControls, describeScheduleExecution, GitHubPermissionGuidance, GuidanceNotice, HistoryDashboard, ProductScheduleManager, ProgressiveList, ScanWarnings, StartupCheckList, useSavedDashboardViews } from "./workspace.jsx";
 export {

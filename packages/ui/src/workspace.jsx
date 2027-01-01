@@ -114,7 +114,7 @@ export function DashboardControls({
   );
 }
 
-const SCHEDULE_CADENCES = [
+export const SCHEDULE_CADENCES = [
   { value: "1", label: "Hourly" },
   { value: "6", label: "Every 6 hours" },
   { value: "12", label: "Every 12 hours" },
@@ -452,6 +452,7 @@ function startupCheckTitle(check) {
   if (message.includes("builds durable repo memory")) return "Product mode";
   if (message.includes("reads ") || message.includes("returns a simple") || message.includes("turns ") || message.includes("combines ") || message.includes("detects ") || message.includes("ranks ") || message.includes("clusters ")) return "Product mode";
   if (message.includes("reviewbee")) return "ReviewBee";
+  if (message.includes("reviews every patch itself")) return "Patch review";
   if (message.includes("trustgate")) return "TrustGate";
   if (message.includes("repomemory")) return "RepoMemory";
   return "Startup configuration";

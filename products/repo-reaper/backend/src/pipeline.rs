@@ -19,6 +19,7 @@ use tokio::task::JoinSet;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
+use crate::active_run::{ActiveRun, ActiveRunGuard, STOPPED};
 use crate::agents::{agent_dry_run_analysis, agent_score_issues, with_cost_budget, AiCostBudget};
 use crate::db::{
     finish_run, get_lifetime_cost, record_run_artifact, save, save_dry_stalk_run, start_run,
@@ -85,23 +86,6 @@ pub struct RunExecutionResult {
     pub status: String,
 }
 
-pub(crate) struct ActiveRunGuard(Arc<AtomicBool>);
-
-impl ActiveRunGuard {
-    pub(crate) fn claim(run_active: Arc<AtomicBool>) -> Result<Self, String> {
-        run_active
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .map_err(|_| "A RepoReaper operation is already active".to_string())?;
-        Ok(Self(run_active))
-    }
-}
-
-impl Drop for ActiveRunGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
-    }
-}
-
 /// Claim the single-operation lock and report the refusal on the stream.
 ///
 /// The SSE response has already been returned with `200` by the time a run
@@ -109,10 +93,10 @@ impl Drop for ActiveRunGuard {
 /// with zero events and leaves the operator with no explanation. Every run
 /// entry point must emit the refusal before giving up.
 async fn claim_active_run(
-    run_active: Arc<AtomicBool>,
+    active: Arc<ActiveRun>,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
 ) -> Result<ActiveRunGuard, String> {
-    match ActiveRunGuard::claim(run_active) {
+    match ActiveRunGuard::claim(active) {
         Ok(active) => Ok(active),
         Err(error) => {
             ending::refuse(tx, ending::BUSY, &error).await;
@@ -234,12 +218,15 @@ pub(crate) async fn load_filters() -> RepoScopePolicy {
 
 /// Nothing can be saved about a run without its start, so it must not go on then.
 async fn begin_run(
+    active: &ActiveRunGuard,
     tx: &mpsc::Sender<Result<Event, Infallible>>,
     run: RunStart<'_>,
 ) -> Result<(), String> {
     let what = format!("run {}, so it did not start", run.run_id);
     let started = json!({ "run_id": run.run_id });
+    let (run_id, dry_run) = (run.run_id, run.dry_run);
     let Err(error) = save(&what, || start_run(run)).await else {
+        active.started(run_id, dry_run);
         // A reader that loses the stream can look the run up.
         let _ = tx.send(sse("run_started", started)).await;
         return Ok(());
@@ -331,6 +318,18 @@ async fn score_discovered_issues(
     }
 }
 
+/// Where a run looks for issues, and for whom.
+#[derive(Clone, Copy)]
+struct Search<'a> {
+    http: &'a reqwest::Client,
+    req: &'a RunRequest,
+    scout: &'a AgentConfig,
+    filters: &'a RepoScopePolicy,
+    tx: &'a mpsc::Sender<Result<Event, Infallible>>,
+    /// Once it is true, the search ends with what it has.
+    cancel: &'a AtomicBool,
+}
+
 /// What a run looked at.
 struct Targets {
     repos: Vec<Value>,
@@ -340,15 +339,18 @@ struct Targets {
 
 /// Err when GitHub could not be asked, or the request names no usable target.
 async fn collect_targets(
-    http: &reqwest::Client,
-    req: &RunRequest,
-    scout: &AgentConfig,
-    filters: &RepoScopePolicy,
-    tx: &mpsc::Sender<Result<Event, Infallible>>,
+    search: Search<'_>,
     run_cost: Option<&Arc<AtomicI64>>,
     hunt: Option<&str>,
 ) -> Result<Targets, NotFound> {
-    let (repos, found) = match discover(http, req, scout, filters, tx).await {
+    let Search {
+        http,
+        req,
+        scout,
+        tx,
+        ..
+    } = search;
+    let (repos, found) = match discover(search).await {
         Ok(found) => found,
         Err(problem) => {
             let _ = tx.send(alog(scout, &problem.reason, "warn")).await;
@@ -357,14 +359,26 @@ async fn collect_targets(
     };
     let (mut held, mut issues): (Vec<_>, Vec<_>) = found.into_iter().partition(is_held);
 
+    let stopped = || search.cancel.load(Ordering::SeqCst);
     // Before scoring, which costs money too.
-    if let Some(run_id) = hunt {
+    if let Some(run_id) = hunt.filter(|_| !stopped()) {
         held.extend(crate::pr_limit::hold_full(http, &mut issues, run_id).await);
         if !req.retry_failed {
             held.extend(hold_unchanged(http, &mut issues, run_id).await);
         }
     }
-    let scoring_available = score_discovered_issues(http, &mut issues, scout, tx, run_cost).await;
+    let scoring_available = if stopped() {
+        for issue in &mut issues {
+            hold(
+                issue,
+                "The run was stopped before the Scout scored this.",
+                true,
+            );
+        }
+        true
+    } else {
+        score_discovered_issues(http, &mut issues, scout, tx, run_cost).await
+    };
     issues.extend(held);
     Ok(Targets {
         repos,
@@ -453,13 +467,15 @@ async fn emit_queued_targets(
         .await;
 }
 
+/// `stopped` is how many issues the run was going to work on, if a person stopped it.
 async fn finalize_run_with_summary(
     tx: &mpsc::Sender<Result<Event, Infallible>>,
     run_id: &str,
     run_cost: &Arc<AtomicI64>,
     attempted: usize,
+    stopped: Option<usize>,
 ) -> RunExecutionResult {
-    let (total_fixed, failed_attempts): (i64, i64) = {
+    let (total_fixed, failed_attempts, settled): (i64, i64, usize) = {
         wait_for_conn()
             .await
             .inspect_err(|error| tracing::error!(run_id, "could not count the attempts: {error:#}"))
@@ -468,12 +484,13 @@ async fn finalize_run_with_summary(
             .query_row(
             "SELECT
                 COALESCE(SUM(CASE WHEN status='fixed' THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN status IN ('error', 'failed', 'rejected', 'skipped') THEN 1 ELSE 0 END), 0)
+                COALESCE(SUM(CASE WHEN status IN ('error', 'failed', 'rejected', 'skipped') THEN 1 ELSE 0 END), 0),
+                COUNT(CASE WHEN COALESCE(skip_reason, '')<>'cancelled' THEN 1 END)
              FROM repo_reaper_issue_attempts WHERE run_id=?",
             [run_id],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             ).ok())
-            .unwrap_or((0, 0))
+            .unwrap_or((0, 0, 0))
     };
 
     let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
@@ -484,7 +501,11 @@ async fn finalize_run_with_summary(
             refused: false,
         }
     });
-    let run_status = if attempted == 0 || (total_fixed == 0 && unfixed.refused) {
+    // A stop that came after the last issue changed nothing.
+    let cut_short = stopped.is_some_and(|planned| settled < planned);
+    let run_status = if cut_short {
+        RunStatus::Cancelled
+    } else if attempted == 0 || (total_fixed == 0 && unfixed.refused) {
         RunStatus::Skipped
     } else if total_fixed == attempted as i64 {
         RunStatus::Done
@@ -509,7 +530,7 @@ async fn finalize_run_with_summary(
         RunStatus::NoCandidates => "warn",
         RunStatus::Partial => "warn",
         RunStatus::Failed => "error",
-        RunStatus::Skipped => "warn",
+        RunStatus::Skipped | RunStatus::Cancelled => "warn",
     };
     let summary = match run_status {
         RunStatus::Done => format!("Hunt complete — {total_fixed}/{attempted} kills | ${rc:.4}"),
@@ -519,6 +540,16 @@ async fn finalize_run_with_summary(
         RunStatus::Partial => format!("Hunt partial — {total_fixed}/{attempted} kills, {failed_attempts} failed or held | ${rc:.4}"),
         RunStatus::Failed => format!("Hunt failed — {total_fixed}/{attempted} kills, {failed_attempts} failed or held | ${rc:.4}"),
         RunStatus::Skipped => format!("Hunt skipped by a safety gate | ${rc:.4}"),
+        RunStatus::Cancelled => {
+            format!("Hunt stopped by a person — {total_fixed}/{attempted} kills | ${rc:.4}")
+        }
+    };
+    let reason = if cut_short {
+        STOPPED
+    } else if attempted == 0 {
+        "The AI budget was spent before a patch could be tried."
+    } else {
+        &unfixed.reason
     };
     let _ = tx.send(sse("phase", json!({"phase": status}))).await;
     let _ = tx
@@ -527,7 +558,7 @@ async fn finalize_run_with_summary(
     let end = json!({
         "failed_attempts": failed_attempts,
         "status": status,
-        "reason": if attempted == 0 { "The AI budget was spent before a patch could be tried." } else { &unfixed.reason },
+        "reason": reason,
         "total_fixed": total_fixed,
         "total_attempted": attempted,
         "run_id": run_id,
@@ -602,13 +633,7 @@ async fn run_fix_wave(input: FixWaveInput<'_>) -> usize {
         if let Some(Err(error)) = workers.join_next().await {
             tracing::warn!("RepoReaper fix worker failed to join: {error}");
         }
-        let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
-        let _ = tx
-            .send(sse(
-                "cost_update",
-                json!({"run_cost": rc, "lifetime_cost": get_lifetime_cost().ok()}),
-            ))
-            .await;
+        let rc = tell_cost(tx, run_cost).await;
         if (ai_budget.is_exhausted() || (budget > 0.0 && rc >= budget))
             && !cancel_requested.load(Ordering::SeqCst)
         {
@@ -617,6 +642,14 @@ async fn run_fix_wave(input: FixWaveInput<'_>) -> usize {
         }
     }
     scheduled
+}
+
+/// Tell the page what the run has cost so far, in USD.
+async fn tell_cost(tx: &mpsc::Sender<Result<Event, Infallible>>, run_cost: &AtomicI64) -> f64 {
+    let cost = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+    let costs = json!({ "run_cost": cost, "lifetime_cost": get_lifetime_cost().ok() });
+    let _ = tx.send(sse("cost_update", costs)).await;
+    cost
 }
 
 /// An issue as the rest of the run knows it.
@@ -670,13 +703,14 @@ async fn named_issue(
     Ok(found)
 }
 
-async fn discover(
-    http: &reqwest::Client,
-    req: &RunRequest,
-    scout: &AgentConfig,
-    filters: &RepoScopePolicy,
-    tx: &mpsc::Sender<Result<Event, Infallible>>,
-) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
+async fn discover(search: Search<'_>) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
+    let Search {
+        http,
+        req,
+        filters,
+        tx,
+        ..
+    } = search;
     if req.target_issue.is_some()
         && (req.target_selection_mode == Some(TargetSelectionMode::Discovery)
             || req.target_repo.trim().is_empty())
@@ -695,7 +729,7 @@ async fn discover(
     }
 
     if req.target_selection_mode == Some(TargetSelectionMode::Discovery) {
-        return discover_repositories(http, req, scout, filters, tx).await;
+        return discover_repositories(search).await;
     }
 
     if let Some(target_repo) = normalized_target_repo(req) {
@@ -708,16 +742,18 @@ async fn discover(
         ));
     }
 
-    discover_repositories(http, req, scout, filters, tx).await
+    discover_repositories(search).await
 }
 
-async fn discover_repositories(
-    http: &reqwest::Client,
-    req: &RunRequest,
-    scout: &AgentConfig,
-    filters: &RepoScopePolicy,
-    tx: &mpsc::Sender<Result<Event, Infallible>>,
-) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
+async fn discover_repositories(search: Search<'_>) -> Result<(Vec<Value>, Vec<Value>), NotFound> {
+    let Search {
+        http,
+        req,
+        scout,
+        filters,
+        tx,
+        cancel,
+    } = search;
     let query = discovery_query(req);
     let search_limit = discovery_repository_search_limit(req.max_repos);
     let discovered = match search_repos(http, &query, search_limit).await {
@@ -734,7 +770,10 @@ async fn discover_repositories(
     let mut all_issues = Vec::new();
     let mut inspected = 0usize;
     for repo in discovered {
-        if repos.len() >= req.max_repos || all_issues.len() >= req.max_issues {
+        if repos.len() >= req.max_repos
+            || all_issues.len() >= req.max_issues
+            || cancel.load(Ordering::SeqCst)
+        {
             break;
         }
         let full_name = repo["full_name"].as_str().unwrap_or("");
@@ -955,7 +994,8 @@ pub async fn execute_dry_run(
     tx: mpsc::Sender<Result<Event, Infallible>>,
 ) -> Result<RunExecutionResult, String> {
     let req = normalized_run_request(req);
-    let _active = claim_active_run(state.run_active.clone(), &tx).await?;
+    let active = claim_active_run(state.active_run.clone(), &tx).await?;
+    let tx = active.keep(tx);
     let _working = patchhive_product_core::activity::begin("repo-reaper", None);
     let agents_snap = state.agents.read().await.clone();
     let Some(team) = select_run_team(&agents_snap) else {
@@ -967,6 +1007,7 @@ pub async fn execute_dry_run(
     let run_cost = Arc::new(AtomicI64::new(0));
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
     begin_run(
+        &active,
         &tx,
         RunStart {
             run_id: &run_id,
@@ -992,11 +1033,14 @@ pub async fn execute_dry_run(
         .await;
 
     let targets = collect_targets(
-        &state.http,
-        &req,
-        &team.scout,
-        &filters,
-        &tx,
+        Search {
+            http: &state.http,
+            req: &req,
+            scout: &team.scout,
+            filters: &filters,
+            tx: &tx,
+            cancel: &active.cancel,
+        },
         Some(&run_cost),
         None,
     )
@@ -1021,7 +1065,9 @@ pub async fn execute_dry_run(
         req.min_fixability_score,
         req.max_issues,
     );
-    let scoring_evidence = if scored.is_empty() {
+    let scoring_evidence = if active.stopped_by_person() {
+        format!("Stopped with {} issues found", issues.len())
+    } else if scored.is_empty() {
         "Discovery produced no candidate issues to score".to_string()
     } else if scoring_available {
         format!(
@@ -1042,7 +1088,12 @@ pub async fn execute_dry_run(
     let no_candidates = scored.is_empty();
     let mut analysis_available = false;
     let mut report = None;
-    if no_candidates {
+    // From here on a stop comes too late to change anything.
+    let stopped = active.stopped_by_person();
+    if stopped {
+        let note = "[DRY STALK] Stopped before the Scout report — what was found so far is saved";
+        let _ = tx.send(alog(&team.scout, note, "warn")).await;
+    } else if no_candidates {
         let _ = tx
             .send(alog(
                 &team.scout,
@@ -1113,7 +1164,9 @@ pub async fn execute_dry_run(
     })
     .await;
     let (nothing, reason, retry) = nothing_to_fix(&issues);
-    let completed_status = if issues.is_empty() {
+    let completed_status = if stopped {
+        RunStatus::Cancelled
+    } else if issues.is_empty() {
         RunStatus::NoCandidates
     } else if no_candidates {
         RunStatus::Skipped
@@ -1122,7 +1175,7 @@ pub async fn execute_dry_run(
     } else {
         RunStatus::Partial
     };
-    let completed_status_label = if no_candidates {
+    let completed_status_label = if no_candidates && !stopped {
         nothing
     } else {
         completed_status.as_str()
@@ -1142,8 +1195,8 @@ pub async fn execute_dry_run(
         "run_id": run_id,
         "cost": rc,
         "status": completed_status_label,
-        "reason": if no_candidates { reason.as_str() } else { "" },
-        "retry": no_candidates && retry
+        "reason": if stopped { STOPPED } else if no_candidates { reason.as_str() } else { "" },
+        "retry": no_candidates && retry && !stopped
     });
     ending::end(&tx, &run_id, end).await;
     Ok(RunExecutionResult {
@@ -1179,7 +1232,8 @@ pub async fn execute_run(
     let req = normalized_run_request(req);
     let http = state.http.clone();
     let agents_arc = state.agents.clone();
-    let _active = claim_active_run(state.run_active.clone(), &tx).await?;
+    let active = claim_active_run(state.active_run.clone(), &tx).await?;
+    let tx = active.keep(tx);
     let _working = patchhive_product_core::activity::begin("repo-reaper", None);
     if let Some(reason) = crate::db::opt_out_list_refusal().await {
         ending::refuse(&tx, ending::REFUSED, &reason).await;
@@ -1188,7 +1242,6 @@ pub async fn execute_run(
 
     let run_id = Uuid::new_v4().to_string()[..12].to_string();
     let run_cost = Arc::new(AtomicI64::new(0));
-    let cancel_requested = Arc::new(AtomicBool::new(false));
     let budget = effective_cost_budget(
         req.cost_budget_usd,
         cfg("COST_BUDGET_USD").parse().unwrap_or(0.0),
@@ -1215,6 +1268,7 @@ pub async fn execute_run(
     let filters = load_filters().await;
     let run_config_json = serde_json::to_string(&req).unwrap_or_else(|_| "{}".to_string());
     begin_run(
+        &active,
         &tx,
         RunStart {
             run_id: &run_id,
@@ -1238,7 +1292,18 @@ pub async fn execute_run(
 
     let targets = with_cost_budget(
         ai_budget.clone(),
-        collect_targets(&http, &req, &team.scout, &filters, &tx, None, Some(&run_id)),
+        collect_targets(
+            Search {
+                http: &http,
+                req: &req,
+                scout: &team.scout,
+                filters: &filters,
+                tx: &tx,
+                cancel: &active.cancel,
+            },
+            None,
+            Some(&run_id),
+        ),
     )
     .await;
     let Targets {
@@ -1264,10 +1329,18 @@ pub async fn execute_run(
     emit_queued_targets(&tx, &team.scout, &repos, &all_issues, &fixable).await;
     let _ = tx.send(astatus(&team.scout.id, "idle", "")).await;
 
-    if fixable.is_empty() {
+    // Stopped before the first attempt, or nothing to attempt.
+    let stopped = active.stopped_by_person();
+    if stopped || fixable.is_empty() {
         let rc = run_cost.load(Ordering::Relaxed) as f64 / 1_000_000.0;
-        let (status, reason, retry) = nothing_to_fix(&all_issues);
-        let saved = if all_issues.is_empty() {
+        let (status, reason, retry) = if stopped {
+            (RunStatus::Cancelled.as_str(), STOPPED.to_string(), false)
+        } else {
+            nothing_to_fix(&all_issues)
+        };
+        let saved = if stopped {
+            RunStatus::Cancelled
+        } else if all_issues.is_empty() {
             RunStatus::NoCandidates
         } else {
             RunStatus::Skipped
@@ -1293,6 +1366,7 @@ pub async fn execute_run(
     }
 
     let _ = tx.send(sse("phase", json!({"phase":"fix"}))).await;
+    tell_cost(&tx, &run_cost).await;
     persist_run_phase(&run_id, "patch", "Patch worker wave started");
     let attempted = run_fix_wave(FixWaveInput {
         state: &state,
@@ -1303,13 +1377,14 @@ pub async fn execute_run(
         run_id: &run_id,
         run_cost: &run_cost,
         ai_budget,
-        cancel_requested: &cancel_requested,
+        cancel_requested: &active.cancel,
         budget,
         min_conf,
     })
     .await;
 
-    Ok(finalize_run_with_summary(&tx, &run_id, &run_cost, attempted).await)
+    let stopped = active.stopped_by_person().then_some(fixable.len());
+    Ok(finalize_run_with_summary(&tx, &run_id, &run_cost, attempted, stopped).await)
 }
 
 /// Nothing was scored, so nothing was spent.
@@ -1356,25 +1431,10 @@ mod tests {
         discovery_repository_search_limit, effective_cost_budget, repository_noun, ActiveRunGuard,
         RunRequest,
     };
+    use crate::active_run::ActiveRun;
     use patchhive_product_core::contract::TargetSelectionMode;
     use serde_json::json;
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    };
-
-    #[test]
-    fn active_run_guard_prevents_overlap_and_releases_on_drop() {
-        let active = Arc::new(AtomicBool::new(false));
-        let guard = ActiveRunGuard::claim(active.clone()).expect("first operation");
-
-        assert!(active.load(Ordering::SeqCst));
-        assert!(ActiveRunGuard::claim(active.clone()).is_err());
-
-        drop(guard);
-        assert!(!active.load(Ordering::SeqCst));
-        assert!(ActiveRunGuard::claim(active).is_ok());
-    }
+    use std::sync::Arc;
 
     #[test]
     fn configured_cost_budget_is_a_hard_ceiling() {
@@ -1387,7 +1447,7 @@ mod tests {
 
     #[tokio::test]
     async fn contended_claim_reports_the_refusal_on_the_run_stream() {
-        let active = Arc::new(AtomicBool::new(false));
+        let active = Arc::new(ActiveRun::default());
         let _held = ActiveRunGuard::claim(active.clone()).expect("first operation");
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);
 

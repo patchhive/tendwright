@@ -29,6 +29,8 @@ Two shared pages exist while the products are rebuilt one by one:
   config with its text, form and tiles, and its own `Workspace`. A product that works on one
   repository at a time gets a repository selector in the top bar. It narrows the lists and
   opens that repository's newest run. In Tendwright the choice follows from page to page.
+- RepoReaper has a different workflow, so it puts its own page together from the same parts:
+  `AppFrame`, `Hero`, `Panel`, `Row`, `ListControls`, `SchedulePanel` and `StartupPanel`.
 - `IntegratedProductApp` is the earlier page. The other products keep it until they are
   rebuilt. Both take their data from the same `useProductApp` hook.
 
@@ -41,6 +43,13 @@ A specialist calls `patchhive_product_core::activity::begin` where its main job 
 keeps the value it gets until the job ends. While it does, its cell on Tendwright's front page
 moves, and the job is counted and listed as running. Only real work may do this. With reduced
 motion the cell stays lit and still.
+
+## A product that writes
+
+A run that writes and a run that only looks must never look alike. RepoReaper's mission uses the
+product's accent, and a dialog says what may be written before it starts. Its Dry Stalk has a
+neutral color and dashed borders. A run that writes has a stop button for as long as it goes on,
+and the page says what a stop cannot take back.
 
 ## Sidebar
 
