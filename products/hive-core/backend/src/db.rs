@@ -2584,11 +2584,12 @@ fn transition_approval_to_terminal(
     Ok(result)
 }
 
+/// Whether this call took the approval. Of two calls at the same moment, only one gets `true`.
 pub fn claim_approval(
     id: &str,
     expected_fingerprint: &str,
     claimed_at: &str,
-) -> rusqlite::Result<Option<ApprovalRecord>> {
+) -> rusqlite::Result<bool> {
     let mut conn = connect()?;
     claim_approval_with_connection(&mut conn, id, expected_fingerprint, claimed_at)
 }
@@ -2598,30 +2599,28 @@ fn claim_approval_with_connection(
     id: &str,
     expected_fingerprint: &str,
     claimed_at: &str,
-) -> rusqlite::Result<Option<ApprovalRecord>> {
+) -> rusqlite::Result<bool> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     expire_approvals_in_transaction(&tx, claimed_at)?;
-    let current = load_approval(&tx, id)?;
-    if let Some(approval) = &current {
-        if approval.subject.fingerprint == expected_fingerprint
+    let claimed = load_approval(&tx, id)?.is_some_and(|approval| {
+        approval.subject.fingerprint == expected_fingerprint
             && matches!(approval.lifecycle, ApprovalState::Granted { .. })
-        {
-            let next = ApprovalState::Consuming {
-                claimed_at: claimed_at.to_string(),
-            };
-            update_approval_state(&tx, id, "granted", &next, claimed_at)?;
-            record_approval_event(
-                &tx,
-                id,
-                "consuming",
-                "Single-use approval was claimed immediately before dispatch.",
-                claimed_at,
-            )?;
-        }
+    });
+    if claimed {
+        let next = ApprovalState::Consuming {
+            claimed_at: claimed_at.to_string(),
+        };
+        update_approval_state(&tx, id, "granted", &next, claimed_at)?;
+        record_approval_event(
+            &tx,
+            id,
+            "consuming",
+            "Single-use approval was claimed immediately before dispatch.",
+            claimed_at,
+        )?;
     }
-    let result = load_approval(&tx, id)?;
     tx.commit()?;
-    Ok(result)
+    Ok(claimed)
 }
 
 pub fn consume_approval(
@@ -6535,9 +6534,8 @@ mod tests {
             &approval.subject.fingerprint,
             "2026-08-02T12:02:00Z",
         )
-        .expect("approval should claim")
-        .expect("approval should exist");
-        assert!(matches!(claimed.lifecycle, ApprovalState::Consuming { .. }));
+        .expect("approval should claim");
+        assert!(claimed);
 
         let replayed_claim = claim_approval_with_connection(
             &mut conn,
@@ -6545,14 +6543,17 @@ mod tests {
             &approval.subject.fingerprint,
             "2026-08-02T12:03:00Z",
         )
-        .expect("replayed claim should be read safely")
-        .expect("approval should exist");
+        .expect("replayed claim should be read safely");
+        assert!(!replayed_claim, "the approval belongs to the first claim");
+        let after_replay = load_approval(&conn, &approval.id)
+            .expect("approval should load")
+            .expect("approval should exist");
         assert!(matches!(
-            replayed_claim.lifecycle,
+            after_replay.lifecycle,
             ApprovalState::Consuming { .. }
         ));
         assert_eq!(
-            replayed_claim
+            after_replay
                 .history
                 .iter()
                 .filter(|event| event.event == "consuming")

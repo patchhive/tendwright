@@ -345,15 +345,8 @@ pub(crate) async fn dispatch_with_approval(
                             "approval_claim_failed",
                             format!("HiveCore could not claim the approval: {error}"),
                         )
-                    })?
-                    .ok_or_else(|| {
-                        api_error(
-                            StatusCode::NOT_FOUND,
-                            "approval_not_found",
-                            "Approval was not found.",
-                        )
                     })?;
-                if !matches!(claimed.lifecycle, ApprovalState::Consuming { .. }) {
+                if !claimed {
                     event.status = verdict::FAILED.into();
                     event.error = "Not sent: another request used this approval first.".into();
                     if let Err(error) = db::record_action_event(&event) {
