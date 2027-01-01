@@ -1,5 +1,8 @@
 # Public Release Readiness
 
+> **Archived. This describes the repository on 2026-06-30, not now.** It has been public since.
+> The commands at the end can still be used on a fresh clone.
+
 Updated: June 30, 2026
 
 This note tracks the hardening pass before making the PatchHive monorepo public.

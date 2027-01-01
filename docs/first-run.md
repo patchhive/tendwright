@@ -53,4 +53,4 @@ is in the database next to it. Keep the volume when you replace the container.
 An earlier design had HiveCore start each product as a container of its own, through
 `patchhive-launcher`, and write a settings file for each. Tendwright now runs every product in
 one process, so it refuses those steps. The
-[bootstrap wizard design](hivecore-suite-bootstrap-wizard.md) is kept as history.
+[bootstrap wizard design](archive/hivecore-suite-bootstrap-wizard.md) is kept as history.

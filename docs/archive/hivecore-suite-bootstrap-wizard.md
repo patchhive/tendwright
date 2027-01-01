@@ -1,9 +1,9 @@
 # HiveCore Suite Bootstrap Wizard
 
-> **History.** This is the design from May 2026, for a suite where every product was a container
+> **Archived.** This is the design from May 2026, for a suite where every product was a container
 > of its own. Tendwright now runs them in one process, and a new install follows
-> [First run](first-run.md). The token table below is out of date too: see
-> [GitHub token scopes](github-token-scopes.md).
+> [First run](../first-run.md). The token table below is out of date too: see
+> [GitHub token scopes](../github-token-scopes.md).
 
 Updated: May 5, 2026
 

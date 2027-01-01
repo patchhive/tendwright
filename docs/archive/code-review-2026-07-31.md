@@ -1,5 +1,10 @@
 # PatchHive full review — 2026-07-31
 
+> **Archived. This describes the code on 2026-07-31, not now.** F2 to F10 have been fixed since,
+> checked against `main` on 2026-12-31. F1 was a disk fault on one machine, which the code can't
+> show. For F9 that means the two settings it names are documented. `CLAUDE.md` is gone, and
+> [AGENTS.md](../../AGENTS.md) took its place.
+
 Deep review of code, docs, configuration, and the safety model. Every finding below was
 reproduced, not inferred from reading. Line references are to `main` at the time of
 writing.
