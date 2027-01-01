@@ -7,9 +7,9 @@ patchhive_product_core::define_api_key_auth_module! {
             .with_service_token("HIVE_CORE_SERVICE_TOKEN_HASH", "hc-svc-")
             .with_service_default_name("hivecore")
             // Both spellings: routes must behave identically bare and nested under
-            // the suite prefix, so every path is enumerated twice.
+            // the suite prefix, so every path is enumerated twice. Settings and suite runs are
+            // the operator's, so they stay off this list.
             .with_service_dispatch_paths([
-                "/settings",
                 "/repository-policy/check",
                 "/pr-budgets/reservations",
                 "/pr-budgets/reservations/{id}/publishing",
@@ -17,9 +17,6 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/pr-budgets/reservations/{id}/release",
                 "/work-items/findings",
                 "/engagements/artifacts",
-                "/suite-runs",
-                "/api/products/hive-core/suite-runs",
-                "/api/products/hive-core/settings",
                 "/api/products/hive-core/repository-policy/check",
                 "/api/products/hive-core/pr-budgets/reservations",
                 "/api/products/hive-core/pr-budgets/reservations/{id}/publishing",

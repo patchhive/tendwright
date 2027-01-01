@@ -289,7 +289,7 @@ canonical policy store; see
 - **API key authentication** is optional. Enabled by setting `HIVE_CORE_API_KEY_HASH`.
 - **Service token auth** for HiveCore machine-to-machine calls. Enabled by setting `HIVE_CORE_SERVICE_TOKEN_HASH`.
 - Public paths (no auth required): `/health`, `/auth/*`, `/capabilities`, `/startup/checks`.
-- Service-only paths: `PUT /settings` requires a service token.
+- A service token reads only `GET /runs` and `GET /runs/:id`, and writes only to the paths that products need: policy checks, pull request budgets, findings and engagement records. Settings, suite runs and everything else need the operator key.
 - Key generation limited to localhost bootstrap by default. Set `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP=true` to allow remote key generation.
 - All authenticated requests use `X-API-Key` or `X-PatchHive-Service-Token` header.
 
