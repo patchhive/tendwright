@@ -61,14 +61,20 @@ fn configure_in_process_peers(
     suite_base_url: &str,
 ) -> Result<HashMap<String, PeerServiceAuth>> {
     let suite_base_url = suite_base_url.trim_end_matches('/');
-    let mut credentials = HashMap::new();
+    // HiveCore passes on what an operator approved, so its tokens reach further than the
+    // ones that the products use among themselves.
+    let mut for_hivecore = HashMap::new();
+    let mut for_products = HashMap::new();
 
     macro_rules! configure_one {
         ($module:ident, $key:literal) => {
             if config.product_selection.enables($key) {
+                let token = $module::auth::configure_in_process_hivecore_token()
+                    .with_context(|| format!("could not configure runtime auth for {}", $key))?;
+                for_hivecore.insert($key.to_string(), PeerServiceAuth::service_token(token)?);
                 let token = $module::auth::configure_in_process_service_token()
                     .with_context(|| format!("could not configure runtime auth for {}", $key))?;
-                credentials.insert($key.to_string(), PeerServiceAuth::service_token(token)?);
+                for_products.insert($key, PeerServiceAuth::service_token(token)?);
             }
         };
     }
@@ -85,12 +91,12 @@ fn configure_in_process_peers(
         (PeerProduct::ReviewBee, "review-bee"),
         (PeerProduct::TrustGate, "trust-gate"),
     ] {
-        if let Some(auth) = credentials.get(slug).cloned() {
+        if let Some(auth) = for_products.get(slug).cloned() {
             configure_peer(product, suite_base_url, slug, auth)?;
         }
     }
 
-    Ok(credentials)
+    Ok(for_hivecore)
 }
 
 fn configure_peer(
@@ -228,21 +234,25 @@ mod tests {
         }
         for_each_product!(verify_all);
 
-        for (product, verify) in [
+        for (product, slug, verify) in [
             (
                 PeerProduct::HiveCore,
+                "hive-core",
                 hive_core::auth::verify_service_token as fn(&str) -> bool,
             ),
             (
                 PeerProduct::RepoMemory,
+                "repo-memory",
                 repo_memory::auth::verify_service_token as fn(&str) -> bool,
             ),
             (
                 PeerProduct::ReviewBee,
+                "review-bee",
                 review_bee::auth::verify_service_token as fn(&str) -> bool,
             ),
             (
                 PeerProduct::TrustGate,
+                "trust-gate",
                 trust_gate::auth::verify_service_token as fn(&str) -> bool,
             ),
         ] {
@@ -251,6 +261,13 @@ mod tests {
                 panic!("unified peers must use scoped service tokens");
             };
             assert!(verify(&token));
+            let PeerServiceAuth::ServiceToken(hivecore) = &credentials[slug] else {
+                panic!("HiveCore must use scoped service tokens");
+            };
+            assert_ne!(
+                &token, hivecore,
+                "{slug} must not hand out HiveCore's token"
+            );
         }
     }
 }

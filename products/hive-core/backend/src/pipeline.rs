@@ -457,6 +457,31 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_token_sends_a_persons_decision_to_the_products_own_page() {
+        let action = contract::action(
+            "promote",
+            "Promote a lesson",
+            "POST",
+            "/lessons/{id}/promote",
+            "",
+            true,
+            contract::ActionSafety::operator_required(contract::ActionEffect::WritesLocalState),
+        )
+        .decision();
+        let auth_status = ProductAuthStatusBody {
+            service_auth_enabled: true,
+            service_auth_scoped: true,
+            service_auth_scopes: vec!["runs:read".into(), "actions:dispatch".into()],
+            ..ProductAuthStatusBody::default()
+        };
+
+        let (code, message) =
+            dispatch_service_token_issue("RepoMemory", &action, &auth_status).unwrap();
+        assert_eq!(code, "operator_decision_required");
+        assert!(message.contains("Open RepoMemory"), "{message}");
+    }
+
+    #[test]
     fn dispatch_service_token_issue_blocks_expired_machine_tokens() {
         let action = contract::action(
             "scan",

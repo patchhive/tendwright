@@ -592,6 +592,12 @@ impl ProductAction {
         self
     }
 
+    /// Only a person may decide this, so no generated service token can take the action.
+    pub fn decision(mut self) -> Self {
+        self.required_scopes = vec![crate::auth::SERVICE_SCOPE_DECISIONS_WRITE.into()];
+        self
+    }
+
     pub fn credential_requirements<I, S>(mut self, values: I) -> Self
     where
         I: IntoIterator<Item = S>,

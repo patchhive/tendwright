@@ -201,7 +201,7 @@ FailGuard lives in RepoMemory. It provides a review loop for bad outcomes before
 
 ## API Endpoints
 
-All endpoints verified from `main.rs`. Routes marked **public** do not require authentication; all others require `X-API-Key` or `X-PatchHive-Service-Token`. Service dispatch paths (`/ingest`, `/context`, `/failguard/lessons`, `/failguard/simulate`, `/failguard/changes/result`, `/failguard/candidates`) accept service tokens.
+All endpoints verified from `main.rs`. Routes marked **public** do not require authentication; all others require `X-API-Key`. A service token (`X-PatchHive-Service-Token`) works for `GET /runs`, `GET /runs/:id`, `/ingest`, `/context`, `/failguard/candidates` (`POST`), `/failguard/candidates/:id/interpret`, `/failguard/simulate`, `/failguard/changes/result` and `/failguard/changes/checks`. Only an operator can decide about lessons and memories: promote, dismiss, reopen, retire, restore, capture a lesson, or change a memory.
 
 ### Auth & Startup (public)
 
@@ -370,7 +370,7 @@ All endpoints verified from `main.rs`. Routes marked **public** do not require a
 **Error codes**:
 - `404 NOT_FOUND` — run ID not found
 
-### FailGuard (protected, service-dispatch for candidates & lessons)
+### FailGuard (protected)
 
 | Method | Path | Handler | Description |
 |---|---|---|---|
