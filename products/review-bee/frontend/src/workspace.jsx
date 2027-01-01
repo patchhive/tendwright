@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CopyButton, EmptyNote, Facts, ListControls, OutsideLink, Panel, PanelHead, ReportPanel, Row, State, TokenHelp, age, readJson } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, ListControls, OutsideLink, Panel, PanelHead, RelatedWork, ReportPanel, Row, State, TokenHelp, age, readJson } from "@patchhivehq/ui";
 import { byNeed, filesOf, newerReview, plural, reviewMarkdown, stateOf } from "./desk.js";
 
 /** One cell of the comb. It is empty, half full or full. */
@@ -142,6 +142,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
       {result ? <Desk app={app} config={config} key={result.id} /> : (
         <Panel><PanelHead title="The desk is empty" /><EmptyNote><span>{app.repository ? `No pull request of ${app.repository} has been read yet.` : "Choose a pull request, and its review feedback becomes one checklist."}</span><button className="comb-button" data-small onClick={() => app.setActiveTab("sources")} type="button">Choose a pull request</button></EmptyNote></Panel>
       )}
+      {result ? <RelatedWork about={{ repo: result.repo, number: result.pr_number }} product="review-bee" /> : null}
       {result ? (
         <div className="comb-pair">
           <div className="comb-stack"><Reviews result={result} />{result.prompt_suggestions?.length ? <Prompts onError={app.setError} prompts={result.prompt_suggestions} /> : null}</div>

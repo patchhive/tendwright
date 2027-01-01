@@ -24,6 +24,7 @@ import "@patchhivehq/ui/styles.css";
 | `Hero`, `Wave` | The box at the top, with the wave in the product's accent |
 | `StatTiles`, `Panel`, `PanelHead`, `PanelTabs`, `Row`, `State`, `Dialog` | The pieces of a page |
 | `Facts`, `CopyButton` | A list of figures with their names, and a button that copies text |
+| `RelatedWork` | Links to what other products saved about the same pull request or repository. Takes `about` (`{ repo, number }` or a list) and `product`, the page's own slug. Draws nothing outside Tendwright |
 | `SchedulePanel` | Schedules for one kind of run: list, add, change, pause, run now and delete |
 | `StartupPanel` | The startup checks, with unused optional connections folded away |
 | `PresetPanel`, `RepositoryListPanel`, `ServiceTokenPanel` | Saved forms, allow and deny lists, and the token for HiveCore |

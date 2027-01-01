@@ -36,7 +36,7 @@
 .comb-nav { flex: 1; min-height: 0; margin: 0 -14px; padding: 2px 14px 14px; overflow: hidden auto; scrollbar-width: thin; }
 [data-side="compact"] .comb-nav { margin: 0 -11px; padding-inline: 11px; }
 .comb-nav ul { margin: 0; padding: 0; list-style: none; }
-.comb-label { display: flex; justify-content: space-between; margin: 20px 12px 8px; color: var(--text-mute); font: 600 11px/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
+.comb-label { display: flex; justify-content: space-between; margin: 20px 12px 8px; color: var(--text-mute); font: 600 12px/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; }
 .comb-note { margin: 0 12px 8px; color: var(--text-mute); font-size: 12px; line-height: 1.45; }
 .comb-link {
   display: flex;
@@ -93,7 +93,7 @@ li > .comb-sections .comb-section[aria-current] { border-color: transparent; }
 .dark .comb-dot[data-status="degraded"] { background: #ffba62; }
 .comb-dot[data-status="down"] { background: #d9294d; border-radius: 1px; }
 .dark .comb-dot[data-status="down"] { background: #ff6b81; }
-.comb-badge { display: inline-grid; flex: none; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--badge); color: var(--badge-ink); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.comb-badge { display: inline-grid; flex: none; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--badge); color: var(--badge-ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
 .comb-frame { --badge: #b4233f; --badge-ink: #ffffff; }
 .dark .comb-frame { --badge: #ff8a9b; --badge-ink: #2a060d; }
 

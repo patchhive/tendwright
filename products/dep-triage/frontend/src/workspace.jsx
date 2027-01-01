@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, State, TokenHelp, WarningsPanel, age } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, RelatedWork, State, TokenHelp, WarningsPanel, age } from "@patchhivehq/ui";
 import { LANES, byUrgency, conflicts, itemLinks, jumpOf, keyOf, laneOf, nameOf, plural, rivals, scanMarkdown, warningLabel } from "./upgrades.js";
 
 /** The version as an odometer: the wheel that turned is the size of the upgrade. */
@@ -94,6 +94,7 @@ export function Workspace({ app, config }) {
       <WarningsPanel format={warningLabel} warnings={result.warnings} />
       {picked ? <div className="comb-split"><Impact app={app} item={picked} items={items} /><Panel><PanelHead title="This scan" /><Facts facts={[["Pull requests read", metrics.scanned_pull_requests], ["About dependencies", metrics.dependency_pull_requests], ["Alerts found", metrics.open_alerts], ["Tracked", metrics.tracked_items], ["Used when it runs", metrics.runtime_updates], ["Major steps", metrics.major_updates]]} /></Panel></div> : null}
       {items.length ? <Collisions chosen={picked && keyOf(picked)} items={items} onChoose={setChosen} /> : null}
+      <RelatedWork about={{ repo: result.repo }} product="dep-triage" />
       <FindingsPanel app={app} config={config} />
       {help}
     </>

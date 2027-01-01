@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_FORM, scopeProblem, toForm, toParams } from "./scope.js";
-import { comparison, headline, markers, radar, scanMarkdown } from "./signals.js";
+import { comparison, headline, markers, radar, scanMarkdown, tieReason } from "./signals.js";
 
 const repo = (name, priority_score, more = {}) => ({ full_name: `acme/${name}`, priority_score, todo_available: true, fixme_available: true, ...more });
 
@@ -42,4 +42,11 @@ test("the headline names the first repository and why", () => {
   assert.equal(answer.title, "loud needs you first");
   assert.match(answer.lead, /71 of 100. Mostly because of stale backlog/);
   assert.match(headline({ repos: [], warnings: ["x"] }).lead, /could not read everything/);
+});
+
+test("a tie is broken by stale bug reports, then stale issues, then stars, and says so", () => {
+  const repos = [repo("a", 80, { stale_bug_issues: 2, stars: 900 }), repo("b", 80, { stale_bug_issues: 5 }), repo("c", 79.8), repo("d", 20)];
+  assert.match(tieReason(repos[1], repos), /acme\/a has the same score.*more stale bug reports \(5\)/);
+  assert.match(tieReason(repos[0], repos), /less than a point: 80.0 and 79.8/);
+  assert.equal(tieReason(repos[2], repos), "");
 });

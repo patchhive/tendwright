@@ -148,13 +148,15 @@ timelines, and suite schedule records preserve the selected target mode.
         {
           "key": "stale_backlog",
           "label": "Stale backlog",
-          "impact": 24.0,
+          "impact": 17.5,
+          "max": 26.2,
           "detail": "8 of 30 sampled issues are stale"
         },
         {
           "key": "stale_bug",
           "label": "Stale bug pressure",
-          "impact": 15.0,
+          "impact": 10.9,
+          "max": 13.1,
           "detail": "2 stale bug-like issues are still open"
         }
       ],
@@ -206,18 +208,28 @@ timelines, and suite schedule records preserve the selected target mode.
 
 ### Priority Score
 
-The priority score is a 0–100 composite computed from these factors:
+The priority score is the sum of eight factors, which together can reach 100:
 
 | Factor | Max Impact | What it measures |
 |--------|-----------|------------------|
-| Stale backlog | 36 | Ratio of stale issues plus count bonus |
-| Stale bug pressure | 18 | Stale issues labeled as bugs |
-| Stalled discussions | 14.4 | Stale issues with ≥ 3 comments |
-| Recurring bug pattern | 18 | Clusters of bug-like issues sharing key terms |
-| Duplicate issue pressure | 17 | Title-similarity overlap between open issues |
-| Triage gap | 12 | Unlabeled issues indicating triage drift |
-| Code markers | 12 | TODO and FIXME counts via GitHub code search |
-| Open issue density | 10 | Issues per star, normalized |
+| Stale backlog | 26.2 | Ratio of stale issues plus count bonus |
+| Stale bug pressure | 13.1 | Stale issues labeled as bugs |
+| Stalled discussions | 10.5 | Stale issues with ≥ 3 comments |
+| Recurring bug pattern | 13.1 | Clusters of bug-like issues sharing key terms |
+| Duplicate issue pressure | 12.4 | Title-similarity overlap between open issues |
+| Triage gap | 8.7 | Unlabeled issues indicating triage drift |
+| Code markers | 8.7 | TODO and FIXME counts via GitHub code search |
+| Open issue density | 7.3 | Issues per star, normalized |
+
+Each factor in `score_breakdown` has its `max`. A factor at its maximum does not grow any
+more: a repository with 3 stale bugs and one with 30 get the same points for them.
+
+Repositories with the same score are ordered by stale bug reports, then stale issues, then
+stars, then name. The API, the saved scan and the page all use this order.
+
+Until January 2027 the factors could reach 137.4 points and everything above 100 was cut
+off, so the busiest repositories all had 100. Saved scans keep their parts, so SignalHive
+works out their scores, and which repository came first, once when it starts.
 
 ---
 
@@ -586,7 +598,8 @@ triage_gap               = min(unlabeled_ratio * 18 + unlabeled_count * 1.4, 12)
 marker_impact            = min(todo * 0.45 + fixme * 0.8, 12)
 density_impact           = max((issues_per_100_stars - 10) * 0.35, 0)  capped at 10
 
-total = min(sum(factors), 100)
+each factor = points * 100 / 137.4   (137.4 is the most points that all eight can have)
+total       = sum(factors)
 ```
 
 ### Duplicate Detection

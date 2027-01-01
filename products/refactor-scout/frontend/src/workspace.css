@@ -11,14 +11,14 @@
 .tile { position: relative; display: inline-block; width: var(--size); height: calc(var(--size) * 1.1547); margin: var(--gap); margin-bottom: calc(var(--gap) - var(--size) * .2885); padding: 0; border: 0; background: color-mix(in srgb, var(--tone) 75%, var(--surface)); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); vertical-align: top; }
 .tile span { position: absolute; inset: 2px; display: grid; align-content: center; justify-items: center; gap: 1px; padding: 0 9px; background: color-mix(in srgb, var(--tone) 11%, var(--surface)); clip-path: inherit; }
 .tile b { color: var(--text-strong); font-size: 23px; line-height: 1.15; letter-spacing: -.04em; }
-.tile small { display: -webkit-box; max-width: 100%; overflow: hidden; color: var(--text-body); font-size: 11.5px; line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tile small { display: -webkit-box; max-width: 100%; overflow: hidden; color: var(--text-body); font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .tile:hover span { background: color-mix(in srgb, var(--tone) 24%, var(--surface)); }
 .tile[aria-pressed="true"] { background: var(--text-strong); }
 .tile[aria-pressed="true"] span { inset: 4px; background: color-mix(in srgb, var(--tone) 26%, var(--surface)); }
 .tile:focus-visible { outline: 0; background: var(--accent); }
 .tile:focus-visible span { inset: 5px; }
 .corners { display: grid; grid-template-columns: 84px repeat(3, minmax(0, 1fr)); gap: 6px; }
-.corners > b { align-self: center; color: var(--text-body); font-size: 13px; font-weight: 500; line-height: 1.35; }
+.corners > b { align-self: center; color: var(--text-body); font-size: 14px; font-weight: 500; line-height: 1.35; }
 .corners > b:nth-child(-n + 4) { text-align: center; }
 .corners button { display: grid; align-content: start; gap: 8px; min-height: 98px; padding: 11px 12px; border: 1px solid var(--surface-border); border-radius: 10px; background: var(--surface-dim); text-align: left; }
 .corners button:not(:disabled) { border-color: color-mix(in srgb, var(--tone) 42%, var(--surface-border)); }
@@ -29,10 +29,10 @@
 .corners :disabled strong { color: var(--text-dim); font-weight: 500; }
 .corners i { display: flex; flex-wrap: wrap; gap: 3px; }
 .corners u { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
-.corners small { color: var(--text-strong); font-size: 12px; font-weight: 600; }
+.corners small { color: var(--text-strong); font-size: 13px; font-weight: 600; }
 .ruler { position: relative; height: calc(var(--lanes) * 24px); border-bottom: 1px solid var(--text-dim); background: repeating-linear-gradient(90deg, var(--surface-border) 0 1px, transparent 1px 10%); }
 .ruler button { position: absolute; height: 18px; min-width: 6px; padding: 0; border: 1px solid var(--surface); border-radius: 4px; background: var(--tone); }
 .ruler button:hover { filter: brightness(1.15); }
-.ruler-ends { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0 12px; color: var(--text-mute); font-size: 12px; }
+.ruler-ends { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0 12px; color: var(--text-mute); font-size: 13px; }
 @media (max-width: 1200px) { .scout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 620px) { .tiles { --size: 84px; } .corners { grid-template-columns: 66px repeat(3, minmax(0, 1fr)); } .corners button { padding: 9px 8px; } }

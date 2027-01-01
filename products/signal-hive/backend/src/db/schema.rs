@@ -236,5 +236,6 @@ pub fn init_db() -> anyhow::Result<()> {
     // Repository scope now comes from the suite-wide store; SignalHive's own
     // `repo_lists` becomes migration input and is no longer read.
     patchhive_product_core::repo_policy::init_and_migrate(&conn, "signal-hive")?;
+    super::scans::weigh_old_scores(&conn)?;
     super::schedules::migrate_legacy_scan_schedules(&conn)
 }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { State, age, plainText } from "@patchhivehq/ui";
-import { frequency, kindLabel, lessonGraph, plural, standingOf } from "./memory.js";
+import { confidenceOf, frequency, kindLabel, lessonGraph, plural, standingOf } from "./memory.js";
 
 const STEP = 62;
 
@@ -42,7 +42,8 @@ export function LessonGraph({ entry, guardrails, onGuardrail }) {
         <small>{kindLabel(entry.kind)}</small>
         <h3>{plainText(entry.title)}</h3>
         <p>{plainText(entry.detail)}</p>
-        <div className="graph-facts"><State tone={standing.tone}>{standing.label}</State><span>{Math.round(entry.confidence || 0)}% sure</span><span>{frequency(entry).join(" ").toLowerCase()}</span></div>
+        <div className="graph-facts"><State tone={standing.tone}>{standing.label}</State><span>{frequency(entry).join(" ").toLowerCase()}</span></div>
+        <details className="graph-why"><summary>{confidenceOf(entry).label}</summary><p>{confidenceOf(entry).why}</p></details>
       </article>
       <Links count={right.length} height={height} lit={(index) => over && lights.target(right[index])} side="right" />
       <ul aria-label="What it touches">{right.map((item) => (

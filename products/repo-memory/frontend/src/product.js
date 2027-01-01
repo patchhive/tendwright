@@ -3,7 +3,7 @@ import { choices, countLabel } from "@patchhivehq/ui";
 import { ChecksDetails, SourcesDetails } from "./details.jsx";
 import { FailGuard } from "./failguard/failguard.jsx";
 import { Library as LibrarySection } from "./library.jsx";
-import { STANDINGS, evidenceLines, frequency, headline, kindLabel, standingOf } from "./memory.js";
+import { STANDINGS, confidenceOf, evidenceLines, frequency, headline, kindLabel, standingOf } from "./memory.js";
 import { Packs } from "./packs.jsx";
 import { Workspace } from "./workspace.jsx";
 
@@ -42,7 +42,7 @@ export const config = {
     evidence: evidenceLines(entry),
     links: (entry.evidence || []).filter((evidence) => evidence.url).map((evidence, index) => ({ label: evidence.title || `Evidence ${index + 1}`, url: evidence.url })),
     tags: entry.tags || [],
-    facts: [{ label: "Kind", value: kindLabel(entry.kind) }, { label: "Standing", value: standingOf(entry).label }, { label: "Confidence", value: `${Math.round(entry.confidence || 0)}%` }, { label: frequency(entry)[0], value: frequency(entry)[1] }, { label: "Pinned", value: entry.pinned ? "yes" : "no" }],
+    facts: [{ label: "Kind", value: kindLabel(entry.kind) }, { label: "Standing", value: standingOf(entry).label }, { label: "Confidence", value: confidenceOf(entry).label }, { label: frequency(entry)[0], value: frequency(entry)[1] }, { label: "Pinned", value: entry.pinned ? "yes" : "no" }],
     source: "RepoMemory",
     score: Math.round(entry.confidence || 0),
     status: standingOf(entry).label,

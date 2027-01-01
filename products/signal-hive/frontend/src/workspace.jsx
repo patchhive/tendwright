@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, PanelTabs, State, TokenHelp, WarningsPanel, age, readJson, saveFile } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, PanelTabs, RelatedWork, State, TokenHelp, WarningsPanel, age, readJson, saveFile } from "@patchhivehq/ui";
 import { scopeLabel } from "./scope.js";
-import { TRENDS, comparison, duplicateCount, markers, plural, radar, recurringCount, scanMarkdown, score, signed, trendOf, triggerLabel } from "./signals.js";
+import { TRENDS, comparison, duplicateCount, markers, plural, radar, recurringCount, scanMarkdown, score, signed, tieReason, TIE_RULE, trendOf, triggerLabel } from "./signals.js";
 import { downloadDashboardSnapshot } from "./snapshot.js";
 
 /** What the server knows about a scan besides the scan itself. */
@@ -40,6 +40,7 @@ function Radar({ chosen, onChoose, places, running }) {
 }
 
 function LockedOn({ app, repo }) {
+  const tie = tieReason(repo, app.result.repos);
   const factors = repo.score_breakdown || [];
   const trend = repo.trend;
   const item = app.items.find((entry) => entry.id === repo.full_name);
@@ -47,12 +48,14 @@ function LockedOn({ app, repo }) {
     <article className="locked">
       <header><div><h3>{repo.full_name}</h3><p className="comb-fine">{[repo.language || "Unknown language", plural(repo.stars, "star"), `${plural(repo.sampled_issues, "issue")} read`].join(" · ")}</p></div><p className="locked-score"><b>{score(repo)}</b><small>of 100</small></p></header>
       <p>{repo.summary}</p>
+      {tie ? <p className="comb-fine">{tie}</p> : null}
       <h4>Where the {score(repo)} comes from</h4>
       {factors.length ? (
         <ul className="factors">
-          {factors.map((factor) => <li key={factor.key || factor.label}><span>{factor.label}</span><b>{signed(factor.impact)}</b><i style={{ width: `${Math.min(100, Math.abs(factor.impact) * 4)}%` }} /><small>{factor.detail}</small></li>)}
+          {factors.map((factor) => <li key={factor.key || factor.label}><span>{factor.label}</span><b>{factor.max ? <>{factor.impact}<small> of {factor.max}</small></> : signed(factor.impact)}</b><i><i style={{ width: `${Math.min(100, factor.max ? (factor.impact / factor.max) * 100 : Math.abs(factor.impact) * 4)}%` }} /></i><small>{factor.detail}</small></li>)}
         </ul>
       ) : <p className="comb-fine">No part of the score was saved.</p>}
+      {factors.length ? <p className="comb-fine">100 is only for a repository where all eight signs are at their worst. A full bar is at its limit: more of the same adds nothing.</p> : null}
       <Facts facts={[["Stale", repo.stale_issues], ["Without a label", repo.unlabeled_issues], ["Possible duplicates", duplicateCount(repo)], ["Recurring bugs", recurringCount(repo)]]} />
       <p className="comb-fine">{markers(repo)}.{trend?.compared_to_created_at ? ` Since ${new Date(trend.compared_to_created_at).toLocaleDateString()}: priority ${signed(Math.round(trend.priority_delta))}, stale issues ${signed(trend.stale_delta)}.` : ""}</p>
       <div className="comb-actions"><button className="comb-button" data-small onClick={() => app.open(item)} type="button">All the evidence</button><OutsideLink href={repo.repo_url}>Open on GitHub</OutsideLink></div>
@@ -131,7 +134,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
   return (
     <>
       <Panel className="radar-panel">
-        <PanelHead note={result ? "Nearer the middle is more urgent. A larger mark has more signals." : "Each repository of a scan appears here"} title={result ? scopeLabel(result.params) : "Nothing on the radar yet"}>
+        <PanelHead note={result ? `Nearer the middle is more urgent. A larger mark has more signals. ${TIE_RULE}` : "Each repository of a scan appears here"} title={result ? scopeLabel(result.params) : "Nothing on the radar yet"}>
           {places.length ? <ul aria-label="Marks" className="radar-key">{Object.values(TRENDS).filter((trend) => places.some((place) => trendOf(place.repo) === trend)).map((trend) => <li key={trend.label}><State tone={trend.tone}>{trend.label} {trend.sign}</State></li>)}</ul> : null}
         </PanelHead>
         <div className="radar-split">
@@ -141,6 +144,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
           )}
         </div>
       </Panel>
+      {locked ? <RelatedWork about={{ repo: locked.repo.full_name }} product="signal-hive" title={`${locked.repo.full_name} in other products`} /> : null}
       <WarningsPanel warnings={result?.warnings} />
       {result ? <>
         <FindingsPanel

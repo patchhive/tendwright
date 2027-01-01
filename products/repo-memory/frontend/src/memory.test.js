@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { consumersOf, failures, lessonBody, matchedChanges, notReplayed, ofRepository, outcomeSummary, proposalText, reviewFrom, reviewWeeks, sourceChoices } from "./failguard/lessons.js";
-import { frequency, headline, lessonGraph, runMarkdown } from "./memory.js";
+import { confidenceOf, frequency, headline, lessonGraph, runMarkdown } from "./memory.js";
 
 const entry = { repo: "a/b", memory_ref: "m1", kind: "hotspot", title: "T", confidence: 90, frequency: 2, evidence: [{ title: "#1", url: "https://github.com/a/b/pull/1", path: "src/x.rs" }, { title: "#1", path: "src/y.rs" }, { title: "#2", path: "src/x.rs" }] };
 
@@ -59,4 +59,13 @@ test("reports of one problem are one failure, and old counts are marked", () => 
 test("review weeks count decisions only", () => {
   const [week] = reviewWeeks([{ status: "promoted", updated_at: "2027-01-01T12:00:00" }, { status: "dismissed", updated_at: "2026-12-29T12:00:00" }, { status: "open", updated_at: "2027-01-01T12:00:00" }]);
   assert.deepEqual([week.promoted, week.dismissed, new Date(week.week).getDay()], [1, 1, 1]);
+});
+
+test("confidence says where its number comes from, and never claims a sum that is wrong", () => {
+  const counted = { confidence: 74.5, frequency: 3, evidence: [{ title: "a" }] };
+  assert.match(confidenceOf(counted).why, /starts at 42. Each of the 3 times/);
+  assert.doesNotMatch(confidenceOf({ ...counted, confidence: 60 }).why, /42/);
+  const promoted = confidenceOf({ confidence: 94, frequency: 1, tags: ["failguard"], evidence: [] });
+  assert.match(promoted.why, /not a measurement/);
+  assert.equal(promoted.short, "promoted by a person");
 });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, State, TokenHelp, WarningsPanel, age, useSavedRuns } from "@patchhivehq/ui";
+import { CopyButton, EmptyNote, Facts, FindingsPanel, OutsideLink, Panel, PanelHead, RelatedWork, State, TokenHelp, WarningsPanel, age, useSavedRuns } from "@patchhivehq/ui";
 import { TRENDS, answersOf, byRisk, heatmap, keyOf, nameOf, placeOf, plural, sameScope, scanMarkdown, signed, statusOf } from "./heat.js";
 
 const STEP = 10;
@@ -106,6 +106,7 @@ export function Workspace({ apiBase, app, config, fetcher }) {
           <div className="comb-actions comb-after"><OutsideLink href={`https://github.com/${result.repo}/actions`}>Actions on GitHub</OutsideLink></div>
         </Panel>
       </div>
+      <RelatedWork about={{ repo: result.repo }} product="flake-sting" />
       <FindingsPanel app={app} config={config} />
       <Help health={health} />
     </>

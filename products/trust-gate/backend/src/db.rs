@@ -179,6 +179,15 @@ pub fn save_review(review: &ReviewResult) -> Result<()> {
     store::save_review(&*connect()?, review)
 }
 
+/// Writes down which FailGuard candidate a saved review became.
+pub fn link_candidate(review_id: &str, candidate_id: &str) -> Result<()> {
+    connect()?.execute(
+        "UPDATE reviews SET review_json = json_set(review_json, '$.failguard_candidate_id', ?2) WHERE id = ?1",
+        [review_id, candidate_id],
+    )?;
+    Ok(())
+}
+
 pub fn reviewed_changes(
     repo: &str,
     guard: Option<&patchhive_product_core::lesson_guard::LessonGuard>,
