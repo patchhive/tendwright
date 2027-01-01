@@ -1,5 +1,9 @@
 # Shared Squad Architecture
 
+**Status: proposed.** Only RepoReaper has a squad, and its code is its own:
+[what it has today](#current-reporeaper-status). The one shared part so far is the model
+discovery in `packages/ai-models`.
+
 RepoReaper's agent team should become the first implementation of a shared
 Tendwright Squad pattern instead of remaining a one-off product feature.
 
@@ -90,9 +94,8 @@ packages/ai-models/src/
   useProviderModelDiscovery.js
 ```
 
-`packages/ai-models` should stay UI-agnostic for v2 surfaces. Product UIs render
-their own controls and call the shared hook. The old `AIModelSelector` can remain
-only while legacy frontends exist.
+`packages/ai-models` should stay UI-agnostic. Product UIs render their own controls
+and call the shared hook. The older `AIModelSelector` is still in the package.
 
 ## Shared API Shape
 
@@ -110,8 +113,8 @@ POST   /models/:provider
 POST   /models/:provider/test
 ```
 
-Products can keep compatibility aliases such as RepoReaper's existing
-`/agents` and `/presets` while migrating.
+No product has a `/squad` route yet. RepoReaper uses `/agents`, `/presets` and
+`/models/:provider`, and could keep them as aliases.
 
 ### Agent Config
 
@@ -200,7 +203,7 @@ visibility, setup, policy, and orchestration.
 
 ## Migration Plan
 
-1. Keep RepoReaper's current v2 Squad setup working.
+1. Keep RepoReaper's current squad setup working.
 2. Treat `packages/ai-models/model-discovery` as the first shared frontend
    piece.
 3. When a second product needs AI roles, extract `SquadAgentConfig`,
@@ -214,12 +217,14 @@ visibility, setup, policy, and orchestration.
 
 ## Current RepoReaper Status
 
+**Status: built.**
+
 RepoReaper already has the seed of the shared Squad architecture:
 
 - active team and preset persistence
 - encrypted per-agent secret storage when `REAPER_ENCRYPTION_KEY` or
   `PATCHHIVE_ENCRYPTION_KEY` is configured
-- provider defaults in v2
+- provider defaults
 - live model pulling
 - model testing
 - noisy model filtering

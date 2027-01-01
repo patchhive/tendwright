@@ -1,11 +1,16 @@
 # HiveCore Architecture
 
-Status: **active architecture — executable conductor and governance kernel implemented**
-Written: 2026-07-25
-Updated: 2026-08-03
+**Status: partial.** The conductor and the governance kernel run. Section 3 marks each part.
+Written 2026-07-25, last checked against the code 2026-12-31.
+
+Each section says where it stands:
+
+- **Built:** it's in the code on `main`.
+- **Partial:** some of it is, and the section says what isn't.
+- **Proposed:** a design. Nothing does it yet.
 
 This is the canonical design for HiveCore. It replaces the HiveCore direction previously spread
-across [suite-backend-direction.md](suite-backend-direction.md) (`## HiveCore Role`),
+across [suite-backend-direction.md](suite-backend-direction.md),
 [hivecore-repository-safety-and-pr-budgets.md](hivecore-repository-safety-and-pr-budgets.md),
 and the `## HiveCore Notes` section of [AGENTS.md](../AGENTS.md). Those documents remain accurate
 about the *policies* HiveCore owns; this document is about what HiveCore **is**, what it must
@@ -31,27 +36,27 @@ inside budgets, and stopping when something is wrong. The twelve products are it
 | **Cockpit** | What is happening, and how do I intervene? | frontend, no backend of its own |
 
 The kernel is *authority*: repository policy, PR budgets, approvals, credentials, registry, audit.
-Every write-capable product depends on it. The cockpit is a *view*. Building them as one axum
-service on port 8100 is why RepoReaper currently makes a loopback HTTP call — with fail-closed
-semantics — to ask a question that in suite mode could be answered inside the SQLite transaction
-it is already in.
+Every write-capable product depends on it. The cockpit is a *view*. HiveCore now runs inside
+`patchhive-backend` with the other products, but RepoReaper still asks it over HTTP, with
+fail-closed semantics, a question that could be answered inside the SQLite transaction it is
+already in.
 
-This inverts the migration ladder in
-[suite-backend-direction.md](suite-backend-direction.md#no-proxy-product-migration-ladder), which
-places HiveCore twelfth. That is correct for the cockpit and wrong for the kernel: the kernel is
-the least product-specific code in the suite and is already the hard dependency of the only
-product that opens PRs.
+The kernel matters more than its place in the
+[migration order](suite-backend-direction.md#no-proxy-product-migration-ladder) suggests, where
+HiveCore came after the eleven specialists. It is the least product-specific code in the suite
+and the hard dependency of the only product that opens PRs.
 
 ---
 
 ## 2. Current implementation: what HiveCore actually does today
 
-Read in full on 2026-07-25: `products/hive-core/backend/src/{main,state,startup,models,db}.rs`
-and all of `src/pipeline/`.
+**Status: built.** Read in full on 2026-07-25, with later changes noted under each blocker.
 
 ### What is genuinely built
 
-- **Fleet lifecycle supervision.** `pipeline/setup.rs` (1,469 lines) drives `patchhive-launcher`:
+- **Fleet lifecycle supervision,** only where each product is a service of its own. Tendwright
+  refuses it, because it runs them all in one process: see [section 5](#5-the-launcher-under-the-unified-backend).
+  `pipeline/setup.rs` drives `patchhive-launcher`:
   preflight gating on `start_ready` / `start_blockers`, image pull-vs-build phase detection,
   background fleet-launch jobs with a per-product step machine
   (`queued → build|pull|start → health → pair → ready|attention|failed`), health-wait loops,
@@ -157,7 +162,10 @@ and database failures cannot become permission to pair products.
 
 ### 3.1 One authority trait, three implementations
 
-Products never know whether the authority is local or remote:
+**Status: proposed.** RepoReaper talks to HiveCore through the HTTP client in
+`patchhive_product_core::hivecore_policy`, in Tendwright too.
+
+Products would never know whether the authority is local or remote:
 
 ```rust
 #[async_trait]
@@ -178,6 +186,10 @@ pub trait SuiteAuthority: Send + Sync {
 
 ### 3.2 Policy is one pure function
 
+**Status: partial.** `repo_policy::evaluate` decides opt-out, denylist, allowlist and trust, and
+keeps the whole chain of reasons. It reads the lists from the database itself, and the owner,
+product and suite limits are checked separately, where a slot is reserved.
+
 Fetch all inputs, then decide:
 
 ```rust
@@ -196,9 +208,13 @@ Products request a **named operation**, never general permission: `open_pull_req
 `execute_repository_tests`, `publish_maintained_comment`, `clone_repository`, `dispatch_product`.
 A new risky operation is a new enum variant, forcing the safety conversation at compile time.
 
-Allow/deny/opt-out move out of `suite_settings` free text into structured rows.
+Allow, deny and opt-out entries are structured rows now, not free text in `suite_settings`.
 
 ### 3.3 One append-only ledger; everything else is a projection
+
+**Status: partial.** HiveCore has an append-only `hive_core_suite_events`, but not the other
+tables below. PR budgets, approvals, work items and maintainer messages still keep event tables
+of their own.
 
 ```text
 suite_events        append-only: id, ts, actor, product, repo, run_id, operation,
@@ -209,14 +225,15 @@ pr_reservations     live leases only — the one mutable, transactional table
 ```
 
 Budget usage, audit trail, and drift history become reads over `suite_events`. A control plane
-whose audit log is written *alongside* its state changes eventually disagrees with them; today
-`product_action_events` and `pr_budget_events` are two parallel logs of different things and
-neither is a suite timeline.
+whose audit log is written *alongside* its state changes eventually disagrees with them.
+`product_action_events` and `pr_budget_events` are two such parallel logs of different things.
 
 `pr_reservations` stays mutable because leases need expiry and atomic claim — reuse the
 `patchhive_product_schedules::claim_due` idiom rather than inventing a second concurrency pattern.
 
 ### 3.4 Materialized suite state replaces live fan-out
+
+**Status: built,** under other table names: see **B2**.
 
 A background poller writes, on its own cadence:
 
@@ -226,11 +243,13 @@ product_capabilities    slug, actions json, links json, hivecore support, observ
 product_runs_index      slug, run_id, status, title, summary, created_at, observed_at
 ```
 
-Every HTTP read becomes a table read. `/overview` stops fanning out. Staleness is explicit data,
+Every HTTP read is a table read. `/overview` no longer fans out. Staleness is explicit data,
 not an implicit consequence of a timeout. This is a large win independent of autonomy — it removes
 repeated live HTTP fan-out from frontend polling — and it creates the history the conductor needs.
 
 ### 3.5 Approvals as objects
+
+**Status: built.**
 
 An approval is a record whose subject is a **specific proposed dispatch**: product + action +
 repository + run + normalized input hash + origin + effect + required scopes. Its tagged lifecycle
@@ -243,6 +262,10 @@ reconciles that exact step with the resulting action event. Steps skipped after 
 remain skipped; approval does not silently resume a partially executed composition.
 
 ### 3.6 The operator's unit of input is intent, not runs
+
+**Status: partial.** Mandates are built. The operator makes them in the deck or through the API,
+not in TOML, and a mandate's `pr_budget` isn't checked when a pull request is opened
+([#121](https://github.com/patchhive/tendwright/issues/121)).
 
 ```toml
 [mandate.rust-cli-maintenance]
@@ -258,12 +281,15 @@ politeness   = { per_owner_open_prs = 1, cooldown_after_close = "14d" }
 Runs are the *output* of a mandate. This is the difference between a suite that can be
 orchestrated and a suite that runs itself.
 
-**Built as of 2026-08-02:** mandates live canonically in HiveCore SQLite and are managed through
+Mandates live canonically in HiveCore SQLite and are managed through
 the operator API and v3 deck. Their lifecycle is `active | paused | archived | unknown`; edits use
 an optimistic revision, and malformed stored lifecycle evidence is never treated as active.
-Requested autonomy is retained exactly, but the current effective ceiling is `propose`.
+The requested autonomy is kept exactly. What a mandate may really do is the lower of that and
+what the smoke tiers have proven, up to `act`: see [3.13](#313-autonomy-is-a-ladder-gated-by-the-smoke-tiers).
 
 ### 3.7 The Conductor: a reconciliation loop, not a workflow engine
+
+**Status: built.**
 
 Single-writer, tick-based, fully restartable, no in-memory state that matters:
 
@@ -289,6 +315,11 @@ the leased work worker. `observe` mandates produce an `observed_only` decision; 
 authority is bounded by durable smoke proof and the reputation governor.
 
 ### 3.8 Work ledger, with dedup as a safety property
+
+**Status: built,** apart from one state. The ledger's states are `discovered`, `dispatching`,
+`awaiting_approval`, `dispatched`, `shipped`, `completed`, `blocked`, `failed`, `abandoned` and
+`unknown`. `gated` exists too, but nothing sets it
+([#267](https://github.com/patchhive/tendwright/issues/267)). The sketch below is the original one.
 
 ```text
 work_items
@@ -320,7 +351,7 @@ Broad discovery intent is intentionally recorded in conductor-tick history rathe
 Only concrete findings enter the work ledger. This keeps a planned search distinguishable from a
 piece of repository work and prevents fake sentinel repositories from becoming dedup identities.
 
-**Concrete ingestion built as of 2026-08-02:** authenticated products may submit up to 100
+Authenticated products may submit up to 100
 structured findings atomically through `POST /work-items/findings`. Each finding carries a stable
 product/run/finding source, normalized work identity, proposed dispatch, optional existing mandate,
 rationale, and structured evidence. Exact retries return the original receipt without another
@@ -330,6 +361,8 @@ queryable. Ingestion does not itself grant permission: smoke, pause, resource, p
 approval, and release-gate checks still apply before the proposal can advance.
 
 ### 3.9 Backpressure: shape the funnel by what can actually ship
+
+**Status: built.**
 
 The scarce resource at the bottom is outbound PR slots. If the ceiling is 10 and 10 are open,
 discovery **throttles** rather than piling findings into a queue that cannot drain — otherwise the
@@ -344,7 +377,7 @@ The conductor pulls, never pushes, sized to
 - **Sandbox and clone slots** — bounded concurrent test execution, the highest-risk resource.
 - **Per-owner politeness** — one open PR per owner, cooldown after close-without-merge.
 
-**PR-capacity gate built as of 2026-08-02:** each proposal tick reads active reserved/committed PR
+Each proposal tick reads active reserved/committed PR
 usage after expiring stale leases, then derives exact suite and RepoReaper headroom. For each
 non-observe mandate it subtracts concrete discovered backlog from the mandate PR limit, fairly
 allocates the shared remaining headroom across the current bounded slice, and narrows SignalHive's
@@ -358,6 +391,8 @@ fails closed.
 
 ### 3.10 Outcome feedback
 
+**Status: built.**
+
 Every reconciled PR resolves to merged or closed-unmerged and is written to the unified outcome
 ledger. Those outcomes drive per-owner cooldown and a **global slowdown** when the rolling
 closed-unmerged rate crosses the configured invariant. Slowdown caps effective authority at
@@ -367,6 +402,8 @@ The GitHub reconciliation sweep that fixes **B5** produces exactly this signal, 
 the feedback loop are the same piece of work.
 
 ### 3.11 Declarative pipelines over the existing run contract
+
+**Status: built,** in `pipeline/suite_runs.rs`.
 
 No bespoke workflow engine. A suite run is **a run whose steps are runs**:
 
@@ -386,7 +423,7 @@ inspectable in normal history, and the kernel evaluates the gate. **Orchestratio
 safety boundary** — a stage dispatch passes through `evaluate()` identically to an operator click.
 HiveCore composes; it never elevates.
 
-**Built** (`pipeline/suite_runs.rs`): ordered steps, per-step payloads, explicit target references,
+It has ordered steps, per-step payloads, explicit target references,
 declarative TOML submission, and bounded result gates. Gates accept only `exists(path)` and simple
 comparisons against JSON/string literals; there is no arbitrary evaluator, and unresolved or
 malformed evidence fails the stage closed. The deck's Suite Runs panel exposes both the composer
@@ -419,6 +456,10 @@ Settled properties, each pinned by a test:
 
 ### 3.12 Fleet supervision fails closed, including on absence
 
+**Status: partial.** RepoReaper publishes nothing without a safe review and, where HiveCore is
+configured, its answer. Work that needs RepoMemory's context goes on without it. There is no
+`blocked_on` state, and no product is quarantined after failed restarts.
+
 The rule, hardcoded:
 
 > If a product that gates an action is unavailable, the gated action stops. It does not proceed
@@ -434,7 +475,10 @@ hides a bug until it becomes an incident.
 
 ### 3.13 Autonomy is a ladder gated by the smoke tiers
 
-The existing tiers (`first-stack` → `read-only-fleet` → `write-dry-run` → `release-gate`) become
+**Status: built.** A mandate may observe until the read-only tiers pass. It may then propose,
+act with approval once `write-dry-run` passes, and act once `release-gate` passes.
+
+The tiers (`first-stack` → `read-only-fleet` → `write-dry-run` → `release-gate`) are
 autonomy gates: a mandate cannot be raised to `act` until the corresponding tier passes for the
 products it uses, and a tier regression automatically demotes it. This turns a manual validation
 ritual into an enforced invariant using the typed smoke-policy machinery completed in **B7**.
@@ -448,6 +492,9 @@ state. Unknown pause evidence blocks new work.
 
 ### 3.14 Conformance is a product feature
 
+**Status: partial.** A runbook compares what a product offers with its manifest. There is no
+scorecard with a version, and no check of what a product really did.
+
 Promote drift reporting into a conformance suite the kernel runs against every registered product:
 does `/health` match the manifest, do declared routes exist, does declared safety posture match
 observed behavior. A product declaring `read_only` that emits a write event is a **conformance
@@ -457,7 +504,9 @@ cheap once **B1** is fixed because the manifests already declare enough.
 
 ### 3.15 Credentials: broker, never proxy
 
-The kernel owns tokens; the cockpit gets status and rotation workflows, never material. Products
+**Status: proposed.** Each product still resolves its own GitHub tokens.
+
+The kernel would own tokens; the cockpit gets status and rotation workflows, never material. Products
 request a scoped handle for a named operation, and the broker centrally enforces the invariant that
 **write operations resolve only `<PRODUCT>_GITHUB_TOKEN_RW`, and a missing write token is never
 satisfied by the read token.** That rule currently lives in each product's discipline. One broker
@@ -503,12 +552,11 @@ What survives is smaller and differently shaped:
 Service-token pairing largely disappears too: in-process products share the backend's auth, so
 there is no twelve-way token mesh to mint, rotate, store encrypted, and detect staleness in.
 
-**Implemented decision:** the shared kernel records either `unified_in_process` or
-`gateway_compatibility` topology. Under the unified topology the per-product launcher lifecycle
+**Built:** the shared kernel records either `unified_in_process` or `standalone_network`
+topology. Older records say `gateway_compatibility` for the second. Under the unified topology the per-product launcher lifecycle
 routes fail explicitly as retired, while fleet-start routes report that mounted engines are already
-running and `PATCHHIVE_PRODUCTS` owns enablement. The launcher remains only for gateway migration
-and host-level `.env` writes. Open question: whether first-run host bring-up remains an HTTP daemon
-or becomes documented operator setup.
+running and `PATCHHIVE_PRODUCTS` owns enablement. The launcher remains only for products that run
+as services of their own. A new Tendwright doesn't need it: see [First run](first-run.md).
 
 ---
 
@@ -520,9 +568,9 @@ or becomes documented operator setup.
 1. **Materialize suite state — landed.** A background poller writes typed cycle, product, and run
    snapshot tables; normal control-plane and v3 reads are table reads with explicit unavailable
    evidence. (B2)
-2. **Structured policy + reconciliation.** Allow/deny/opt-out become rows; the evaluator becomes
-   the pure eight-step function with a persisted reason chain; a GitHub sweep releases merged and
-   closed committed reservations. (B4, B5)
+2. **Structured policy + reconciliation — landed, apart from one evaluator for all eight steps.**
+   Allow, deny and opt-out are rows with a saved chain of reasons, and a GitHub sweep releases
+   merged and closed committed reservations. (B4, B5)
 3. **Approvals as objects.** Landed: exact durable subjects, atomic single-use claims, suite-run
    pending states, audit history, and the v3 operator inbox. (B3)
 4. **The conductor — landed.** Mandates, concrete finding receipts, fingerprint dedup, leased work
@@ -597,10 +645,9 @@ that matters — whether external state, meaning state outside PatchHive, was to
   pull-request-opening repository effect when the manifest denies it — is critical.
   Local evidence persistence remains inside a read-only product's external boundary.
 
-## 7. Open questions
+## 7. Settled questions
 
-- Does first-run host bring-up stay an HTTP daemon (`patchhive-launcher`) or become documented
-  operator setup plus a compose file?
+**First run:** one container and the setup pages in [First run](first-run.md), not an HTTP daemon.
 
-The kernel location is settled: shared authority types and evaluators live in
+**The kernel's location:** shared authority types and evaluators live in
 `patchhive-product-core` beside `hivecore_policy`; HiveCore owns only persistence and orchestration.

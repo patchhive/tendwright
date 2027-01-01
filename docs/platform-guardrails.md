@@ -1,5 +1,8 @@
 # PatchHive Platform Guardrails
 
+**Status: partial.** These are the rules for every product. Each section says what isn't enforced
+yet.
+
 These rules are meant to protect PatchHive's reputation and keep future products aligned as the suite grows toward HiveCore.
 
 ## 1. Discovery Safety
@@ -23,7 +26,7 @@ Precedence:
 Rules:
 
 - If an `allowlist` is present, products should only work inside that allowlist after removing anything also present in `denylist` or `opt_out`.
-- `opt_out` should be visible in product UIs and later centralized in HiveCore.
+- `opt_out` should be visible in product UIs. In Tendwright every product reads one shared list.
 - Maintainer and operator opt-out signals should be durable and easy to inspect.
 - Every product except RepoMemory reads the public opt-out list itself, also when it is installed alone.
 - Products should fail closed when policy data is ambiguous rather than acting aggressively.
@@ -49,6 +52,11 @@ Every autonomous write-capable product should enforce hard limits for:
 - cooldown after a PR is closed without merge
 - cooldown after repeated failed attempts on the same repo
 - provider and spend ceilings per run
+
+The two limits per 24 hours aren't built
+([#268](https://github.com/patchhive/tendwright/issues/268)). What limits pull requests now is
+how many are open at once, for a product, an owner and the suite, and the cooldown after one is
+closed without a merge.
 
 Operational rules:
 
@@ -82,6 +90,9 @@ Operational rules:
 ## 3. Shared API And Lifecycle Contracts
 
 HiveCore should not have to normalize ten slightly different product APIs.
+
+Products share `/health`, `/capabilities`, `/runs` and the run states. They don't share one
+envelope or error shape yet ([#269](https://github.com/patchhive/tendwright/issues/269)).
 
 Every product backend should converge toward:
 
@@ -184,11 +195,8 @@ as `REAPER_ENCRYPTION_KEY` or `HIVECORE_ENCRYPTION_KEY`. Losing or rotating a ke
 without first decrypting/re-encrypting stored values makes existing ciphertext
 unreadable. Never commit these values to the repository.
 
-Current status:
+What products share already:
 
-- RepoReaper already has repo list controls and now supports `allowlist`, `denylist`, and `opt_out`.
-- `patchhive-product-core` provides shared CORS, API-key auth helpers, startup
-  helpers, API rate limiting, and the standard specialist route surface for
-  product backends.
-- `@patchhive/ai-local` already uses explicit internal contracts for its Rust <-> Node adapter boundary.
-- Cross-product HTTP contracts are still a platform task and should be treated as an early shared-infrastructure requirement, not a cleanup pass for later.
+- `patchhive-product-core` provides CORS, API-key auth, startup checks, rate limiting,
+  repository policy, and the standard routes of a specialist's backend.
+- `@patchhive/ai-local` has explicit contracts between its Rust and Node parts.
