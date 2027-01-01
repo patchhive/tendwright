@@ -146,7 +146,7 @@ function durationMs(summary: ApiRunSummary, status: RunLifecycleStatus): number 
 }
 
 export interface LiveSuite {
-  /** True once a poll has succeeded; false means the deck is showing seed values. */
+  /** Whether the last poll succeeded. False also before the first one. */
   live: boolean;
   error: string;
   lastSyncedAt: Date | null;

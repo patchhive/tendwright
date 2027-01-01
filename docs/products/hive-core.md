@@ -6,27 +6,8 @@
 
 HiveCore is the Tendwright control plane. It brings standalone Tendwright products into one operational interface for health, launch links, shared defaults, run history, capability visibility, action dispatch, and product handoffs.
 
-`products/hive-core/frontend/` is the sole active HiveCore cockpit. Its final parity
-audit passed on 2026-08-03, when the obsolete versioned frontend trees and unused
-Lovable-export residue were removed. Future cockpit work changes the canonical
-frontend directly.
-
-## Promotion Status
-
-| Area | Status |
-|------|--------|
-| Unified-backend HiveCore engine | ✅ Integrated and mounted in process |
-| Operator-workflow parity | ✅ Complete |
-| Canonical frontend, CI, Docker, and npm wiring | ✅ Promoted |
-| Obsolete frontend and UI-v2 compatibility code | ✅ Removed |
-| Missing workflows from the former production frontend | **None found** |
-
-The parity audit covered operator authentication, first-stack bootstrap, suite
-settings, repository policy, PR budgets, product dispatch and run details,
-approvals, governance, mandates and conductor decisions, the work ledger, suite
-runs and pipelines, runbooks, incident support, and Ask Hive. Future work in the
-HiveCore architecture is product evolution, not unfinished frontend migration or
-parity debt.
+`products/hive-core/frontend/` holds HiveCore's two pages: Tendwright's front page, and every
+other section at `/control/`.
 
 ---
 
@@ -130,13 +111,13 @@ page's memory until a reload.
 ```
 Operator / Frontend
     │
-    ├── GET /overview ─────────────────────────► Build runtime products
+    │   Background loop, every 30 seconds ─────► Poll each enabled product
     │                                              │
-    │                                              ├── Poll each product /health (3s timeout)
-    │                                              ├── Poll each product /startup/checks
-    │                                              ├── Poll each product /capabilities
-    │                                              ├── Poll each product /runs
-    │                                              └── Aggregate into contract drift + health snapshot
+    │                                              ├── /health (3s timeout), /startup/checks
+    │                                              ├── /capabilities, /runs, /auth/status
+    │                                              └── Save snapshot + contract drift
+    │
+    ├── GET /overview ─────────────────────────► Read the saved snapshot
     │
     ├── GET /settings ───────────────────────────► Suite defaults + per-product overrides
     │
@@ -212,7 +193,7 @@ Operator / Frontend
 - **A run has a hard limit on AI spending:** a mandate's `run_cost_limit_cents` (default 100) is reserved in the daily budgets of the mandate and the suite before a run starts, and RepoReaper gets it as `cost_budget_usd`. The limit of a run is never more than the budget of the day, and a run that does not fit in what is left of the day waits. Work that goes on at the same time has its own reservation. A run whose cost is not known, because it was interrupted or its reservation expired, counts as its whole limit. An approval carries the limit it was given. Zero sets no hard limit: an estimate of 100 cents is reserved, and the run can exceed it. Work that an operator sends to a product without a work item reserves nothing.
 - **Mandates are standing intent, not runs:** canonical SQLite records preserve requested autonomy, bounded discovery scope, budgets, politeness, lifecycle, and revision. Durable smoke tiers automatically demote requested autonomy to the highest earned level.
 - **Conductor ticks are durable, single-writer, and capacity-aware:** operator and background ticks claim a SQLite lease, consider a bounded active-mandate set, dispatch admitted SignalHive discovery, ingest concrete receipts, and feed RepoReaper work to the leased executor. PR headroom, GitHub rate, spend, sandbox, owner-politeness, pause, and reputation evidence defer or fail closed when unavailable or exhausted.
-- **Release handoff is enforced:** RepoReaper requires an explicit safe TrustGate review in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
+- **Release handoff is enforced:** RepoReaper requires an explicit `safe` review, from TrustGate or from its built-in copy of the same engine, in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
 - **Pausing new work is durable, and is not an emergency stop:** suite, product, mandate, and repository targets block new dispatches and new pull request slots immediately, while in-flight work reports a drain state. A pause does not cancel a running job, does not stop a run that someone starts on a specialist's own page, and does not undo anything already published. The [emergency stop](#emergency-stop) is separate, and the suite cannot be resumed while it is on.
 - **A work item shows its history:** its page lists approvals, dispatches, the pull request, maintainer messages and the outcome in order, and each attempt with its policy and TrustGate decision, matched lessons and AI cost. The attempts are read live from the receiving product, for the newest 10 runs. A product that does not answer is named. AI cost that was never reported stays unknown. Nothing checks later whether a merged change was reverted, and the page says so.
 - **One search finds records:** Ctrl K also searches work items, repositories, runs, pull requests and open incidents, and opens the exact page of each. It reads the ledger and asks each enabled specialist for its runs. A specialist lists only its newest runs, so an older run is found by its full id. The window names every specialist whose runs could not be searched. A specialist that runs alone searches only its own records, on its own page.
@@ -226,7 +207,7 @@ Operator / Frontend
   observation as `failed`, `not_observed`, or `not_applicable`. It does not synthesize
   zero counts or empty collections for unavailable evidence.
 
-The Settings surface manages operator exclusions, trusted repositories,
+Controls (`/control/#controls`) manages operator exclusions, trusted repositories,
 per-product PR limits, the suite-wide PR ceiling, and active reservation
 recovery. RepoReaper enforces these decisions at its sole publication path. The
 Registry-backed verified public owner opt-out feed is synchronized into the same
@@ -245,22 +226,23 @@ canonical policy store; see
 | `GET` | `/auth/status` | Public | Whether auth is configured and enabled |
 | `POST` | `/auth/login` | Public | Verify an API key |
 | `POST` | `/auth/generate-key` | Localhost only | Generate first API key (one-shot) |
-| `POST` | `/auth/generate-service-token` | Localhost/remote if configured | Generate first service token for machine callers |
-| `POST` | `/auth/rotate-service-token` | Localhost/remote if configured | Rotate existing service token |
-| `GET` | `/overview` | API key / Service token | Full suite overview with all runtime products, health, summary |
-| `GET` | `/products` | API key / Service token | All runtime products as a flat list |
-| `GET` | `/settings` | API key / Service token | Suite settings and product overrides |
-| `PUT` | `/settings` | Service token only | Save suite settings and product overrides |
+| `POST` | `/auth/generate-service-token` | Operator API key or suite bootstrap secret; same machine while no key exists | Generate first service token for machine callers |
+| `POST` | `/auth/rotate-service-token` | Operator API key or suite bootstrap secret; same machine while no key exists | Rotate existing service token |
+| `GET` | `/overview` | Operator API key | Full suite overview with all runtime products, health, summary |
+| `GET` | `/products` | Operator API key | All runtime products as a flat list |
+| `GET` | `/settings` | Operator API key | Suite settings and product overrides |
+| `PUT` | `/settings` | Operator API key | Save suite settings and product overrides |
 | `GET` / `PUT` | `/repository-policies` | Operator API key | List or replace operator trust and exclusion policy |
 | `POST` | `/repository-policy/check` | API key / Service token | Return a typed allow/block decision for a repository operation |
 | `GET` / `PUT` | `/pr-budgets` | Operator API key | Read usage or configure product and suite PR ceilings |
-| `POST` | `/pr-budgets/reservations` | Service token | Atomically enforce owner politeness and reserve product/suite PR capacity |
-| `POST` | `/pr-budgets/reservations/:id/commit` | Service token | Attach a created GitHub PR to a reservation |
-| `POST` | `/pr-budgets/reservations/:id/release` | Service token | Manually release active capacity |
-| `GET` | `/products/:slug/runs` | API key / Service token | Fetch a product's recent runs through its `/runs` contract |
-| `GET` | `/products/:slug/runs/:id` | API key / Service token | Fetch a single run detail through the product's `/runs/:id` contract |
-| `POST` | `/products/:slug/provision-service-token` | API key / Service token | Provision or rotate a product's service token server-side |
-| `POST` | `/products/:slug/actions/:action_id` | API key / Service token | Dispatch an advertised product action |
+| `POST` | `/pr-budgets/reservations` | API key / Service token | Atomically enforce owner politeness and reserve product/suite PR capacity |
+| `POST` | `/pr-budgets/reservations/:id/publishing` | API key / Service token | Mark a reservation as being published |
+| `POST` | `/pr-budgets/reservations/:id/commit` | API key / Service token | Attach a created GitHub PR to a reservation |
+| `POST` | `/pr-budgets/reservations/:id/release` | API key / Service token | Manually release active capacity |
+| `GET` | `/products/:slug/runs` | Operator API key | Read a product's newest runs from the last snapshot |
+| `GET` | `/products/:slug/runs/:id` | Operator API key | Fetch a single run detail through the product's `/runs/:id` contract |
+| `POST` | `/products/:slug/provision-service-token` | Operator API key | Provision or rotate a product's service token server-side |
+| `POST` | `/products/:slug/actions/:action_id` | Operator API key | Dispatch an advertised product action |
 | `GET` | `/approvals` | Operator API key | List durable exact-dispatch approvals and audit history |
 | `POST` | `/approvals/:id/grant` | Operator API key | Grant one exact dispatch until its recorded expiry |
 | `POST` | `/approvals/:id/deny` | Operator API key | Deny a pending dispatch with a reason |
@@ -275,7 +257,7 @@ canonical policy store; see
 | `GET` | `/search?q=` | Operator API key | Find work items, repositories, runs, pull requests and open incidents that hold every word |
 | `GET` | `/work-items` | Operator API key | List concrete deduplicated repository work |
 | `POST` | `/work-items/proposals` | Operator API key | Record one concrete proposal without dispatching it |
-| `GET` | `/work-items/findings` | Operator API key / Service token | Read the durable product-finding receipts of the listed work items |
+| `GET` | `/work-items/findings` | Operator API key | Read the durable product-finding receipts of the listed work items |
 | `POST` | `/work-items/findings` | Operator API key / Service token | Atomically ingest up to 100 concrete product findings |
 | `GET` | `/work-items/:id` | Operator API key | Read one work item with its finding receipts |
 | `GET` | `/work-items/:id/history` | Operator API key | Read the saved steps of one work item, its AI cost and what the receiving product did in each run |
@@ -294,38 +276,52 @@ canonical policy store; see
 | `GET` | `/governance/emergency-stop` | Operator API key | The newest emergency stop: what each product confirmed, its operations, and the publications that were under way |
 | `POST` | `/governance/emergency-stop` | Operator API key | Start the emergency stop, with an optional `reason`. While one is on, this asks the products again |
 | `POST` | `/governance/emergency-stop/end` | Operator API key | End the stop with this `id`. New work stays paused |
-| `GET` | `/actions/recent` | API key / Service token | Recent 30 action events |
+| `GET` | `/actions/recent` | Operator API key | Recent 30 action events |
 | `GET` | `/runs` | API key / Service token | HiveCore's own action events as contract-compatible run summaries |
 | `GET` | `/runs/:id` | API key / Service token | Single action event detail |
-| `GET` | `/setup/first-stack` | API key / Service token | First-stack setup status from patchhive-launcher |
-| `POST` | `/setup/first-stack/start` | API key / Service token | Start the first stack through launcher |
-| `POST` | `/setup/first-stack/pair` | API key / Service token | Auto-detect and pair with already-running products |
-| `POST` | `/setup/first-stack/smoke` | API key / Service token | Run all first-stack smoke tiers |
-| `POST` | `/setup/smoke/:tier` | API key / Service token | Run a specific smoke tier by name |
-| `POST` | `/setup/first-stack/stop` | API key / Service token | Stop and remove first-stack containers |
-| `POST` | `/setup/fleet/start-ready` | API key / Service token | Start products that are ready to launch |
-| `POST` | `/setup/fleet/start-all` | API key / Service token | Start all products in the first stack |
-| `POST` | `/setup/products/:slug/start` | API key / Service token | Start a specific product |
-| `POST` | `/setup/products/:slug/stop` | API key / Service token | Stop a specific product |
-| `POST` | `/setup/products/:slug/restart` | API key / Service token | Restart a specific product |
-| `GET` | `/setup/products/:slug/logs` | API key / Service token | Fetch logs for a setup product |
-| `POST` | `/setup/products/:slug/env` | API key / Service token | Save environment variables for a setup product |
-| `POST` | `/setup/credentials/github/validate` | API key / Service token | Validate a GitHub token against the GitHub API |
+| `GET` | `/setup/first-stack` | Operator API key | First-stack setup status from patchhive-launcher |
+| `POST` | `/setup/first-stack/start` | Operator API key | Start the first stack through launcher |
+| `POST` | `/setup/first-stack/pair` | Operator API key | Auto-detect and pair with already-running products |
+| `POST` | `/setup/first-stack/smoke` | Operator API key | Run all first-stack smoke tiers |
+| `POST` | `/setup/smoke/:tier` | Operator API key | Run a specific smoke tier by name |
+| `POST` | `/setup/first-stack/stop` | Operator API key | Stop and remove first-stack containers |
+| `POST` | `/setup/fleet/start-ready` | Operator API key | Start products that are ready to launch |
+| `POST` | `/setup/fleet/start-all` | Operator API key | Start every enabled product; the ones that are not ready are recorded as blocked |
+| `POST` | `/setup/products/:slug/start` | Operator API key | Start a specific product |
+| `POST` | `/setup/products/:slug/stop` | Operator API key | Stop a specific product |
+| `POST` | `/setup/products/:slug/restart` | Operator API key | Restart a specific product |
+| `GET` | `/setup/products/:slug/logs` | Operator API key | Fetch logs for a setup product |
+| `POST` | `/setup/products/:slug/env` | Operator API key | Save environment variables for a setup product |
+| `POST` | `/setup/credentials/github/validate` | Operator API key | Validate a GitHub token against the GitHub API |
 | `GET` / `POST` | `/suite-runs` | Operator API key | Read or execute guarded ordered suite runs |
+| `GET` | `/suite-runs/:id` | Operator API key | Read one suite run |
 | `POST` | `/pipelines/execute` | Operator API key | Parse and execute a declarative TOML pipeline with result gates |
+| `GET` | `/products/:slug/probes` | Operator API key | Health-probe history of one product |
+| `POST` | `/products/:slug/runbook` | Operator API key | Run the read-only diagnosis of one product |
+| `GET` | `/runbooks` | Operator API key | Recorded diagnoses |
+| `POST` | `/ask` | Operator API key | Answer a question about the suite, as plain text |
+| `POST` | `/incidents/summarize` | Operator API key | Draft an incident summary |
+| `POST` | `/runs/explain` | Operator API key | Draft an explanation of a failed run |
+
+The start, stop, restart and logs routes under `/setup` control products that run in
+containers of their own. When HiveCore runs inside patchhive-backend, `start`, `start-ready`
+and `start-all` change nothing, and stop, restart, per-product start and logs answer 409
+`per_product_launcher_retired`. There, `PATCHHIVE_PRODUCTS` decides what runs after a restart.
 
 ### Auth
 
-- **API key authentication** is optional. Enabled by setting `HIVE_CORE_API_KEY_HASH`.
+- **API key authentication** is required. Set `HIVE_CORE_API_KEY_HASH` or, inside Tendwright, `PATCHHIVE_SUITE_API_KEY_HASH`. While neither exists, protected routes refuse the operator: with 503 when HiveCore runs alone, and with 401 inside patchhive-backend.
 - **Service token auth** for HiveCore machine-to-machine calls. Enabled by setting `HIVE_CORE_SERVICE_TOKEN_HASH`.
-- Public paths (no auth required): `/health`, `/auth/*`, `/capabilities`, `/startup/checks`.
+- Public paths (no auth required): `/health`, `/auth/*`, `/capabilities`, `/startup/checks`, and `/webhooks/github/engagements`, which checks GitHub's signature.
 - A service token reads only `GET /runs` and `GET /runs/:id`, and writes only to the paths that products need: policy checks, pull request budgets, findings and engagement records. Settings, suite runs and everything else need the operator key.
 - Key generation limited to localhost bootstrap by default. Set `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP=true` to allow remote key generation.
-- All authenticated requests use `X-API-Key` or `X-PatchHive-Service-Token` header.
+- Requests authenticate with the `X-API-Key` or `X-PatchHive-Service-Token` header. Inside Tendwright, a signed-in browser uses its session cookie instead.
 
 ### Error Responses
 
-All errors are wrapped in the `ApiEnvelope` format:
+Errors from HiveCore's own routes use the `ApiEnvelope` format below. Authentication and
+rate-limit errors are plain JSON with an `error` string, a failed login has no body, and
+`/ask` answers in plain text.
 
 ```json
 {
@@ -346,16 +342,20 @@ All errors are wrapped in the `ApiEnvelope` format:
 }
 ```
 
+The codes in this table are the common ones, not all of them.
+
 | Status | Error Codes | Meaning |
 |--------|-------------|---------|
-| 400 | `unsupported_action`, `product_unconfigured`, `product_service_token_missing`, `invalid_action_path`, `invalid_action_url`, `invalid_action_method`, `invalid_run_id`, `invalid_run_detail_url`, `operator_api_key_required`, `invalid_request` | Invalid request body, missing configuration, or malformed parameters |
+| 400 | `unsupported_action`, `product_unconfigured`, `product_service_token_missing`, `invalid_action_path`, `invalid_action_url`, `invalid_action_method`, `invalid_run_id`, `invalid_run_detail_url`, `operator_api_key_required`, `invalid_request`, `unsupported_product`, `service_token_provision_rejected` | Invalid request body, missing configuration, malformed parameters, or a product that refused to make a token |
 | 401 | — | Missing or invalid API key / service token |
-| 403 | `destructive_action_blocked`, `service_token_expired`, `service_token_rotation_required`, `service_token_scope_missing` | Action blocked by policy or insufficient service-token scopes |
+| 403 | `destructive_action_blocked`, `service_token_expired`, `service_token_rotation_required`, `service_token_scope_missing`, `legacy_api_key_unscoped` | Action blocked by policy or insufficient service-token scopes |
 | 404 | `unknown_product`, `run_not_found`, `unknown_action` | Resource not found |
-| 409 | `product_disabled`, `run_detail_unsupported`, `service_auth_unsupported` | Product disabled or missing required capability |
+| 409 | `product_disabled`, `run_detail_unsupported`, `service_auth_unsupported`, `safety_contract_mismatch`, `per_product_launcher_retired`, `approval_not_granted`, `approval_already_claimed`, `emergency_stop_on` | Product disabled or missing a capability, or the state does not allow it |
+| 423 | `dispatch_paused`, `suite_run_paused` | A pause covers this work |
+| 429 | `work_resource_admission_denied`, `rate_limited` | A GitHub, AI or sandbox limit is reached, or the client sent too many requests |
 | 500 | `internal_error` | Unexpected server error during persistence |
 | 502 | `capabilities_unavailable`, `auth_status_unavailable`, `service_token_provision_failed`, `service_token_provision_rejected`, `service_token_missing` | Upstream product API unreachable or returned an error |
-| 503 | — | Auth is not enabled and login was attempted |
+| 503 | `pause_authority_unavailable`, `product_settings_unavailable`, `product_safety_unavailable`, `action_save_failed`, or none | HiveCore runs alone and has no key or service token yet, someone tried to log in before there was a key, or HiveCore could not read or save what it needs before a dispatch |
 
 ---
 
@@ -363,23 +363,28 @@ All errors are wrapped in the `ApiEnvelope` format:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `HIVE_CORE_PORT` | `8100` | Backend HTTP port |
-| `HIVE_CORE_DB_PATH` | `hive-core.db` | SQLite database file path |
-| `HIVE_CORE_DB_POOL_SIZE` | — | SQLite connection pool size |
-| `HIVE_CORE_API_KEY_HASH` | — | SHA-256 hash, in hex, of the operator API key (optional) |
+| `HIVE_CORE_PORT` | `8100` | Backend HTTP port when HiveCore runs alone |
+| `HIVE_CORE_DB_PATH` | `hive-core.db` | SQLite database file path when HiveCore runs alone. `PATCHHIVE_DB_PATH` wins over it |
+| `PATCHHIVE_DB_PATH` | — | Shared suite database |
+| `HIVE_CORE_DB_POOL_SIZE` | `4`, or `PATCHHIVE_DB_POOL_SIZE` | SQLite connection pool size |
+| `HIVE_CORE_API_KEY_HASH` | — | SHA-256 hash, in hex, of HiveCore's own operator key. Inside Tendwright use `PATCHHIVE_SUITE_API_KEY_HASH` |
+| `PATCHHIVE_SUITE_API_KEY_HASH` | — | SHA-256 hash, in hex, of Tendwright's one operator key, which opens every product. Read by patchhive-backend |
 | `HIVE_CORE_GITHUB_WEBHOOK_SECRET` | — | HMAC secret for maintainer-engagement GitHub deliveries; `PATCHHIVE_GITHUB_WEBHOOK_SECRET` is the suite compatibility name |
 | `PATCHHIVE_GITHUB_BOT_LOGIN` | `BOT_GITHUB_USER` | GitHub identity whose own messages must not re-enter the engagement loop |
 | `HIVE_CORE_SERVICE_TOKEN_HASH` | — | SHA-256 hash, in hex, of the HiveCore service token (optional) |
 | `HIVECORE_ENCRYPTION_KEY` | — | Encrypts saved downstream product service tokens and generated suite bootstrap authority at rest. Auto-migrates existing plaintext token rows on boot; keep this key stable |
-| `PATCHHIVE_LAUNCHER_URL` | — | Base URL for the local `patchhive-launcher` service that controls Docker start/stop |
+| `PATCHHIVE_LAUNCHER_URL` | `http://localhost:8210` | Base URL for the local `patchhive-launcher` service that controls Docker start/stop |
+| `PATCHHIVE_LAUNCHER_API_KEY` | — | Key that HiveCore sends to `patchhive-launcher` |
 | `PATCHHIVE_SUITE_BOOTSTRAP_SECRET` | — | Optional externally managed bootstrap authority for automatic service-token provisioning/rotation. When absent, HiveCore generates and encrypts durable authority only if `HIVECORE_ENCRYPTION_KEY` is valid |
-| `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | — | Set to `true` to allow API key generation from non-localhost clients |
-| `PATCHHIVE_GITHUB_TOKEN_RO` | — | Optional suite-wide classic PAT for future GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories |
-| `PATCHHIVE_AI_URL` | — | OpenAI-compatible gateway used for incident postmortem and run-failure drafts. Suite-wide; prefer this over a raw provider endpoint |
-| `PATCHHIVE_AI_API_KEY` | — | Bearer for `PATCHHIVE_AI_URL` when it is **not** a loopback address. A local gateway holds the provider key itself and needs none |
-| `HIVE_CORE_AI_MODEL` | `gpt-4o-mini` | Model name sent to the gateway for narrative drafts |
+| `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | — | Set to `true` to allow API key generation from non-localhost clients. Anyone who can reach the port can then make the first key. The Tendwright image uses a setup code from its log instead |
+| `PATCHHIVE_GITHUB_TOKEN_RO` | — | Suite-wide classic PAT for GitHub reads: pull request outcomes, which free their slots, and the rate limit that gates new work. Use `public_repo` for public repositories or `repo` for private repositories |
+| `PATCHHIVE_AI_URL` | — | OpenAI-compatible gateway for incident and run-failure drafts and for `/ask`. Suite-wide; prefer this over a raw provider endpoint |
+| `PATCHHIVE_AI_API_KEY` | — | Bearer for a `PATCHHIVE_AI_URL` on another machine. Used only when `PATCHHIVE_AI_GATEWAY_API_KEY` is unset |
+| `PATCHHIVE_AI_GATEWAY_API_KEY` | — | Bearer for PatchHive's own gateway. Required when `PATCHHIVE_AI_URL` is a loopback address. `npm run configure:ai-local` writes the URL and this key |
+| `OPENAI_BASE_URL` / `OPENAI_API_KEY` | — | Used when `PATCHHIVE_AI_URL` is unset. The URL needs the key |
+| `HIVE_CORE_AI_MODEL` | `gpt-4o-mini` | Model name sent to the gateway for narrative drafts and `/ask` |
 | `HIVE_CORE_DISPATCH_TIMEOUT_SECS` | `600` | How long HiveCore waits for a dispatched product action. Clamped to 5–3600. Separate from the short polling timeout used for health and status |
-| `HIVE_CORE_SNAPSHOT_INTERVAL_SECONDS` | `30` | Background suite snapshot interval, clamped to 5–300 seconds. Ordinary v3 reads use durable snapshots instead of probing products inline |
+| `HIVE_CORE_SNAPSHOT_INTERVAL_SECONDS` | `30` | Background suite snapshot interval, clamped to 5–300 seconds. Ordinary reads use durable snapshots instead of probing products inline |
 | `HIVE_CORE_PR_RECONCILE_INTERVAL_SECONDS` | `300` | GitHub lifecycle reconciliation interval for committed PR reservations, clamped to 30–3600 seconds |
 | `HIVE_CORE_FLEET_JOB_LEASE_SECONDS` | `300` | Durable fleet-launch lease renewed before each host-control phase, clamped to 60–3600 seconds |
 | `PATCHHIVE_OPT_OUT_LIST` | — | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. RepoReaper then writes only to repositories that its GitHub account administers. Shown as a warning in the startup checks |
@@ -387,6 +392,15 @@ All errors are wrapped in the `ApiEnvelope` format:
 | `PATCHHIVE_OPT_OUT_SYNC_KEY` | — | Sent only to `PATCHHIVE_OPT_OUT_FEED_URL`, for a registry's keyed feed |
 | `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | `300` | How often any product reads the list, clamped to 30–3600 seconds |
 | `HIVECORE_APPROVAL_TTL_HOURS` | `24` | Pending/granted exact-dispatch approval lifetime. Clamped to 1–168 hours |
+| `HIVE_CORE_CONDUCTOR_INTERVAL_SECS` | `300` | Time between background conductor ticks, clamped to 30–86400 |
+| `HIVE_CORE_CONDUCTOR_LEASE_SECS` | `60` | How long one tick holds the single-writer lease, clamped to 30–600 |
+| `HIVE_CORE_CONDUCTOR_MAX_MANDATES_PER_TICK` | `10` | Active mandates considered per tick, clamped to 1–25 |
+| `HIVECORE_COMMITTED_PR_LEASE_DAYS` | `30` | After this long without news from GitHub, a pull request's slot is freed. Clamped to 1–365 |
+| `PATCHHIVE_BIND_ADDR` | `0.0.0.0` alone, `127.0.0.1:8100` in patchhive-backend | Address to listen on |
+| `PATCHHIVE_CORS_ORIGINS` | — | Browser origins to allow besides the local development pages, comma-separated |
+| `PATCHHIVE_RATE_LIMIT_MAX` / `PATCHHIVE_RATE_LIMIT_SENSITIVE_MAX` | `300` / `30` | Requests per client in each window |
+| `PATCHHIVE_RATE_LIMIT_WINDOW_SECS` | `60` | Length of that window |
+| `PATCHHIVE_ENV_FILE` | The repository root's `.env` | Settings file to read and to save to |
 | `RUST_LOG` | `info` | Logging level |
 
 HiveCore times every `/health` probe and retains a bounded ring of samples per product
@@ -422,11 +436,10 @@ pass rather than cascading into four more failures that all mean "it is not runn
 `POST /ask` answers a natural-language question about suite state, streamed as plain
 text. The grounding is assembled server-side from product runtime status, measured probe
 latency and uptime, contract drift, and recent run outcomes — the browser sends a question
-and nothing else. It previously built the context itself and passed per-product latency,
-uptime and 24h run counts that were seeded constants in its own source; a model reasoning
-carefully over invented inputs produces confident, well-argued, wrong answers. Context is
-bounded (recent runs capped per product) because an unbounded one is both a cost and an
-accuracy problem. The answer describes state and authorises nothing.
+and nothing else, because a model reasoning carefully over invented inputs produces
+confident, well-argued, wrong answers. Context is bounded (recent runs capped per product)
+because an unbounded one is both a cost and an accuracy problem. The answer describes
+state and authorises nothing.
 
 HiveCore uses two HTTP clients. Polling (health, startup checks, capabilities, auth
 status) keeps a 4-second ceiling — a product that cannot answer "are you alive" quickly
@@ -460,15 +473,23 @@ To reuse the same password across SignalHive, TrustGate, RepoReaper, and HiveCor
 products/hive-core/
 ├── backend/
 │   └── src/
-│       ├── main.rs                  ── Axum router, middleware, server init
+│       ├── main.rs                  ── Starts the standalone program
+│       ├── lib.rs                   ── Router, auth rules, background loops
+│       ├── bootstrap_authority.rs   ── Suite bootstrap secret, from the environment or encrypted in SQLite
+│       ├── conductor.rs             ── Mandates, work proposals, conductor ticks
+│       ├── engagements.rs           ── Maintainer messages from GitHub, and decisions on them
+│       ├── pr_reconciliation.rs     ── Asks GitHub about committed pull requests
+│       ├── verdict.rs               ── What an action's answer means
+│       ├── work_engine.rs           ── Leased worker for admitted work
 │       ├── models.rs                ── Request/response types (ApiEnvelope, SuiteSettings,
 │                                      ProductOverride, OverviewResponse, SettingsResponse,
 │                                      ProductRunsSnapshotResponse, ProductRunDetailResponse,
 │                                      FirstStackSetupResponse, ProductActionEvent, …)
 │       ├── db.rs                    ── SQLite persistence (suite settings, product overrides,
 │                                      action events, service token storage stats, health check)
+│       ├── db/                      ── fleet_launch, operations, pr_outcomes, suite_runs
+│       ├── pipeline.rs              ── Module exports
 │       ├── pipeline/
-│       │   ├── mod.rs               ── Module exports
 │       │   ├── routes.rs            ── All route handler wrappers delegating to sub-modules
 │       │   ├── types.rs             ── Shared helpers: api_error, ProductStoredAuth,
 │       │                              ProductAuthStatusBody, ProductProbeSnapshot,
@@ -484,13 +505,14 @@ products/hive-core/
 │       │   ├── setup.rs             ── First-stack setup: launcher status, start/stop/restart
 │       │                              products, fleet launch jobs, product env management,
 │       │                              GitHub token validation
-│       │   └── smoke.rs             ── Smoke test tiers for first-stack verification
-│       ├── secrets.rs               ── TokenProtector for at-rest encryption/decryption
+│       │   ├── smoke.rs             ── Smoke test tiers for first-stack verification
+│       │   └── (also)               ── ai, approvals, ask, governance, home, mandates, operations,
+│       │                              policy, runbook, suite_runs, work_ledger
 │       ├── startup.rs               ── Config validation checks, check caching, level summarization
 │       └── state.rs                 ── AppState (short-poll and long-dispatch HTTP clients),
 │                                      Canonical registry manifest snapshot (12 products)
-├── frontend/                        ── Canonical HiveCore React/Vite cockpit
-├── docker-compose.yml               ── Docker deployment
+├── frontend/                        ── Front page and the other sections (React/Vite)
+├── docker-compose.yml               ── HiveCore's API alone
 ├── .env.example                     ── Configuration template
 └── README.md                        ── Product README
 ```
@@ -500,7 +522,10 @@ products/hive-core/
 - **Axum** — HTTP server and routing
 - **patchhive-product-core** — Auth macros, SQLite pool, startup checks, rate limiting, CORS, contract types
 - **reqwest** — HTTP client for polling product APIs and dispatching actions
+- **patchhive-github-data** — GitHub reads
 - **rusqlite** — SQLite driver
+- **toml** — Product manifests and pipelines
+- **futures-util** — Parallel polling and streamed answers
 - **serde / serde_json** — Serialization
 - **chrono** — Timestamp handling
 - **uuid** — Event IDs
@@ -544,7 +569,7 @@ HiveCore stores:
 - **Product overrides** — per-product frontend URL, API URL, service token, legacy API key, enabled state, notes
 - **Action events** — history of dispatched product actions with request/response payloads, timestamps, remote status codes
 
-It does **not** store product run data. Product runs are fetched live from each product's API through the shared contract.
+It also stores health probes and the newest runs of each product, repository policy, pull request budgets and slots, approvals, work items and findings, mandates and conductor ticks, suite runs, runbook results, maintainer messages, pauses, and resource limits. The detail of a single run is fetched live from the product.
 
 ### Product Catalog
 
@@ -565,7 +590,9 @@ HiveCore ships with 12 built-in product definitions with localhost defaults:
 | HiveCore | `http://localhost:5183` | `http://localhost:8100` |
 | ReleaseSentry | `http://localhost:5184` | `http://localhost:8120` |
 
-Product URLs can be overridden per environment in the Settings tab. Overrides persist in SQLite.
+Inside patchhive-backend these API addresses are not used: each product is at `/api/products/<slug>` of that server. In the Tendwright image, its page is at `/apps/<slug>/`.
+
+Change a product's addresses in the **Products** list under Controls (`/control/#controls`). Overrides persist in SQLite.
 
 ---
 
@@ -583,6 +610,8 @@ Product URLs can be overridden per environment in the Settings tab. Overrides pe
   "db_ok": true,
   "db_path": "hive-core.db",
   "product_override_count": 12,
+  "repository_policy_count": 0,
+  "suite_pr_limit": 10,
   "mode": "control-plane"
 }
 ```
@@ -593,17 +622,19 @@ Product URLs can be overridden per environment in the Settings tab. Overrides pe
 | `config_errors` | Count of error-level startup checks |
 | `db_ok` | Whether SQLite health check passed |
 | `product_override_count` | Number of persisted product overrides in the database |
-| `auth_enabled` | Whether `HIVE_CORE_API_KEY_HASH` is configured |
+| `repository_policy_count` | Number of repository policies, or null when they cannot be read |
+| `suite_pr_limit` | Suite-wide pull request ceiling, or null when it cannot be read |
+| `auth_enabled` | Whether HiveCore's own key or Tendwright's is configured |
 | `mode` | Always `"control-plane"` |
 
 ### Key Metrics
 
 | Metric | Source | What it tells you |
 |--------|--------|-------------------|
-| `config_errors` | Startup checks | Count of failed startup validations (missing encryption key, unconfigured auth) |
+| `config_errors` | Startup checks | Count of startup errors, for example saved tokens that `HIVECORE_ENCRYPTION_KEY` cannot decrypt, or a webhook secret without a bot login |
 | `db_ok` | SQLite | Whether the database is reachable |
 | `product_override_count` | DB | Number of persisted product overrides (0 = using built-in defaults only) |
-| `token_storage_stats` | DB | Count of encrypted vs plaintext service tokens |
+| Token storage | `/startup/checks` text | Whether saved service tokens are encrypted, and how many |
 | `auth_enabled` | Config | Whether operator API key auth is active |
 | `contract_drift_count` | Per product | Number of contract checks that failed per product |
 
@@ -630,22 +661,20 @@ npm --prefix products/hive-core/frontend run dev
 After `cd products/hive-core`, `docker compose up` starts HiveCore's API alone, without the
 addresses that the page calls. So does `cargo run` in its `backend/` folder.
 
-Generate the first local API key from `http://localhost:5183` or via the `/auth/generate-key` endpoint.
+Generate the first local API key from `http://localhost:5183` or with `POST /api/auth/generate-key`.
 
-For first-stack setup, start `patchhive-launcher` on port 8210 (`PATCHHIVE_LAUNCHER_URL=http://localhost:8210`). The Setup tab will detect already-running products, start missing ones, and auto-pair HiveCore with them.
+`patchhive-launcher`, on port 8210, starts and stops products that run in containers of their own. A HiveCore that runs alone uses it through the `/setup` routes, and pairs with the products it starts. Setup (`/control/#setup`) shows whether the launcher answers.
 
 ---
 
 ## Deployment
 
-The `docker-compose.yml` runs the backend as a single container with SQLite on a mounted volume. For production:
+Run HiveCore as part of Tendwright: one container with every product and one sign-in. See
+[Image distribution](../image-distribution.md).
 
-1. Set `HIVE_CORE_API_KEY_HASH` for operator API auth
-2. Set `HIVE_CORE_SERVICE_TOKEN_HASH` for inter-product service token auth
-3. Set `HIVECORE_ENCRYPTION_KEY` for at-rest encryption of downstream service tokens
-4. Configure `HIVE_CORE_DB_PATH` to a persisted volume
-5. Set `PATCHHIVE_LAUNCHER_URL` if using the Setup tab for Docker control
-6. Bootstrap the API key via `POST /auth/generate-key` from localhost
+- Keep the `/var/lib/patchhive` volume. It holds the database and the settings file, `patchhive.env`.
+- Set `HIVECORE_ENCRYPTION_KEY` before HiveCore saves a service token for a product that runs elsewhere.
+- To change the operator key, replace `PATCHHIVE_SUITE_API_KEY_HASH` in `patchhive.env` and restart.
 
 ---
 
@@ -653,19 +682,19 @@ The `docker-compose.yml` runs the backend as a single container with SQLite on a
 
 | Symptom | Likely Cause | Check |
 |---------|-------------|-------|
-| Product shows `offline` in overview | Product API is unreachable or slow | Verify the product is running; check its API URL in Settings; verify port matches; ensure no firewall blocks |
-| Product shows `unconfigured` | Product API URL is empty | Set the API URL in Settings |
-| Product shows `disabled` | Product is disabled in Settings | Enable the product in Settings |
+| Product shows `offline` in overview | Product API is unreachable or slow | Verify the product is running; check its API URL under Controls; verify port matches; ensure no firewall blocks |
+| Product shows `unconfigured` | Product API URL is empty | Set the API URL under Controls |
+| Product shows `disabled` | Product is disabled under Controls | Enable the product under Controls |
 | Auth errors on API calls | API key or service token not set or expired | Generate via `/auth/generate-key` or `/auth/rotate-service-token` |
-| `db_ok: false` | SQLite file path wrong or disk full | Check `HIVE_CORE_DB_PATH` and verify filesystem space |
-| `config_errors > 0` | Startup validation failures | Check `/startup/checks` endpoint for details; e.g., missing `HIVECORE_ENCRYPTION_KEY` with encrypted tokens in DB |
+| `db_ok: false` | SQLite file path wrong or disk full | Check `PATCHHIVE_DB_PATH`, or `HIVE_CORE_DB_PATH` when HiveCore runs alone, and verify filesystem space |
+| `config_errors > 0` | Startup validation failures | Check `/startup/checks` endpoint for details; e.g., a changed `HIVECORE_ENCRYPTION_KEY` |
 | Service token provisioning fails with `502` | Product auth endpoint unreachable | Verify product is running; check product's `/auth/status` endpoint |
 | Service token provisioning fails with `operator_api_key_required` | Product requires auth but no operator key or ready bootstrap authority is available | Provide a one-time operator API key, configure `PATCHHIVE_SUITE_BOOTSTRAP_SECRET`, or configure a stable `HIVECORE_ENCRYPTION_KEY` so HiveCore can create durable authority |
 | `destructive_action_blocked` on dispatch | Action has `destructive: true` | HiveCore does not dispatch destructive actions yet |
 | `service_token_scope_missing` on dispatch | Saved service token lacks required scopes | Rotate the service token to obtain scoped replacement |
 | `service_token_expired` on dispatch | Product reports the saved service token as expired | Rotate the service token |
-| Product run detail returns `BAD_REQUEST` | Product's API URL not configured or service token missing | Configure the API URL and provision a service token in Settings |
-| Setup tab shows launcher unavailable | `PATCHHIVE_LAUNCHER_URL` not set or launcher not running | Start patchhive-launcher on port 8210; set the env var |
+| Product run detail returns `BAD_REQUEST` | Product's API URL not configured or service token missing | Configure the API URL under Controls and provision a service token under Fleet (`#tokens`) |
+| Setup says that the launcher does not answer | patchhive-launcher is not running, or `PATCHHIVE_LAUNCHER_URL` points elsewhere | Start patchhive-launcher on port 8210. Products inside patchhive-backend run without it |
 | Encrypted tokens unreadable | `HIVECORE_ENCRYPTION_KEY` changed or not set | Restore the original encryption key — encrypted tokens cannot be recovered without it |
 | First-stack pairing fails | Products are running but bootstrap authority is not ready or not synchronized | Inspect `suite_bootstrap_authority` in `/setup/first-stack`; restore the encryption key or configure an external suite secret, then restart/synchronize products through the launcher |
 
@@ -677,8 +706,8 @@ The `docker-compose.yml` runs the backend as a single container with SQLite on a
 |---------|-------------|
 | **All PatchHive products** | Upstream/downstream — HiveCore polls health, capabilities, runs, and run detail from each product; dispatches actions through advertised capability contracts |
 | **ReleaseSentry** | Downstream — HiveCore can dispatch release readiness checks via service token |
-| **RepoReaper** | Downstream — HiveCore can dispatch dry-run actions and smoke tiers |
-| **patchhive-launcher** | Sidecar — HiveCore delegates Docker start/stop control to launcher for the Setup tab |
+| **RepoReaper** | Downstream — HiveCore dispatches dry runs and smoke tests, and, after an exact approval, missions, maintainer follow-ups and replies |
+| **patchhive-launcher** | Sidecar — HiveCore delegates Docker start/stop control to launcher for products that run in containers of their own |
 
 ---
 
@@ -687,7 +716,7 @@ The `docker-compose.yml` runs the backend as a single container with SQLite on a
 | Area | Status |
 |------|--------|
 | Suite overview with product health polling | ✅ Implemented — polls `/health`, `/startup/checks`, `/capabilities`, `/runs` per product |
-| Product run history surfacing | ✅ Implemented — fetches each product's `/runs` contract |
+| Product run history surfacing | ✅ Implemented — saved from each product's `/runs` contract by the background loop |
 | Run detail drill-down | ✅ Implemented — fetches `/runs/:id` per product with capability gating |
 | Contract drift reporting | ✅ Implemented — health, startup checks, capabilities, runs, run detail support |
 | Suite settings (global defaults) | ✅ Implemented — topics, languages, repo guardrails, operator notes |
@@ -697,14 +726,14 @@ The `docker-compose.yml` runs the backend as a single container with SQLite on a
 | Auth (API key + service token) | ✅ Implemented — bootstrap, login, generate, rotate |
 | Capabilities advertisement | ✅ Implemented |
 | Action dispatch (non-destructive) | ✅ Implemented — capability-driven, scope-checked |
-| Approval-gated action dispatch | ✅ Implemented — durable exact subjects, atomic single-use claims, v3 inbox |
-| First-stack setup (launcher integration) | ✅ Implemented — detect, pair, start, stop, restart products |
+| Approval-gated action dispatch | ✅ Implemented — durable exact subjects, atomic single-use claims, approval inbox |
+| First-stack setup (launcher integration) | ✅ Implemented — detect, pair, start, stop, restart products that run in containers of their own |
 | Smoke tiers | ✅ Implemented — tiered smoke test execution via `/setup/smoke/:tier` |
 | Fleet launch (start-ready, start-all) | ✅ Implemented |
 | Setup product env management | ✅ Implemented |
 | GitHub token validation | ✅ Implemented — validates token against GitHub API |
-| Frontend UI | ✅ Implemented (v1) |
-| Frontend v2 | 🚧 In progress |
+| Front page | ✅ Implemented |
+| The other sections at `/control/` | ✅ Implemented |
 | Destructive action dispatch | ❌ Blocked by policy — approvals do not override the destructive boundary |
 | SignalHive → RepoReaper → TrustGate orchestration | ✅ Implemented — durable findings, leased work, exact approvals, and fail-closed release review |
 | Other specialist handoffs (for example ReleaseSentry remediation) | ❌ Future — the typed work contract is available, but product-specific mappings remain |

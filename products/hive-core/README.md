@@ -2,13 +2,7 @@
 
 Control the PatchHive suite from one clear surface.
 
-HiveCore is the PatchHive control plane. The first MVP does three things well:
-
-- keeps a live registry of every PatchHive product
-- polls each product's `/health`, `/startup/checks`, `/capabilities`, and `/runs` endpoints
-- stores suite-wide defaults and per-product launch overrides in one place
-
-This is intentionally narrower than full orchestration. HiveCore should earn that role by first making the suite visible, configurable, and operationally legible.
+HiveCore is the PatchHive control plane. It shows what every product is doing, holds the repository rules, pull request budgets and approvals, turns mandates into discovery and guarded work, and can pause new work.
 
 ## Documentation
 
@@ -52,8 +46,8 @@ This is intentionally narrower than full orchestration. HiveCore should earn tha
 - capability-driven action dispatch through advertised product actions
 - persistent global defaults for topics, languages, repo guardrails, and operator notes
 - per-product frontend/API overrides for subdomains or remote deployments
-- one-time per-product service-token provisioning from HiveCore Settings
-- Setup tab for the first stack that can detect already-running products, start missing ones through `patchhive-launcher`, and auto-pair HiveCore with them
+- per-product service-token provisioning under Fleet (`/control/#tokens`)
+- Setup (`/control/#setup`), which shows missing credentials, pairs HiveCore with products, and runs smoke tests
 - per-product service tokens stored server-side for protected `/runs` reads and action dispatch, with optional at-rest encryption via `HIVECORE_ENCRYPTION_KEY`
 - shared PatchHive API-key bootstrap flow
 
@@ -77,30 +71,30 @@ Backend: `http://localhost:8100`
 Settings come from the `.env` in the repository's root. The `docker-compose.yml` and the program in
 this folder start HiveCore's API alone, without the addresses that the page calls.
 
-The canonical HiveCore cockpit is a standalone React/Vite application with its own
-honey/amber control-plane design. Generate the first local API key from
-`http://localhost:5183`.
+HiveCore's frontend has two pages in the shared design: Tendwright's front page, and every
+other section at `/control/`. Generate the first local
+API key from `http://localhost:5183`.
 
 ## Configuration
 
 | Variable | Purpose |
 | --- | --- |
-| `PATCHHIVE_GITHUB_TOKEN_RO` | Optional suite-wide classic PAT reserved for control-plane GitHub reads. Use `public_repo` for public repositories or `repo` for private repositories. |
+| `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT. HiveCore uses it to see pull request outcomes, which free their slots, and the GitHub rate limit, which gates new work. Use `public_repo` for public repositories or `repo` for private repositories. |
 | `HIVE_CORE_PR_RECONCILE_INTERVAL_SECONDS` | GitHub lifecycle reconciliation cadence for committed PR reservations, clamped to 30-3600 seconds (default 300). |
 | `HIVE_CORE_FLEET_JOB_LEASE_SECONDS` | Durable fleet-launch lease renewed before each host-control phase, clamped to 60-3600 seconds (default 300). |
 | `PATCHHIVE_OPT_OUT_LIST` | Set to `off` to stop reading the public opt-out list. Opt-outs already read still count. RepoReaper then writes only to repositories that its GitHub account administers. Shown as a warning in the startup checks |
 | `PATCHHIVE_OPT_OUT_FEED_URL` | Read the list from this address instead |
 | `PATCHHIVE_OPT_OUT_SYNC_KEY` | Sent only to `PATCHHIVE_OPT_OUT_FEED_URL`, for a registry's keyed feed |
 | `HIVE_CORE_OPT_OUT_SYNC_INTERVAL_SECONDS` | How often any product reads the list, clamped to 30–3600 seconds |
-| `HIVE_CORE_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
+| `HIVE_CORE_API_KEY_HASH` | Hash of HiveCore's own key when it runs alone. Inside Tendwright use `PATCHHIVE_SUITE_API_KEY_HASH`, or create the key on the page. |
 | `HIVE_CORE_SERVICE_TOKEN_HASH` | Optional service-token hash for HiveCore as a machine caller. |
-| `HIVE_CORE_DB_PATH` | SQLite path for suite settings, product overrides, and action events. |
-| `HIVE_CORE_PORT` | Backend port for split local runs. |
-| `HIVE_CORE_CONDUCTOR_INTERVAL_SECS` | Proposal-only background tick cadence, clamped to 30-86400 seconds. |
+| `HIVE_CORE_DB_PATH` | SQLite path when HiveCore runs alone. `PATCHHIVE_DB_PATH` wins over it. |
+| `HIVE_CORE_PORT` | Backend port when HiveCore runs alone. |
+| `HIVE_CORE_CONDUCTOR_INTERVAL_SECS` | Time between background conductor ticks, which dispatch discovery for active mandates, clamped to 30-86400 seconds (default 300). |
 | `HIVE_CORE_CONDUCTOR_LEASE_SECS` | Durable single-writer tick lease, clamped to 30-600 seconds. |
 | `HIVE_CORE_CONDUCTOR_MAX_MANDATES_PER_TICK` | Active mandates considered per tick, clamped to 1-25. |
 | `HIVECORE_ENCRYPTION_KEY` | Encrypts saved downstream product service tokens at rest in HiveCore SQLite and auto-migrates existing plaintext rows on boot. |
-| `PATCHHIVE_LAUNCHER_URL` | Base URL for the local `patchhive-launcher` service that starts or stops the first stack. |
+| `PATCHHIVE_LAUNCHER_URL` | Base URL for the local `patchhive-launcher` service that starts or stops products in containers of their own (default `http://localhost:8210`). |
 | `PATCHHIVE_SUITE_BOOTSTRAP_SECRET` | Shared bootstrap secret HiveCore can use to rotate or provision downstream product service tokens automatically. |
 | `PATCHHIVE_ALLOW_REMOTE_BOOTSTRAP` | Allows first-time key bootstrap from non-localhost clients. Keep unset for local use. |
 | `RUST_LOG` | Rust logging level. |
@@ -109,7 +103,7 @@ Generate `HIVECORE_ENCRYPTION_KEY` with `openssl rand -hex 32` and keep it stabl
 
 To reuse the same password across SignalHive, TrustGate, RepoReaper, and HiveCore, run `./scripts/set-suite-api-key.sh --stack first` from the monorepo root before starting the stack. For every PatchHive product, run `./scripts/set-suite-api-key.sh`. Once the hash is pre-seeded, HiveCore can be used through a subdomain without remote bootstrap.
 
-HiveCore Settings can now provision or rotate a dedicated service token for each product by using a one-time operator API key against that product's `POST /auth/generate-service-token` or `POST /auth/rotate-service-token` route. When `PATCHHIVE_SUITE_BOOTSTRAP_SECRET` is configured across the suite, HiveCore can also do that automatically from the Setup tab without asking for operator credentials again. HiveCore stores only the returned service token, and encrypts it at rest when `HIVECORE_ENCRYPTION_KEY` is configured. Operator login credentials are not persisted. Legacy product API keys still work as an explicit fallback during the transition, but legacy service-token hashes are now limited to `runs:read` until they are rotated into scoped records.
+Products inside patchhive-backend need no service token. For a product that runs elsewhere, Fleet (`/control/#tokens`) makes or rotates one. That needs a suite bootstrap authority: set `PATCHHIVE_SUITE_BOOTSTRAP_SECRET` for HiveCore and the products, or set `HIVECORE_ENCRYPTION_KEY` and let HiveCore make one, which reaches the products that it starts through the launcher. Without an authority, call `POST /products/:slug/provision-service-token` with a one-time `operator_api_key`. HiveCore stores only the returned service token, and encrypts it at rest when `HIVECORE_ENCRYPTION_KEY` is configured. Operator login credentials are not persisted. A saved product API key works for reads, but not for actions that need a scope. Legacy service-token hashes are limited to `runs:read` until they are rotated into scoped records.
 
 ## Product Registry Defaults
 
@@ -128,13 +122,15 @@ HiveCore starts with built-in localhost defaults for the current PatchHive suite
 - HiveCore: frontend `http://localhost:5183`, API `http://localhost:8100`
 - ReleaseSentry: frontend `http://localhost:5184`, API `http://localhost:8120`
 
-If you run products on subdomains or remote hosts, save the new targets in HiveCore's Settings tab. Those overrides persist in the HiveCore SQLite database.
+Inside patchhive-backend these API addresses are not used: each product is at `/api/products/<slug>` of that server. In the Tendwright image, its page is at `/apps/<slug>/`.
+
+If you run products on subdomains or remote hosts, save the new targets in the Products list under Controls (`/control/#controls`). Those overrides persist in the HiveCore SQLite database.
 
 HiveCore does not read product databases. It uses product-owned APIs and saved product service tokens, so each product remains independently runnable and keeps ownership of its own run history and validation.
 
 ## Safety Boundary
 
-HiveCore is a control plane, not a replacement runtime for products. It does not read private product databases, bypass product auth, or dispatch destructive actions without explicit product capability support and approval flow. Each product remains standalone.
+HiveCore is a control plane, not a replacement runtime for products. It does not read private product databases, bypass product auth, or dispatch destructive actions. Each product remains standalone.
 
 ## HiveCore Fit
 
