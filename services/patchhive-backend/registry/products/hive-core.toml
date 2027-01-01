@@ -133,6 +133,11 @@ description = "Read one work item and its source receipts."
 
 [[routes]]
 method = "GET"
+path = "/api/products/hive-core/work-items/{id}/history"
+description = "Read what happened to one work item, from its finding to its outcome."
+
+[[routes]]
+method = "GET"
 path = "/api/products/hive-core/events"
 description = "Read the unified HiveCore work and outcome ledger."
 

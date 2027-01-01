@@ -6,6 +6,7 @@ import { inRepository } from "@patchhivehq/ui/repository-choice";
 import { fetchFindingReceipts, fetchWorkItems, type FindingReceipt, type WorkItem, type WorkLifecycle, type WorkOrigin } from "@/lib/work-ledger";
 import { ALL, OFF, STATIONS, TONES, stationOf } from "@/lib/work-states";
 import { Evidence, Head, ProductMark, ReadNote, age, count, nameOf, useRead, when, words } from "./parts";
+import { WorkHistory } from "./work-history";
 
 /** Who put the work in the ledger, short enough for a row. */
 function sourceOf(origin: WorkOrigin): string {
@@ -59,6 +60,7 @@ function Work({ item, onClose, receipts }: { item: WorkItem; onClose: () => void
       </div>
       <Facts facts={[["Kind", words(identity.kind)], ["Assigned to", `${nameOf(next.product_slug)}, ${words(next.action_id)}`], ["Origin", originOf(origin)], ["Mandate", mandate ?? "None"], ["Attempts", item.attempts], ["Findings", receipts.length]]} />
       {receipts.length ? <ul className="comb-evidence">{receipts.slice(0, 12).map((receipt) => <li key={receipt.finding_fingerprint}><b>{nameOf(receipt.finding.source.product_slug)}</b>, {when(receipt.ingested_at)}<p>{receipt.finding.rationale}</p></li>)}</ul> : <p className="comb-fine">No finding is attached. {origin.origin === "operator" ? "An operator added this work directly." : `It was added directly. Origin: ${originOf(origin)}.`}</p>}
+      <WorkHistory id={item.id} />
       <Evidence value={{ proposal: item.proposal, lifecycle: life, finding_receipts: receipts }} />
       <p className="comb-fine comb-path">Work {item.id}, fingerprint {item.fingerprint.slice(0, 20)}</p>
     </Dialog>

@@ -214,6 +214,7 @@ Operator / Frontend
 - **Conductor ticks are durable, single-writer, and capacity-aware:** operator and background ticks claim a SQLite lease, consider a bounded active-mandate set, dispatch admitted SignalHive discovery, ingest concrete receipts, and feed RepoReaper work to the leased executor. PR headroom, GitHub rate, spend, sandbox, owner-politeness, pause, and reputation evidence defer or fail closed when unavailable or exhausted.
 - **Release handoff is enforced:** RepoReaper requires an explicit safe TrustGate review in its sole PR-publication path. Missing, failed, malformed, warning, or blocking evidence prevents publication.
 - **Pausing new work is durable, and is not an emergency stop:** suite, product, mandate, and repository targets block new dispatches and new pull request slots immediately, while in-flight work reports a drain state. A pause does not cancel a running job, does not stop a run that someone starts on a specialist's own page, and does not undo anything already published. The [emergency stop](#emergency-stop) is separate, and the suite cannot be resumed while it is on.
+- **A work item shows its history:** its page lists approvals, dispatches, the pull request, maintainer messages and the outcome in order, and each attempt with its policy and TrustGate decision, matched lessons and AI cost. The attempts are read live from the receiving product, for the newest 10 runs. A product that does not answer is named. AI cost that was never reported stays unknown. Nothing checks later whether a merged change was reverted, and the page says so.
 - **The dependency map is declared, and handoffs are observed:** the map in `frontend/src/lib/hive-extra.ts` says what each product needs, and what happens when the other does not answer or is not connected. Change it together with the code it describes. Observed handoffs come from the work ledger alone: delivered, failed and active work, with the last delivery.
 - **Service-token scoping:** dispatch checks that the saved service token's scopes cover the action's `required_scopes`. Legacy tokens limited to `runs:read` are rejected for action dispatch.
 - **Self-actions blocked:** HiveCore refuses to dispatch actions to itself — native HiveCore routes handle HiveCore operations.
@@ -275,6 +276,7 @@ canonical policy store; see
 | `GET` | `/work-items/findings` | Operator API key / Service token | Read the durable product-finding receipts of the listed work items |
 | `POST` | `/work-items/findings` | Operator API key / Service token | Atomically ingest up to 100 concrete product findings |
 | `GET` | `/work-items/:id` | Operator API key | Read one work item with its finding receipts |
+| `GET` | `/work-items/:id/history` | Operator API key | Read the saved steps of one work item, its AI cost and what the receiving product did in each run |
 | `GET` | `/engagements` | Operator API key | Read signed maintainer-message receipts and decisions |
 | `POST` | `/engagements/artifacts` | API key / Service token | Register exact product ownership of a GitHub artifact |
 | `GET` | `/engagements/:id` | Operator API key | Read one engagement and its audit events |

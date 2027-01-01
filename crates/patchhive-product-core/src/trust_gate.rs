@@ -58,11 +58,15 @@ pub struct ReviewedChanges {
 /// TrustGate reviewed the diff and does not call it safe. Any other error means that there
 /// was no review.
 #[derive(Debug)]
-pub struct PublicationBlocked(String);
+pub struct PublicationBlocked(pub TrustGateReview);
 
 impl std::fmt::Display for PublicationBlocked {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        write!(
+            formatter,
+            "TrustGate recommendation '{}' blocks publication: {}",
+            self.0.recommendation, self.0.summary
+        )
     }
 }
 
@@ -73,15 +77,30 @@ impl TrustGateReview {
         self.recommendation.eq_ignore_ascii_case("safe")
     }
 
+    /// What a history keeps about this review. `lessons` are the FailGuard lessons it matched.
+    pub fn record(&self) -> Value {
+        let lessons = self
+            .findings
+            .iter()
+            .filter(|f| f["key"] == "failguard_policy");
+        let lessons: Vec<&Value> = lessons
+            .filter_map(|finding| finding["evidence"].as_array())
+            .flatten()
+            .collect();
+        serde_json::json!({
+            "review_id": self.id,
+            "recommendation": self.recommendation,
+            "risk_score": self.risk_score,
+            "lessons": lessons,
+        })
+    }
+
     /// Anything but `safe` is an error.
     pub fn require_safe(self) -> Result<Self> {
         if self.permits_publication() {
             return Ok(self);
         }
-        Err(anyhow!(PublicationBlocked(format!(
-            "TrustGate recommendation '{}' blocks publication: {}",
-            self.recommendation, self.summary
-        ))))
+        Err(anyhow!(PublicationBlocked(self)))
     }
 }
 

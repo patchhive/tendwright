@@ -38,6 +38,7 @@ mod fleet_launch;
 mod operations;
 mod pr_outcomes;
 mod suite_runs;
+mod work_history;
 pub use emergency_stop::{
     emergency_stop_delivery, emergency_stop_order, emergency_stop_record, end_emergency_stop,
     engage_emergency_stop, record_emergency_stop_delivery, StopDelivery,
@@ -59,6 +60,7 @@ pub use pr_outcomes::{
     backfill_outcomes, close_pull_request, pending_feedback, CLOSED as PR_CLOSED,
 };
 pub use suite_runs::{record_suite_run, suite_run, suite_run_result, suite_runs};
+pub use work_history::{work_history, WorkHistory};
 
 static DB_POOL: Lazy<SqlitePool> = Lazy::new(|| {
     SqlitePool::new(db_path(), "HiveCore").with_pool_size_env("HIVE_CORE_DB_POOL_SIZE")
@@ -5666,6 +5668,66 @@ mod tests {
             origin: WorkOrigin::Operator,
             rationale: "Persistent maintenance signal".into(),
         }
+    }
+
+    #[test]
+    fn a_history_holds_every_saved_step_of_one_item_in_order() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db should open");
+        init_schema(&conn).expect("schema should initialize");
+        let found = product_finding(None, "scan-1", "issue-1");
+        ingest_findings_with_connection(&mut conn, vec![found]).unwrap();
+        let id = load_all_work_items(&conn).unwrap().remove(0).id;
+        let event = json!({
+            "id": "e1", "product_slug": "repo-reaper", "action_id": "run", "action_label": "Hunt",
+            "method": "POST", "path": "/run", "target_url": "", "status": "dispatched",
+            "remote_status": 200, "request_json": {}, "response_json": {"run_id": "r1"},
+            "error": "", "created_at": "2027-01-01T02:00:00Z",
+        });
+        let pr = "https://github.com/nousresearch/hermes-agent/pull/5";
+        conn.execute_batch(&format!(
+            "UPDATE hive_core_work_item_events SET created_at = '2027-01-01T00:00:00Z';
+             INSERT INTO hive_core_work_item_events (work_item_id, event, evidence_json, created_at)
+             VALUES ('{id}', 'claimed', '{{}}', '2027-01-01T01:00:00Z'),
+                    ('{id}', 'dispatched', '{evidence}', '2027-01-01T02:00:00Z'),
+                    ('{id}', 'outcome_observed', '{{\"outcome\":\"merged\",\"reason\":\"seen\"}}', '2027-01-03T00:00:00Z');
+             INSERT INTO approval_records (id, subject_hash, product_slug, action_id, subject_json,
+               dispatch_json, state_kind, state_json, created_at, updated_at)
+             VALUES ('a1', 'h', 'repo-reaper', 'run',
+               '{{\"origin\":{{\"origin\":\"work_item\",\"work_item_id\":\"{id}\"}}}}', '{{}}', 'consumed', '{{}}', '', '');
+             INSERT INTO approval_events (approval_id, event, reason, created_at)
+             VALUES ('a1', 'granted', 'Operator granted it.', '2027-01-01T03:30:00+02:00');
+             INSERT INTO pr_budget_reservations (id, product_slug, repository, run_id, action, status, pr_url, created_at, expires_at, updated_at)
+             VALUES ('s1', 'repo-reaper', 'NousResearch/hermes-agent', 'r1', 'pr', 'released', '{pr}', '', '', '');
+             INSERT INTO pr_budget_events (reservation_id, product_slug, repository, event_type, created_at)
+             VALUES ('s1', 'repo-reaper', '', 'committed', '2027-01-01T01:59:00Z');
+             INSERT INTO hive_core_ai_budget_reservations (id, work_item_id, reserved_cents, actual_cents, state_kind, state_json, day, created_at, updated_at)
+             VALUES ('x1', '{id}', 100, 30, 'committed', '{{}}', '2027-01-01', '2027-01-01T01:00:00Z', ''),
+                    ('x2', '{id}', 100, 0, 'expired', '{{}}', '2027-01-01', '2027-01-01T00:30:00Z', '');",
+            evidence = json!({ "event": event }),
+        ))
+        .unwrap();
+        let history = super::work_history::read(&conn, &id).unwrap().unwrap();
+        let kinds: Vec<_> = history.entries.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "finding_ingested",
+                "claimed",
+                "approval_granted",
+                "pull_request_opened",
+                "dispatched",
+                "outcome_observed"
+            ]
+        );
+        assert_eq!(history.entries[0].product.as_deref(), Some("signal-hive"));
+        assert_eq!(history.entries[3].url.as_deref(), Some(pr));
+        assert_eq!(history.entries[5].detail, "merged");
+        assert_eq!(history.runs(), [("repo-reaper".into(), "r1".into())]);
+        let cents: Vec<_> = history.ai.iter().map(|use_| use_.actual_cents).collect();
+        assert_eq!(cents, [Some(30), None], "an unknown cost stays unknown");
+        assert!(super::work_history::read(&conn, "missing")
+            .unwrap()
+            .is_none());
     }
 
     #[test]
