@@ -58,7 +58,7 @@ The intended UX across PatchHive products is:
   reassessment are both valid.
 - Direct targeting remains available alongside discovery for known work,
   testing, and operator focus.
-- Per-product defaults can live inside each product, and HiveCore should eventually provide global settings across the suite.
+- Per-product defaults can live inside each product. Settings that every product shares live in the one root `.env`.
 
 ## Product System Shape
 
@@ -67,7 +67,7 @@ PatchHive is a suite of specialist products that should eventually behave like o
 - TrustGate is the safety / trust layer.
 - RepoMemory is the durable memory / conventions layer.
 - RepoReaper is the autonomous patch-and-PR execution layer.
-- HiveCore is the eventual brain / orchestration layer that connects the specialist products into one system.
+- HiveCore is the control plane that connects the specialist products into one system: it finds work under a mandate, asks for approval, and dispatches what was approved.
 
 The general pattern to preserve:
 - visibility first
@@ -98,7 +98,7 @@ patchhive/
     patchhive-launcher/     localhost-only host-control daemon for HiveCore first-stack start/stop
     patchhive-registry/     opt-in registry service for sanitized public suite snapshots
   products/
-    repo-reaper/            built first, current active product
+    repo-reaper/            built first
     signal-hive/
     review-bee/
     trust-gate/
@@ -156,12 +156,12 @@ patchhive/
   evidence and must remain distinguishable from all three unavailable states.
 - HiveCore suite reads use durable background snapshots. Snapshot cycles have a
   non-defaultable typed lifecycle; interrupted or contradictory stored cycles decode
-  as `unknown`. The v3 runtime and run feeds read materialized tables, and missing or
+  as `unknown`. The runtime and run feeds read materialized tables, and missing or
   unreadable snapshots remain explicit `not_observed` or `failed` evidence instead
   of triggering request-time fleet fan-out or reporting products offline.
 - Product run summaries require a non-defaultable `RunLifecycleStatus`. Missing or
   unrecognized lifecycle evidence is `unknown`, never `completed`; product-owned
-  decision `status` remains a separate field. HiveCore v3 must preserve every
+  decision `status` remains a separate field. HiveCore's page must preserve every
   lifecycle variant and represent an unavailable duration as `null`, not `0ms`.
 - Product schedules require one non-defaultable tagged `ScheduleExecutionState`
   instead of independently writable last-run IDs, timestamps, statuses, and
@@ -209,7 +209,7 @@ patchhive/
   per-product step lifecycles. The active claim is transactional and leased; every
   host-control phase is persisted before the next action. Restarted, expired,
   malformed, or contradictory active evidence becomes `unknown` and releases the
-  claim instead of disappearing or being reported complete. HiveCore v3 reads and
+  claim instead of disappearing or being reported complete. HiveCore's page reads and
   polls this durable job rather than holding browser or process-local truth.
 - HiveCore's `db.rs` is the stable persistence facade, not a destination for every
   domain implementation. Keep bounded persistence domains under
@@ -311,8 +311,8 @@ Backend:
 Frontend:
 - React + Vite
 - Specialist product frontends use the canonical shared package and may remain JavaScript where that keeps deployment simple.
-- The canonical specialist UI may use Tailwind utility classes where they are part of the Lovable implementation; do not translate them into a different visual system merely to preserve the older no-framework convention.
-- TypeScript is allowed when extracting code directly from the Lovable UI, but product frontends may remain JSX when that preserves the same rendered result with less deployment churn.
+- Styles are Tailwind utility classes plus each product's own CSS files. A look that products share belongs in `packages/ui`.
+- Specialist pages are JSX. HiveCore's page is TypeScript.
 
 AI provider integration:
 - Direct HTTP via `reqwest`
@@ -589,7 +589,6 @@ Rules:
 - Anything that can change a verdict belongs in the crate: rules, diff parsing, RepoMemory evidence, findings and scores.
 - Keep routes, GitHub reports, and templates in TrustGate.
 - A configured TrustGate decides. A product may use the engine only when no TrustGate is configured, never because one failed to answer.
-- Keep product-owned ranking, severity interpretation, prioritization, and routing outside the crate.
 
 ## Product Starter Template
 
@@ -630,11 +629,14 @@ Each product frontend should follow:
 ```text
 products/<name>/frontend/
   src/
-    App.jsx
-    config.js
-    main.jsx
-    panels/
-    components/
+    main.jsx         mounts the page
+    App.jsx          sign-in, then ProductPage
+    config.js        the API address
+    product.js       the page's words, form fields and validation
+    workspace.jsx    the product's main view
+    details.jsx      what Checks and Scan settings add
+    styles.css
+    workspace.css
   index.html
   package.json
   vite.config.js
@@ -645,13 +647,16 @@ products/<name>/frontend/
 `config.js` convention:
 
 ```js
-export const API = import.meta.env.VITE_API_URL || "http://localhost:8000";
+export const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8100/api/products/<product-key>";
 ```
 
+That is the unified backend. To use a product's own backend, set `VITE_API_URL`.
+
 `App.jsx` convention:
-- Call `applyTheme("<product-key>")` in a `useEffect`
-- Use `ProductSessionGate` and `ProductAppFrame` from `@patchhivehq/product-shell` for auth, layout, tab chrome, footer, and panel error isolation
-- Keep tab panels under `./panels/`
+- Get the session from `useApiKeyAuth` in `@patchhivehq/product-shell/auth`
+- Show `ProductLoginScreen` from `@patchhivehq/ui` until someone is signed in, then `ProductPage` with the `config` from `product.js`
+- `ProductPage` brings the sections, theme, History and Checks. Pass the product's own views in through `config`
+- RepoReaper (`page.jsx`) and HiveCore have pages of their own
 
 ## Backend Convention
 
@@ -660,29 +665,24 @@ Each product backend should roughly follow:
 ```text
 products/<name>/backend/
   src/
-    main.rs
+    lib.rs           router and auth; the unified backend mounts this
+    main.rs          starts the standalone program
     state.rs
+    models.rs
     db.rs
-    agents.rs
     github.rs
-    git_ops.rs
     startup.rs
-    pipeline.rs
-    fix_worker.rs
-    routes/
-      mod.rs
-      config.rs
-      history.rs
-      webhook.rs
+    pipeline.rs      re-exports the modules in pipeline/
+    pipeline/
+      routes.rs
   Cargo.toml
-  Dockerfile
 ```
 
-Auth modules are generated in `main.rs` with `patchhive_product_core::define_api_key_auth_module!`.
+Auth modules are generated in `lib.rs` with `patchhive_product_core::define_api_key_auth_module!`.
 
-For AI-enabled/GitHub-enabled products, keep multi-provider and GitHub helper modules separate rather than collapsing them into `main.rs`.
+For AI-enabled/GitHub-enabled products, keep multi-provider and GitHub helper modules separate rather than collapsing them into `lib.rs`.
 
-## Current Product: RepoReaper
+## RepoReaper Notes
 
 Location: `products/repo-reaper/`
 
@@ -723,10 +723,9 @@ RepoReaper specialist UI scope:
 - Its product tables use the `repo_reaper_*` namespace in the shared
   `PATCHHIVE_DB_PATH` database. `REAPER_DB_PATH` remains a standalone
   compatibility override when the suite path is absent.
-- `products/repo-reaper/frontend/` is the canonical frontend and passed final
-  operator acceptance on 2026-07-25.
+- `products/repo-reaper/frontend/` is its page.
 - The Squad surface covers role editing, provider defaults, live model discovery and testing,
-  Agent-ready and Free filters, encrypted credential posture, cooldown
+  the two model filters, encrypted credential posture, cooldown
   clearing, and the preset lifecycle of save, activate/load, and delete.
 - The Squad provider picker includes **Codex (ChatGPT subscription)** as a
   distinct credential-free choice when the local AI gateway is configured.
@@ -900,10 +899,8 @@ Important env vars:
 - The canonical HiveCore design is `docs/hivecore-architecture.md`. It defines the four layers
   (Fleet, Kernel, Conductor, Cockpit), records the current implementation's blockers, and owns the
   build order. Read it before changing HiveCore; the notes below remain true but are narrower.
-- `products/hive-core/frontend/` is the canonical HiveCore cockpit. Its final parity
-  audit passed and the obsolete versioned frontend trees were removed on 2026-08-03.
-  Do not recreate `frontend-v2`, `frontend-v3`, or another migration tree; change
-  and verify the canonical frontend directly.
+- `products/hive-core/frontend/` is HiveCore's page. Do not recreate `frontend-v2`, `frontend-v3`,
+  or another migration tree; change and verify that page directly.
 - The cockpit has two pages: the front page (`src/home/`) and every other section at `/control/`
   (`src/control/`). Both use the shared parts of `@patchhivehq/ui` and the search, shortcuts,
   notices, pause button and emergency stop in `src/shell/`. Old section addresses must keep working.
@@ -923,7 +920,7 @@ Important env vars:
 - The control-plane v1 surface polls health, startup checks, capabilities, product-owned `/runs` history, and server-side `/runs/:id` detail; stored product service tokens unlock protected run reads and capability-driven action dispatch without exposing machine credentials to the browser. Service-token records are now scoped and rotatable, HiveCore can encrypt saved downstream service tokens at rest with `HIVECORE_ENCRYPTION_KEY`, and legacy operator API keys remain only a temporary fallback.
 - HiveCore should push the suite toward shared contracts instead of hiding differences forever. It should reveal where products drift and help standardize them.
 - HiveCore now reports per-product contract drift for health, startup checks, capabilities, run lists, and run detail support.
-- HiveCore's Setup tab should adapt to already-running products first, then use `patchhive-launcher` only for missing local stack pieces. Browser UX stays in HiveCore; Docker and `.env` mutation belong in the launcher service.
+- HiveCore's setup should adapt to already-running products first, then use `patchhive-launcher` only for missing local stack pieces. Browser UX stays in HiveCore; Docker and `.env` mutation belong in the launcher service.
 - `patchhive-launcher` is not part of the target architecture's steady state. It exists because each product is its own Docker service; under one shared `patchhive-backend` with `PATCHHIVE_PRODUCTS`, per-product container lifecycle and the twelve-way service-token mesh largely disappear. Keep the launcher for gateway-mode migration and host-level `.env` writes, and do not invest further in the per-product container lifecycle path. See `docs/hivecore-architecture.md` → `## 5`.
 - HiveCore reads the canonical `services/patchhive-backend/registry/products/*.toml` manifests at startup. Those manifests own identity, display metadata and ordering, default endpoints, safety posture, capabilities, routes, health contracts, smoke policy, and migration stage. Invalid, incomplete, duplicate, or mismatched registry records fail startup; do not restore a parallel hardcoded product catalog.
 - HiveCore-enabled mode means HiveCore owns suite lifecycle coordination, but each product must remain standalone and expose product-owned APIs for that coordination.

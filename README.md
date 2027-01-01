@@ -28,7 +28,7 @@ PatchHive is alpha software, built personal-use-first by Jeremy Coe (`@coe0718`)
 | VulnTriage | [`patchhive/vulntriage`](https://github.com/patchhive/vulntriage) | Ranks code scanning and dependency alerts into a useful engineering queue. |
 | RefactorScout | [`patchhive/refactorscout`](https://github.com/patchhive/refactorscout) | Surfaces safe, high-value refactor opportunities before code quality drift compounds. |
 | ReleaseSentry | [`patchhive/release-sentry`](https://github.com/patchhive/release-sentry) | Checks whether a repo or product is actually ready to ship. |
-| HiveCore | [`patchhive/hivecore`](https://github.com/patchhive/hivecore) | Centralizes suite visibility, shared defaults, and launch control across PatchHive. |
+| HiveCore | [`patchhive/hivecore`](https://github.com/patchhive/hivecore) | Runs the suite: shows every product in one place, finds work under your mandates, and asks for your approval before anything is written to GitHub. |
 
 Detailed product documentation lives in [docs/products](docs/products/).
 
@@ -44,6 +44,7 @@ Detailed product documentation lives in [docs/products](docs/products/).
 | `patchhive-github-pr` | [`patchhive/patchhive-github-pr`](https://github.com/patchhive/patchhive-github-pr) | Shared Rust pull request, webhook, check, and comment plumbing. |
 | `patchhive-github-data` | [`patchhive/patchhive-github-data`](https://github.com/patchhive/patchhive-github-data) | Shared Rust repo, issue, release, content, PR history, and Actions data client. |
 | `patchhive-github-security` | [`patchhive/patchhive-github-security`](https://github.com/patchhive/patchhive-github-security) | Shared Rust security and advisory data client. |
+| `patchhive-trust-gate-engine` | In this repository | TrustGate's review engine, also used by RepoReaper and MergeKeeper. |
 | Product Starter | [`patchhive/patchhive-product-starter`](https://github.com/patchhive/patchhive-product-starter) | Monorepo-first starter for new PatchHive products. |
 
 ## Repository Layout
@@ -54,7 +55,8 @@ patchhive/
   packages/     shared frontend and gateway packages
   crates/       shared Rust libraries
   templates/    starter scaffolds and reusable repo templates
-  services/    shared backend and support services
+  services/     shared backend and support services
+  docker/       images of Tendwright and of single products
   scripts/      export, release, and maintenance workflows
   docs/         internal operating docs and release workflows
 ```
@@ -64,8 +66,8 @@ patchhive/
 | Service | Purpose |
 | --- | --- |
 | `patchhive-backend` | Shared suite backend runtime and product manifest registry. |
-| `patchhive-launcher` | Localhost-only host-control daemon for HiveCore setup and stack lifecycle. |
-| `patchhive-registry` | Opt-in hosted registry MVP for sanitized suite snapshots and public demo reads. |
+| `patchhive-launcher` | Localhost-only daemon that starts products as separate containers. Tendwright doesn't need it. |
+| `patchhive-registry` | Hosted registry: the public opt-out list, what RepoReaper's pull requests came to, and opt-in suite snapshots. |
 
 ## Getting Started
 
@@ -102,16 +104,13 @@ cd patchhive
 
 # Example: SignalHive
 cd products/signal-hive
-install -m 600 .env.example .env
+[ -e .env ] || install -m 600 .env.example .env
 docker compose up --build
 ```
 
-Most products also support a split local workflow:
-
-```bash
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
-```
+Docker needs two more steps the first time, and every product can also run from source. Its own
+README has both. [Running one product alone](docs/products/README.md#running-one-product-alone)
+explains them.
 
 All Rust packages are members of the root Cargo workspace and share the tracked
 root `Cargo.lock`. Run the complete Rust quality gate with:
