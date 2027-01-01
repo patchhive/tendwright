@@ -514,8 +514,8 @@ Key details:
 
 ### Dockerfile
 
-- Backend Dockerfile at `products/refactor-scout/backend/Dockerfile`
-- Frontend Dockerfile at `products/refactor-scout/frontend/Dockerfile`
+- Backend: `docker/backend-product.Dockerfile`, shared by all products
+- Frontend: `products/refactor-scout/frontend/Dockerfile`
 
 ## Troubleshooting
 
