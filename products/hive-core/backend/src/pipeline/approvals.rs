@@ -1,5 +1,6 @@
 use axum::{extract::State, http::StatusCode, Json};
 use patchhive_product_core::approvals::{ApprovalOrigin, ApprovalState};
+use patchhive_product_core::hivecore_kernel::AdmissionDecision;
 use serde_json::Value;
 
 use crate::{
@@ -127,6 +128,19 @@ async fn dispatch_to_the_end(state: AppState, id: String) -> ApiResult<DispatchA
             .map_err(|error| approval_store_error("claim resources for", error))?
         {
             Ok(resources) => Some(resources),
+            // Pressed twice: the first press has it, so there is nothing left to retry.
+            Err((AdmissionDecision::Denied { denial }, _))
+                if denial
+                    .reasons
+                    .iter()
+                    .any(|reason| reason == db::ALREADY_RUNNING) =>
+            {
+                return Err(api_error(
+                    StatusCode::CONFLICT,
+                    "approved_work_already_running",
+                    db::ALREADY_RUNNING,
+                ));
+            }
             Err((admission, evidence)) => {
                 return Err(api_error(
                     StatusCode::TOO_MANY_REQUESTS,

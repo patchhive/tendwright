@@ -309,6 +309,9 @@ fn sandbox_slots_in_use_with_connection(conn: &Connection) -> rusqlite::Result<u
     checked_u32(0, count, "sandbox slots in use")
 }
 
+/// Why a work item gets no second claim while its first one holds.
+pub const ALREADY_RUNNING: &str = "This work item is already running.";
+
 #[derive(Debug, Clone)]
 pub struct WorkResourceClaim {
     pub ai_reservation_id: String,
@@ -439,7 +442,7 @@ fn claim_work_resources_with(
         admission = AdmissionDecision::Denied {
             denial: AdmissionDenial {
                 limiting_layers: vec![AdmissionLimitingLayer::Sandbox],
-                reasons: vec!["This work item is already running.".into()],
+                reasons: vec![ALREADY_RUNNING.into()],
             },
         };
     }
