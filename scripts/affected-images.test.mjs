@@ -46,6 +46,7 @@ for (const [path, expected] of [
   [".github/workflows/images.yml", all],
   ["scripts/tag-release.sh", []],
   ["docs/README.md", []],
+  ["docs/first-run.md", [suite]],
   ["products/merge-keeper/README.md", []],
 ]) {
   test(`${path} -> ${expected === all ? "every image" : expected.join(", ") || "nothing"}`, () => {

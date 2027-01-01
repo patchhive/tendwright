@@ -107,6 +107,8 @@ function imageDiffers(image, base, head, files) {
 
   return files.some(file => {
     const [top, name, part] = file.split("/");
+    // Its commands are run on the built image.
+    if (file === "docs/first-run.md") return image.target === "tendwright";
     if (file.endsWith(".md")) return false;
     if (top === "products") {
       if (part === "backend") return engines.includes(name);

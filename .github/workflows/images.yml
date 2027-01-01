@@ -65,6 +65,10 @@ jobs:
         if: contains(steps.select.outputs.images, 'tendwright')
         run: node scripts/release-test/startup.mjs ghcr.io/patchhive/tendwright:local
 
+      - name: Start and sign in with the commands of the docs
+        if: contains(steps.select.outputs.images, 'tendwright')
+        run: node scripts/release-test/documented-start.mjs image
+
       - name: Start, and do each main job
         if: steps.select.outputs.images != ''
         env:

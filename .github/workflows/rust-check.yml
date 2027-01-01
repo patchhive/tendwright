@@ -25,6 +25,9 @@ jobs:
       - name: Check Rust packages
         run: bash scripts/check-rust-packages.sh
 
+      - name: Start from source and sign in with the commands of the docs
+        run: node scripts/release-test/documented-start.mjs source
+
   export:
     # These two carry the review engine, or will soon. A shared crate that an export forgets fails here.
     runs-on: ubuntu-latest
