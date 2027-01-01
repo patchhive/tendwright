@@ -132,7 +132,7 @@ All configuration is via environment variables. The backend reads `.env` automat
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
 | `PATCHHIVE_GITHUB_TOKEN_RO` | No | — | Shared classic PAT for PR diff reads. |
-| `TRUST_GATE_GITHUB_TOKEN_RW` | No | — | Dedicated classic PAT for explicit commit-status and maintained-comment publishing; native check runs require a GitHub App. |
+| `TRUST_GATE_GITHUB_TOKEN_RW` | No | — | Dedicated classic PAT for the commit status and the maintained comment. With it, webhook reviews publish without asking, and so do API reviews unless `publish_status` is `false`. Native check runs require a GitHub App. |
 | `TRUST_GITHUB_WEBHOOK_SECRET` | No | — | Signed webhook secret for pull request events. Required to use `POST /webhooks/github`. |
 | `TRUSTGATE_PUBLIC_URL` | No | — | Public URL for deep-links from GitHub artifacts back to saved TrustGate decisions (`/history/{id}`). |
 | `PATCHHIVE_REPO_MEMORY_URL` | No | — | RepoMemory API base URL for context enrichment and FailGuard candidate submission. |

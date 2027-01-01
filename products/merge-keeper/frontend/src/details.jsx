@@ -44,7 +44,7 @@ export function SourcesDetails() {
       <ul className="comb-evidence">
         <li><b>Nothing, by default.</b> It reads GitHub and saves its decision here.</li>
         <li><b>Approval.</b> Require one unless passing checks are enough for this repository.</li>
-        <li><b>Publishing.</b> It keeps one comment and one check on the pull request, only when you turn it on for that run.</li>
+        <li><b>Publishing.</b> It keeps one comment and one check on the pull request. Here you turn that on for each run. A check that GitHub’s webhook starts publishes without asking.</li>
       </ul>
     </Panel>
   );

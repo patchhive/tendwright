@@ -61,7 +61,7 @@ The canonical specialist UI lives in `frontend/`.
 | Variable | Purpose |
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Shared classic PAT for PR, review, mergeability, and check reads. |
-| `MERGE_KEEPER_GITHUB_TOKEN_RW` | Dedicated classic PAT for explicit commit-status and maintained-comment publishing; native check runs require a GitHub App. |
+| `MERGE_KEEPER_GITHUB_TOKEN_RW` | Dedicated classic PAT for the commit status and the maintained comment. With it, webhook runs publish without asking, and other runs publish when asked. Native check runs require a GitHub App. |
 | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for refreshes. |
 | `MERGE_KEEPER_PUBLIC_URL` | Optional public URL for links from GitHub artifacts back to saved runs. |
 | `MERGE_KEEPER_REQUIRE_APPROVAL` | Optional default approval policy. Defaults to `true`; set `false` for repos where a clean/check-passing PR can be ready without review approval. Manual runs can override this per assessment. |
@@ -75,7 +75,7 @@ The canonical specialist UI lives in `frontend/`.
 | `MERGE_KEEPER_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
 
-Reading pull requests, reviews, and commit health is enough for the base product loop. Publishing is always an explicit per-run choice. A successful PAT path requires both the commit-status fallback and the maintained PR comment; a native check run is available only when MergeKeeper uses a GitHub App token.
+Reading pull requests, reviews, and commit health is enough for the base product loop. On the page and in the API, publishing is a choice for each run. A run that GitHub's webhook starts publishes without asking when `MERGE_KEEPER_GITHUB_TOKEN_RW` is set. A successful PAT path requires both the commit-status fallback and the maintained PR comment; a native check run is available only when MergeKeeper uses a GitHub App token.
 
 ## Integrations
 

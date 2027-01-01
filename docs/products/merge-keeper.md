@@ -147,7 +147,7 @@ frontend.
 | Variable | Purpose |
 |----------|---------|
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Shared classic PAT for PR, review, mergeability, and check reads. |
-| `MERGE_KEEPER_GITHUB_TOKEN_RW` | Dedicated classic PAT for explicit commit-status and maintained-comment publishing; native check runs require a GitHub App. |
+| `MERGE_KEEPER_GITHUB_TOKEN_RW` | Dedicated classic PAT for the commit status and the maintained comment. With it, webhook runs publish without asking, and other runs publish when asked. Native check runs require a GitHub App. |
 | `MERGE_KEEPER_GITHUB_WEBHOOK_SECRET` | Optional signed webhook secret for auto-refresh on supported PR events. |
 | `MERGE_KEEPER_PUBLIC_URL` | Optional public URL for deep-links from GitHub artifacts back to saved runs. |
 | `MERGE_KEEPER_REQUIRE_APPROVAL` | Default approval policy (`true` = require one active approval before calling a PR ready). Manual API runs can override per assessment. Defaults to `true`. |
@@ -332,11 +332,8 @@ backend process. Every publish attempt returns its concrete GitHub result.
 - `pr_number`: required, must be > 0.
 - `publish_report`: optional, defaults to `false`. When true, MergeKeeper writes the
   outcome back to GitHub as a maintained comment and commit status using
-  `MERGE_KEEPER_GITHUB_TOKEN_RW`. It previously defaulted to `true`, which meant the
-  `assess_github_pr` action — which advertises itself as read-only — performed an
-  external write when dispatched with no body. Assessing and publishing are separate
-  decisions, so publishing is opt-in. The webhook path opts in explicitly, so
-  maintained comments still stay current.
+  `MERGE_KEEPER_GITHUB_TOKEN_RW`. Assessing and publishing are separate decisions, so
+  this is opt-in. Webhook runs publish without asking, which keeps maintained comments current.
 - `require_approval`: optional (`null` = use `MERGE_KEEPER_REQUIRE_APPROVAL` env default).
 
 **Response**: a full `MergeAssessment` object (see Outputs section for structure).
