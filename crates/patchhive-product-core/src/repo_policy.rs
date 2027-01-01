@@ -14,8 +14,7 @@
 //! One table in the suite database, one query, and because integrated products all
 //! resolve `PATCHHIVE_DB_PATH`, they are physically reading the same rows.
 //!
-//! See docs/hivecore-repository-safety-and-pr-budgets.md and
-//! docs/suite-backend-direction.md § Suite Scope Policy.
+//! See docs/hivecore-repository-safety-and-pr-budgets.md § Policy order.
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};

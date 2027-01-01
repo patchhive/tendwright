@@ -43,11 +43,11 @@ The product documentation set is in [products/](products/).
 ## Platform Docs
 
 - [Platform guardrails](platform-guardrails.md)
-- [Suite stabilization plan](suite-stabilization-plan.md)
 - [HiveCore architecture](hivecore-architecture.md) — canonical HiveCore design
 - [Autonomous maintenance loop](autonomous-maintenance-loop.md)
 - [HiveCore first-stack readiness audit](hivecore-first-stack-readiness.md)
-- [HiveCore suite bootstrap wizard](hivecore-suite-bootstrap-wizard.md)
+- [First run](first-run.md): setting up a new Tendwright
+- [HiveCore suite bootstrap wizard](hivecore-suite-bootstrap-wizard.md): the earlier design
 - [HiveCore repository safety and PR budgets](hivecore-repository-safety-and-pr-budgets.md)
 - [Suite backend direction](suite-backend-direction.md)
 - [Shared Squad architecture](shared-squad-architecture.md)

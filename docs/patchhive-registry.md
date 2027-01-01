@@ -1,11 +1,19 @@
 # PatchHive Registry
 
-The PatchHive Registry is PatchHive's public, opt-in evidence service. It lets
-HiveCore publish a safe view of a running Tendwright installation, exposes
-GitHub-verifiable public contribution outcomes, and owns the verified
-repository opt-out lifecycle consumed by Tendwright installations.
+The PatchHive Registry is PatchHive's public evidence service. Today it keeps the
+verified opt-outs that every Tendwright installation reads, and it shows what became of
+PatchHive's own pull requests. Later it may also show installations whose operators opt in.
 
-The core idea:
+Each section says where it stands:
+
+- **Built:** it's in the code on `main`.
+- **Partial:** some of it is, and the section says what isn't.
+- **Proposed:** a design. Nothing does it yet.
+
+The registry is ready to host but not online yet. See
+[Hosting the registry](registry-hosting.md).
+
+The whole idea, of which only the two GitHub paths are built:
 
 ```text
 Products -> HiveCore -> PatchHive Registry -> patchhive.dev
@@ -14,7 +22,7 @@ Repository-owner controls --------^
 ```
 
 Products should not each phone home independently. HiveCore is the suite brain,
-so HiveCore should collect local state, sanitize it, and publish only the
+so HiveCore is the one that would collect local state, sanitize it, and publish only the
 allowed registry snapshot. The Registry is not the brain. It is the public
 evidence and policy relay. A local Tendwright installation keeps working when the
 Registry is unavailable, with one exception: RepoReaper writes nothing to GitHub
@@ -22,27 +30,62 @@ without a public opt-out list from the last 24 hours. With
 `PATCHHIVE_OPT_OUT_LIST=off` it needs no list, but writes only to repositories that
 its GitHub account administers.
 
-## Why This Fits PatchHive
+## What Works Today
 
-Tendwright is a suite, not a pile of separate tools. HiveCore already knows which
-products are running, which products are paired, which smoke checks passed, what
-capabilities are exposed, and which products are ready for orchestration.
+**Status: built.** Everything here is in `services/patchhive-registry`.
 
-A registry turns that private control-plane state into a public ecosystem
-signal when the operator opts in.
+**The site.** `/` is the overview, and `/activity`, `/statistics` and `/milestones` show what
+came of the public pull requests of PatchHive's own account. Every number is read from GitHub.
+No installation reports one. 30, 60 and 90 days after a merge the registry looks whether the
+lines of the fix are still there, and names the commit that changed them if they aren't.
 
-Useful outcomes:
+**Opt-outs.** `/opt-out` is the page where a repository's administrator opts it out, or takes
+that back, by signing in with GitHub. Every product except RepoMemory reads the public list.
+[HiveCore repository safety and PR budgets](hivecore-repository-safety-and-pr-budgets.md) says
+what an opt-out does.
 
-- The website can show live PatchHive fleet status instead of static marketing.
-- Demo installs can advertise which products are online.
-- Public health pages can show latest smoke evidence and release readiness.
-- PatchHive can eventually show anonymous adoption and version telemetry.
-- The suite can prove that HiveCore really is coordinating a living system.
+**Installations.** An installation can register, and then send a snapshot and smoke results with
+a token of its own. HiveCore doesn't do that yet, so nothing uses this part.
 
-This also supports the broader PatchHive identity. If PatchHive contributes
-autonomously under its own GitHub account, a public registry can become part of
-that reputation trail: not by exposing private customer data, but by showing
-operational proof.
+```text
+GET    /health
+GET    /v1/public/contributions
+GET    /v1/public/repository-opt-outs
+POST   /v1/repository-opt-outs
+DELETE /v1/repository-opt-outs/:owner/:repo
+GET    /v1/sync/repository-opt-outs           keyed, for older installs
+POST   /v1/installs/register
+POST   /v1/installs/:install_id/heartbeat
+POST   /v1/installs/:install_id/smoke
+GET    /v1/public/installs
+GET    /v1/public/installs/:public_slug
+```
+
+The [service's README](../services/patchhive-registry/README.md) has the settings and the
+headers that each route needs.
+
+Not built: HiveCore as a publisher, contributions of other installations, changing visibility,
+replacing a token, deleting an installation, and Maintenance Briefs. The site must not suggest
+that any of those is live, and sample data must be labeled as a demo.
+
+## Visibility
+
+**Status: partial.** The registry accepts the modes in the first four rows when an installation
+registers. HiveCore has no setting for them yet, and nothing can change the mode afterwards.
+
+| Mode | Name in the code | Who sees it | Status |
+| --- | --- | --- | --- |
+| Disabled | `disabled` | Nobody. HiveCore sends nothing. This is the default for an installation. | Built |
+| Anonymous | `anonymous` | Nobody sees the installation. Its counts of products, versions and smoke results can go into totals. | Partial: stored, no totals yet |
+| Named private | `named-private` | Only the operator, for example as "Jeremy local lab". | Partial: stored, no operator page yet |
+| Public | `public-demo` | Everyone: a profile with products, their status and the latest smoke results. Versions, image tags and notes are left out. | Built, and to be renamed `public` |
+| Unlisted | none | Anyone with the link. It isn't in the directory or in totals. | Proposed |
+
+Use these names, and no others, for the same ideas.
+
+- Public mode needs its own confirmation, because visitors can see it.
+- Moving to greater visibility always requires fresh consent.
+- Reducing visibility must remove the profile from affected public reads immediately.
 
 ## Non-Goals
 
@@ -59,6 +102,9 @@ Local PatchHive must continue to work with the registry completely disabled. For
 RepoReaper's writes, that takes `PATCHHIVE_OPT_OUT_LIST=off`.
 
 ## Canonical Community And Contribution Model
+
+**Status: partial.** The first of the three surfaces below is built. Profiles and collective
+impact are proposed.
 
 The Registry may show PatchHive-operated activity and opted-in community
 Tendwright installations. Its purpose is to make collective helpful
@@ -81,20 +127,7 @@ and last-report time. The Registry never probes a local installation, requires
 an inbound port, receives a HiveCore control credential, or describes a
 heartbeat as proof that an instance is currently reachable.
 
-Visibility is operator-controlled:
-
-- **disabled:** HiveCore sends nothing;
-- **anonymous:** adoption and compatibility aggregates only;
-- **named private:** visible only to the operator account;
-- **unlisted:** available by stable direct link but absent from directories and
-  community aggregates; and
-- **public:** eligible for the public directory and collective impact totals.
-
-The current service implements `anonymous`, `named-private`, and `public-demo`;
-`public-demo` is the compatibility predecessor to the target `public` mode.
-Unlisted profiles and operator-managed visibility changes are not implemented
-yet. Moving to greater visibility always requires fresh consent. Reducing
-visibility must remove the profile from affected public reads immediately.
+Visibility is the operator's choice. See [Visibility](#visibility).
 
 Public fields carry provenance and freshness. At minimum, consumers distinguish
 `github_verified`, `instance_reported`, `stale`, `verification_failed`,
@@ -125,26 +158,13 @@ Useful non-competitive summaries include:
 Unsuccessful outcomes remain visible and may feed reviewed FailGuard learning;
 they are not hidden to improve a score.
 
-### Current Implementation Boundary
-
-The hosted-service MVP currently implements install registration,
-per-install update credentials, authenticated heartbeat and smoke ingestion,
-sanitized public-demo reads, GitHub-verified repository-owner opt-out
-assertions/revocations, the page where owners make them by signing in with GitHub,
-the public opt-out list, the keyed opt-out feed, and the site with PatchHive's own
-pull requests, each read from GitHub. [Hosting the
-registry](registry-hosting.md) explains how to put it online.
-
-It does not yet implement HiveCore publishing, contributions of community
-installations, checks of whether a merged fix lasted, unlisted profiles, credential
-rotation, visibility management, install unpublish/deletion, Maintenance Brief
-publication, or live `patchhive.dev` consumption. The website must not imply
-that any of those are live, and checked-in fixtures must be labeled as demo
-data.
-
 ## Privacy Boundary
 
-The registry should be opt-in and sanitized by default.
+**Status: partial.** The registry keeps only the snapshot's known fields, and a public
+profile leaves out versions, image tags and notes. The preview and the
+consent for each field belong to HiveCore's publisher, which is proposed.
+
+The registry is opt-in and sanitized by default.
 
 Never send:
 
@@ -168,63 +188,15 @@ Allowed by default after opt-in:
 - Smoke tier names, timestamps, and pass/warn/fail counts.
 - Image mode and image tag summary.
 - Whether launcher support is available.
-- Whether the install is `private`, `anonymous`, or `public-demo`.
+- The installation's [visibility](#visibility).
 
 Richer data should require explicit per-install and per-field consent.
 
-## Registry Modes
-
-### Disabled
-
-Default mode. HiveCore does not send anything to the registry.
-
-### Anonymous
-
-HiveCore sends aggregate installation health without any public identity.
-
-Example:
-
-- product count
-- product versions
-- smoke pass/warn/fail counts
-- launcher available or unavailable
-- image mode
-
-This is useful for adoption and compatibility telemetry.
-
-### Named Private
-
-HiveCore sends a named install visible only to the operator account on the
-PatchHive website.
-
-Example:
-
-- "Jeremy local lab"
-- "PatchHive staging"
-- "Demo laptop"
-
-This gives the operator a remote status page without publishing it.
-
-### Public Demo
-
-HiveCore sends a public install profile that the website can show to visitors.
-
-Example:
-
-- "PatchHive public demo"
-- live product cards
-- latest smoke evidence
-- release readiness
-- public launch links, if configured
-
-This mode should require an explicit confirmation because it is intended to be
-public-facing.
-
 ## HiveCore Snapshot Shape
 
-HiveCore should expose a local sanitized snapshot endpoint first.
+**Status: partial.** The registry accepts this shape. HiveCore doesn't make it yet.
 
-Candidate endpoint:
+HiveCore should expose it locally first, where the operator can look at it:
 
 ```text
 GET /registry/snapshot
@@ -275,44 +247,35 @@ Example response:
 The local snapshot endpoint is useful even before the hosted registry exists.
 It gives the website, docs, and local demos one stable contract to consume.
 
-## Hosted Registry API
+## Planned Registry API
 
-Once the local snapshot is stable, HiveCore can publish outbound heartbeats to a
-hosted registry.
-
-Candidate endpoints:
+**Status: proposed.** These come on top of the routes under
+[What works today](#what-works-today). Once the local snapshot is stable, HiveCore can send it
+to the registry, and these let an operator take things back.
 
 ```text
-POST /v1/installs/register
-POST /v1/installs/:install_id/heartbeat
-POST /v1/installs/:install_id/smoke
-POST /v1/installs/:install_id/briefs
-POST /v1/installs/:install_id/briefs/:snapshot_id/unpublish
-POST /v1/installs/:install_id/contributions
-PATCH /v1/installs/:install_id/visibility
+POST   /v1/installs/:install_id/briefs
+POST   /v1/installs/:install_id/briefs/:snapshot_id/unpublish
+POST   /v1/installs/:install_id/contributions
+PATCH  /v1/installs/:install_id/visibility
 DELETE /v1/installs/:install_id
-GET  /v1/public/installs
-GET  /v1/public/installs/:public_slug
-GET  /v1/public/contributions
-GET  /v1/public/contributions/summary
-GET  /v1/public/briefs/:owner/:repo
-GET  /v1/public/briefs/:owner/:repo/versions/:snapshot_id
+GET    /v1/public/contributions/summary
+GET    /v1/public/briefs/:owner/:repo
+GET    /v1/public/briefs/:owner/:repo/versions/:snapshot_id
 ```
 
-Registration should return a registry token that HiveCore stores locally. The
-token should only allow that install to update its own registry record.
+Registration already returns a token that only lets that installation update its own record.
+HiveCore should store it locally.
 
 Heartbeats should be idempotent and rate-limited. The registry should tolerate
 offline installs and show stale status clearly instead of pretending the fleet is
 still live.
 
-Contribution, visibility, deletion, and brief routes are target contracts, not
-current MVP endpoints. Contribution submission accepts bounded public PR
+Contribution submission accepts bounded public PR
 references and source attribution, then queues independent GitHub verification;
 it does not accept an installation's claimed merge state as verified truth.
 
-The brief endpoints are future contract direction, not part of the current
-hosted-service MVP. Publishing a brief should use the installation's scoped
+Publishing a brief should use the installation's scoped
 registry token plus an explicit per-brief approval record. The latest brief
 endpoint may resolve a current public pointer, but every stored version should
 remain addressable by an immutable snapshot ID.
@@ -327,6 +290,8 @@ installations. An active repository opt-out blocks new publication and
 unpublishes existing latest pointers without rewriting snapshot history.
 
 ## Maintenance Brief Hosting Architecture
+
+**Status: proposed.**
 
 Public Maintenance Briefs should use the same private-to-public boundary as
 other Registry data:
@@ -399,11 +364,11 @@ become the job scheduler, AI executor, or remote-control path for local suites.
 
 ## Website Surfaces
 
-The PatchHive website can use registry data to become a living status surface.
+**Status: partial.** The site shows PatchHive's own contribution history, with a link to every
+pull request. The rest of this section is proposed.
 
-Possible website sections:
+Possible further sections:
 
-- PatchHive-operated contribution history with direct public PR evidence
 - Collective verified impact across opted-in installations
 - A community installation directory with no ordering by output or quality
 - Individual installation profiles showing factual history without comparison
@@ -447,6 +412,9 @@ like a live system with a pulse, not a static set of screenshots.
 
 ## Security Model
 
+**Status: partial.** The registry keeps one token for each installation and refuses an update
+without it. What HiveCore must do is proposed, together with its publisher.
+
 Minimum expectations:
 
 - Registry publishing is disabled by default.
@@ -468,71 +436,9 @@ If customer installs ever use the registry, add:
 - organization ownership
 - clear privacy terms
 
-## Build Plan
-
-### Phase 1: Local Snapshot
-
-Add `GET /registry/snapshot` to HiveCore. It should derive a sanitized snapshot
-from existing HiveCore state: product catalog, runtime status, launcher status,
-capabilities, pairing, and latest smoke evidence.
-
-No hosted service yet.
-
-### Phase 2: Website Mock Integration
-
-Point the local website or a dev-only page at a checked-in sample snapshot. This
-lets the public design evolve before network publishing exists.
-
-### Phase 3: Hosted Registry MVP
-
-Create a small `patchhive-registry` service with:
-
-- install registration
-- heartbeat ingestion
-- public demo reads
-- simple SQLite or Postgres storage
-- rate limiting
-- per-install registry tokens
-
-This can be a service under `services/` first. It only needs its own repo if it
-becomes independently deployed.
-
-Current non-HiveCore implementation:
-
-- Static registry website exists in `patchhive-sites/apps/registry/` and reads a
-  checked-in public-demo fixture.
-- Hosted-service MVP exists in `services/patchhive-registry/` with install
-  registration, authenticated heartbeat and smoke ingestion, SQLite storage,
-  shared PatchHive rate limiting, public-demo read endpoints, GitHub-verified
-  repository-owner opt-out assertions/revocations, a public opt-out list that
-  every product except RepoMemory reads, and an authenticated typed feed for older installs.
-- HiveCore is not required for either piece yet; Phase 1 and Phase 4 remain the
-  HiveCore-specific work.
-
-### Phase 4: HiveCore Publisher
-
-Add HiveCore settings for:
-
-- registry disabled/anonymous/named/private/public-demo mode
-- registry URL
-- registry token
-- preview snapshot
-- publish heartbeat now
-- heartbeat interval
-
-HiveCore should publish through its backend, not the browser.
-
-### Phase 5: Public Website
-
-Add website components that read public registry records and show:
-
-- live demo fleets
-- latest suite smoke
-- product versions
-- release readiness
-- explicitly published public-repository Maintenance Brief snapshots
-
 ## Relationship To MaintainerBot
+
+**Status: proposed.**
 
 MaintainerBot can use the registry later as proof of service health.
 
@@ -547,18 +453,28 @@ Example public or private evidence:
 The registry should still avoid exposing repo details unless the maintainer has
 explicitly opted into public reporting.
 
+## What Comes Next
+
+**Status: proposed.** In this order:
+
+1. **Local snapshot.** HiveCore makes the sanitized snapshot at `GET /registry/snapshot` from
+   its products, their status and capabilities, and the latest smoke results. The operator can
+   see exactly what it holds.
+2. **Taking things back.** Changing visibility, replacing a token, unpublishing at once, and
+   deleting an installation. All of it has to exist before anyone else is invited.
+3. **Publisher.** HiveCore gets settings for the mode, the registry's address and its token, a
+   preview, a "send now" button and an interval. It sends from its backend, never from the
+   browser.
+4. **Contributions of other installations.** Receipts, attribution to a source, and checking
+   against GitHub.
+5. **Public pages for all of that.** Profiles, versions, smoke results, and Maintenance Briefs
+   that an operator published. Samples stay labeled as a demo until real evidence exists. An
+   earlier static page with sample data is in `patchhive-sites/apps/registry/`, outside this
+   repository.
+
 ## Decision
 
-The PatchHive Registry is a HiveCore-fed, opt-in public evidence network and
-repository-owner policy authority, not separate phone-home behavior inside
-every product. Its community purpose is collective helpful contribution; it
-will not ship competitive mechanics.
-
-The implementation sequence from the current hosted-service MVP is:
-
-1. HiveCore generates and previews a sanitized local registry snapshot.
-2. Add visibility changes, credential rotation, immediate unpublish, and
-   deletion before inviting community installations.
-3. Add contribution receipts, source attribution, and GitHub reconciliation.
-4. Connect `patchhive.dev`, keeping fixtures visibly labeled as demo data until
-   real Registry evidence is available.
+The registry is one opt-in, public evidence network and the authority for repository owners'
+opt-outs. Products don't phone home separately: what an installation shares goes through
+HiveCore. Its community purpose is collective helpful contribution, and it will not ship
+competitive mechanics.

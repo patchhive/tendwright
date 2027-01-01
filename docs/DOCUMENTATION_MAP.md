@@ -61,21 +61,21 @@ open rather than written as settled architecture.
 | --- | --- |
 | [Platform guardrails](platform-guardrails.md) | Reputation and alignment rules as the suite grows toward HiveCore. |
 | [ChatGPT subscription AI](chatgpt-subscription-ai.md) | Official Codex SDK/CLI subscription auth, shared gateway flow, typed status, and credential boundary. |
-| [Suite stabilization plan](suite-stabilization-plan.md) | Current stabilization priorities and tracking. |
 | [Suite backend direction](suite-backend-direction.md) | The shared-backend runtime direction (Option A) for the suite. |
 | [Image distribution](image-distribution.md) | How one build makes the Tendwright image and an image per product. |
 | [Releasing images](releasing.md) | Versions, tags, signatures, security rebuilds and rollback for the images. |
 | [Product API contract v1](product-api-contract-v1.md) | First shared contract target for product backends. |
 | [GitHub token scopes](github-token-scopes.md) | Narrowest token scopes per product. |
 | [SQLite connection strategy](sqlite-connection-strategy.md) | Shared `SqlitePool` usage across backends. |
-| [PatchHive Registry](patchhive-registry.md) | Future hosted service for HiveCore to publish product catalogs. |
+| [PatchHive Registry](patchhive-registry.md) | The public opt-out list and the record of PatchHive's own pull requests, and the plans for more. |
 | [Hosting the registry](registry-hosting.md) | How to put the public opt-out list and its page online, watch it, and restore it. |
 | [MaintainerBot operating mode](maintainerbot-operating-mode.md) | Packaged bot posture, not a standalone product. |
 | [Maintainer engagement loop](maintainer-engagement-loop.md) | Signed GitHub feedback ingestion, pause policy, operator decisions, and guarded response handoffs. |
 | [HiveCore architecture](hivecore-architecture.md) | **Canonical HiveCore design.** Four layers, current-implementation blockers, and the build order toward running the whole suite. |
 | [Autonomous maintenance loop](autonomous-maintenance-loop.md) | Canonical suite-mode flow from mandate and discovery through exact-diff authorization, publication, reconciliation, and memory feedback. |
 | [HiveCore first-stack readiness](hivecore-first-stack-readiness.md) | Readiness audit for the first HiveCore product stack. |
-| [HiveCore suite bootstrap wizard](hivecore-suite-bootstrap-wizard.md) | Bootstrap wizard design. |
+| [First run](first-run.md) | Setting up a new Tendwright. |
+| [HiveCore suite bootstrap wizard](hivecore-suite-bootstrap-wizard.md) | The earlier setup design, kept as history. |
 | [Suite runs and fix capabilities](suite-runs-and-fix-capabilities.md) | Long-term system shape: scan → combine evidence → fix. |
 | [HiveCore repository safety and PR budgets](hivecore-repository-safety-and-pr-budgets.md) | Public opt-out, trusted-repo policy, and hierarchical PR budgets, with what is still missing. |
 | [Public release readiness](public-release-readiness.md) | Criteria for going public. |
