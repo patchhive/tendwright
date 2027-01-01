@@ -11,10 +11,12 @@ patchhive_product_core::define_api_key_auth_module! {
                 "/dry-run",
                 "/maintainer-engagements/follow-up",
                 "/maintainer-engagements/reply",
+                "/emergency-stop",
                 "/api/products/repo-reaper/run",
                 "/api/products/repo-reaper/dry-run",
                 "/api/products/repo-reaper/maintainer-engagements/follow-up",
                 "/api/products/repo-reaper/maintainer-engagements/reply",
+                "/api/products/repo-reaper/emergency-stop",
             ])
             .with_unauthorized_message("Unauthorized — provide X-API-Key or X-PatchHive-Service-Token.")
             .with_public_paths([
@@ -97,6 +99,7 @@ pub async fn init_runtime() -> Result<()> {
     }
 
     db::init_db()?;
+    patchhive_product_core::emergency_stop::restore(&db::db_path())?;
     match db::migrate_openrouter_provider_storage() {
         Ok(count) if count > 0 => info!(count, "migrated OpenRouter-backed RepoReaper agents"),
         Ok(_) => {}
@@ -231,6 +234,7 @@ pub fn router() -> Router {
         .route("/dry-run", post(pipeline::dry_run))
         .route("/runs/{run_id}/stop", post(active_run::stop_run))
         .route("/runs/{run_id}/live", get(active_run::follow_run))
+        .route("/emergency-stop", post(active_run::emergency_stop))
         .merge(routes::config::router())
         .merge(routes::history::router())
         .merge(routes::engagement::router())

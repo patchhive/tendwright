@@ -10,6 +10,7 @@
 // repository policy, review confidence, TrustGate, and recorded run evidence.
 
 use patchhive_github_pr::GitHubPrClient;
+use patchhive_product_core::emergency_stop::Started;
 use patchhive_product_core::hivecore_policy::{
     check_repository_policy, RepositoryPolicyDecisionRequest,
 };
@@ -57,6 +58,8 @@ pub enum FollowUpRefusal {
     SmithRejected,
     TrustGateRejected,
     ConfidenceBelowFloor,
+    /// HiveCore's emergency stop came before the commit was pushed.
+    EmergencyStop,
     /// Something that publishing needs is missing. Says what.
     CannotPublish(String),
 }
@@ -75,6 +78,7 @@ impl FollowUpRefusal {
             Self::SmithRejected => "smith_rejected",
             Self::TrustGateRejected => "trust_gate_rejected",
             Self::ConfidenceBelowFloor => "confidence_below_floor",
+            Self::EmergencyStop => "emergency_stop",
             Self::CannotPublish(_) => "cannot_publish",
         }
     }
@@ -105,6 +109,9 @@ impl FollowUpRefusal {
             Self::SmithRejected => "Smith rejected the corrected patch as unsafe or incomplete.".into(),
             Self::TrustGateRejected => {
                 "TrustGate did not authorize the corrected patch for publication.".into()
+            }
+            Self::EmergencyStop => {
+                "HiveCore's emergency stop cancelled this follow-up. Nothing was pushed.".into()
             }
             Self::CannotPublish(why) => why.clone(),
             Self::ConfidenceBelowFloor => {
@@ -178,7 +185,10 @@ pub async fn run_follow_up(
                 "blocked",
                 &refusal.detail(),
             );
-            RunStatus::Skipped
+            match refusal {
+                FollowUpRefusal::EmergencyStop => RunStatus::Cancelled,
+                _ => RunStatus::Skipped,
+            }
         }
     };
     let _ = save(&format!("the result of follow-up {run_id}"), || {
@@ -193,6 +203,8 @@ async fn execute(
     request: &FollowUpRequest,
     run_id: &str,
 ) -> Result<(), FollowUpRefusal> {
+    let since = Started::now();
+    go_on(since)?;
     // RepoReaper answers its own review threads only.
     let tracked = tracked_pull_request(&request.repo, request.pr_number)
         .await
@@ -314,6 +326,7 @@ async fn execute(
             repository_trusted,
             pr_was_draft: detail.draft,
             pr_client: &pr_client,
+            since,
         },
     )
     .await;
@@ -334,6 +347,14 @@ struct DeliveryInput<'a> {
     repository_trusted: bool,
     pr_was_draft: bool,
     pr_client: &'a GitHubPrClient,
+    since: Started,
+}
+
+fn go_on(since: Started) -> Result<(), FollowUpRefusal> {
+    if since.stopped_since() {
+        return Err(FollowUpRefusal::EmergencyStop);
+    }
+    Ok(())
 }
 
 async fn refuse_unwanted_write(http: &reqwest::Client, repo: &str) -> Result<(), FollowUpRefusal> {
@@ -355,6 +376,7 @@ async fn deliver(
     run_id: &str,
     input: DeliveryInput<'_>,
 ) -> Result<(), FollowUpRefusal> {
+    go_on(input.since)?;
     let Ok(fork) = gh_fork(
         &state.http,
         &request.repo,
@@ -403,6 +425,7 @@ async fn deliver(
         return Ok(());
     }
 
+    go_on(input.since)?;
     let codebase = collect_files_all(input.work_dir, 60_000).await;
     let Ok((patch_response, _cost)) = agent_pr_comment_fix(
         &state.http,
@@ -445,6 +468,7 @@ async fn deliver(
         return Ok(());
     };
 
+    go_on(input.since)?;
     let Ok((review, _review_cost)) = agent_smith_patch(
         &state.http,
         &request.issue_title,
@@ -483,6 +507,7 @@ async fn deliver(
         &review.feedback,
     );
 
+    go_on(input.since)?;
     let (applied, apply_error) = apply_patch(input.work_dir, &patch).await;
     if !applied {
         artifact(
@@ -509,6 +534,7 @@ async fn deliver(
         &test.output,
     );
 
+    go_on(input.since)?;
     let final_diff = stage_and_read_diff(input.work_dir).await.map_err(|error| {
         artifact(
             run_id,
@@ -557,6 +583,7 @@ async fn deliver(
         ),
     );
 
+    go_on(input.since)?;
     refuse_unwanted_write(&state.http, &request.repo).await?;
     let commit_message = format!(
         "fix: follow-up based on maintainer feedback (re #{})",
@@ -573,6 +600,7 @@ async fn deliver(
     .await
     .is_err()
     {
+        go_on(input.since)?;
         artifact(
             run_id,
             "submit",

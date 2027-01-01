@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Context, Result};
-use patchhive_product_core::github_api::github_api_base;
+use patchhive_product_core::{emergency_stop, github_api::github_api_base};
 use reqwest::{
     header::{HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, USER_AGENT},
     Client,
@@ -219,6 +219,7 @@ impl GitHubPrClient {
     }
 
     async fn patch_json(&self, path: &str, body: &Value) -> Result<Value> {
+        emergency_stop::check()?;
         let response = self
             .client
             .patch(format!("{}{path}", github_api_base()))
@@ -642,6 +643,7 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
             .as_str()
             .ok_or_else(|| anyhow!("GitHub did not return a pull request node ID"))?;
 
+        emergency_stop::check()?;
         let mutation = self
             .post_json_with_headers(
                 "/graphql",
@@ -666,6 +668,7 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
         repo: &str,
         request: GitHubCheckRunRequest,
     ) -> Result<GitHubCheckRunResult> {
+        emergency_stop::check()?;
         validate_repo(repo)?;
         let body = json!({
             "name": request.name,
@@ -695,6 +698,7 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
         repo: &str,
         request: GitHubCommitStatusRequest,
     ) -> Result<GitHubCommitStatusResult> {
+        emergency_stop::check()?;
         validate_repo(repo)?;
         let body = json!({
             "state": request.state,
@@ -783,6 +787,7 @@ query PatchHiveReviewThreads($owner: String!, $name: String!, $number: Int!, $cu
             });
         }
 
+        emergency_stop::check()?;
         let created = self
             .post_json(
                 &format!("/repos/{repo}/issues/{issue_number}/comments"),

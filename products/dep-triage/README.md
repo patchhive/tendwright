@@ -3,8 +3,8 @@
 DepTriage is PatchHive's dependency-noise filter. It reads open dependency pull
 requests, optionally folds in Dependabot alerts, groups that activity by package,
 and turns the result into a ranked queue — `update now`, `watch`, or `ignore for
-now`. The canonical Lovable-derived frontend lives in `frontend/` and targets
-the in-process unified-backend route at `/api/products/dep-triage`.
+now`. The web page lives in `frontend/` and, by default, calls the unified
+backend at `/api/products/dep-triage`.
 
 ## Documentation
 
@@ -41,9 +41,14 @@ the in-process unified-backend route at `/api/products/dep-triage`.
 ### Docker
 
 ```bash
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products dep-triage --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](../../docs/products/README.md#running-one-product-alone) explains the
+extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5180`
 Backend: `http://localhost:8070`
@@ -51,10 +56,15 @@ Backend: `http://localhost:8070`
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8070 npm run dev
 ```
 
 ## Configuration
@@ -63,14 +73,14 @@ cd ../frontend && npm install && npm run dev
 | --- | --- |
 | `PATCHHIVE_GITHUB_TOKEN_RO` | Suite-wide classic PAT with `public_repo` or `repo`; add `security_events` for Dependabot alert reads. |
 | `DEP_TRIAGE_API_KEY_HASH` | Optional pre-seeded app auth hash. Otherwise generate the first local key from the UI. |
-| `DEP_TRIAGE_SERVICE_TOKEN_HASH` | Optional pre-seeded service-token hash for HiveCore or other PatchHive product callers. |
+| `DEP_TRIAGE_SERVICE_TOKEN_HASH` | Service-token record for HiveCore or other PatchHive product callers, saved by `/auth/generate-service-token`. A hash set by hand only lets its token read runs. |
 | `DEP_TRIAGE_DB_PATH` | SQLite path for scan history. |
 | `DEP_TRIAGE_PORT` | Backend port for split local runs. |
 | `RUST_LOG` | Rust logging level. |
 
 DepTriage works best with a classic GitHub token. Reading pull requests is enough for the base product loop. Dependabot alert reads need the matching security permission; without that access, DepTriage still scores dependency pull requests and reports the limitation clearly.
 
-The first API key and service token are bootstrapped locally (generate from the UI, or via the localhost-only `/auth/generate-key` and `/auth/generate-service-token` endpoints). When starting the unified backend by sourcing `products/dep-triage/.env` in a shell, quote any JSON service-token value — unquoted JSON can be flattened by the shell and treated as a legacy token string. HiveCore service-token pairing should use a properly quoted/exported value, the product wrapper's `dotenvy` loading path, or a regenerated scoped service token before depending on service dispatch.
+The first API key is created from localhost (on the page, or with `/auth/generate-key`). After that, `/auth/generate-service-token` needs that key. When starting the unified backend by sourcing `products/dep-triage/.env` in a shell, quote any JSON service-token value — unquoted JSON can be flattened by the shell and treated as a legacy token string. HiveCore service-token pairing should use a properly quoted/exported value, the program's own `.env` loading, or a regenerated scoped service token before depending on service dispatch.
 
 ## Safety Boundary
 

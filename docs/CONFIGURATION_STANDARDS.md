@@ -73,7 +73,6 @@ These are not product-prefixed. They appear across multiple products:
 | RepoMemory | `REPO_MEMORY_` | All but `_PUBLIC_URL` and `_GITHUB_WEBHOOK_SECRET`. |
 | RepoReaper | `REAPER_` | Broadest set (AI provider keys, sandbox caps, encryption). |
 | ReviewBee | `REVIEW_BEE_` | Full canonical set. |
-| SignalHive | `SIGNAL_` | `SIGNAL_MARKER_REPO_LIMIT` is still in the example files, but nothing reads it. |
 | TrustGate | `TRUST_` / `TRUSTGATE_` / `TRUST_GATE_` | **Mixed prefix — see deviations.** |
 | VulnTriage | `VULN_TRIAGE_` | All but `_PUBLIC_URL` and `_GITHUB_WEBHOOK_SECRET`. |
 | MergeKeeper | `MERGE_KEEPER_` | Adds `REQUIRE_APPROVAL`, `REQUIRE_CHECKS`, webhook secret, public URL. |

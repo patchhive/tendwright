@@ -278,6 +278,32 @@ Rules:
 - HiveCore should block advertised destructive actions until an explicit approval flow exists.
 - Products own request validation, side effects, and run history after dispatch.
 
+## Emergency Stop
+
+A product whose manifest says `writes_external_state = true` takes the suite's emergency stop at
+`POST /emergency-stop`, with HiveCore's service token. Products that only read do not need it.
+
+```json
+{
+  "id": "stop_01",
+  "state": "on",
+  "reason": "A token may have leaked",
+  "engaged_at": "2027-01-01T06:00:00Z",
+  "revision": 1798783200000
+}
+```
+
+- `state` is `on` or `off`. The order with the highest `revision` holds, and an older one is ignored.
+- The product saves the order, so a restart does not end it. `on` holds at once, even if it could
+  not be saved.
+- While it holds, the product writes nothing to GitHub. It asks right before each write, with
+  `emergency_stop::check` from `patchhive-product-core`.
+- The answer has the `order` that holds now, and the `operations` that the stop found, each with
+  `run_id`, `kind`, `repository`, `started_at` and a `state`: `stopping`, `cancelled`, `ended`
+  (by itself), or `cannot_cancel`. A product never reports work as cancelled when it only hopes so.
+- HiveCore sends the same order again and again, and reads the newest states from the answers.
+- A product that nobody sends an order behaves as if this did not exist.
+
 ## Scan And Fix Capabilities
 
 Products should model scan and fix work as different actions.

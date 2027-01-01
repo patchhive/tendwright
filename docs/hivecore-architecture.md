@@ -490,6 +490,9 @@ Durable suite-wide, per-mandate, per-product, and per-repository pause authority
 new dispatch. Existing work drains without being abandoned, and the pause record exposes that drain
 state. Unknown pause evidence blocks new work.
 
+The emergency stop is a separate authority for the whole suite: it also cancels running work where a
+product can, and blocks every write to GitHub. See [HiveCore](products/hive-core.md#emergency-stop).
+
 ### 3.14 Conformance is a product feature
 
 **Status: partial.** A runbook compares what a product offers with its manifest. There is no

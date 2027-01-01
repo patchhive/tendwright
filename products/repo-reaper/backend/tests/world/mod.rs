@@ -15,7 +15,10 @@ use axum::{
     response::IntoResponse,
     Json, Router,
 };
-use patchhive_product_core::sqlite::PooledSqliteConnection;
+use patchhive_product_core::{
+    emergency_stop::{self, StopOrder},
+    sqlite::PooledSqliteConnection,
+};
 use repo_reaper::{
     db,
     pipeline::{self, execute_run, RunRequest},
@@ -75,6 +78,8 @@ pub struct World {
     pub clone_url: String,
     /// The AI keeps its answer back while this is the role and how often it was asked.
     pub pause: Option<(&'static str, usize)>,
+    /// An emergency stop that comes right after the branch was pushed.
+    pub stop_after_push: Option<StopOrder>,
     /// Database connections that RepoReaper can't get.
     pub held: Vec<PooledSqliteConnection<'static>>,
 }
@@ -313,6 +318,16 @@ pub async fn answer(
                 comments.skip((page - 1) * 100).take(100).collect()
             }
         }));
+    }
+    let pushed = || {
+        let folder = world.clone_url.trim_start_matches("file://");
+        let refs = std::path::Path::new(folder).join(".git/refs/heads/reaper");
+        refs.is_dir()
+    };
+    if rest.is_empty() && world.stop_after_push.is_some() && pushed() {
+        assert!(emergency_stop::apply(
+            &world.stop_after_push.take().unwrap()
+        ));
     }
     world.forks += usize::from(rest == "forks" && method == Method::POST);
     Ok(Json(match rest {

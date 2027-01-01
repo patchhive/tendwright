@@ -7,6 +7,7 @@ import { useRepositoryChoice } from "@patchhivehq/ui/repository-choice";
 import { SUITE_PRODUCTS, productAddress, suiteProduct } from "@patchhivehq/ui/suite-products";
 import { useSuiteHome, type SuiteHome } from "@patchhivehq/ui/suite-home";
 
+import { StopNotice } from "@/shell/emergency";
 import { resumeWork } from "@/shell/pause";
 import { SECTIONS } from "@/shell/sections";
 import { Shell, ShellBar } from "@/shell/shell";
@@ -122,6 +123,7 @@ export function Home() {
   const [github, setGitHub] = useState<GitHubConnection | null>(null);
   const specialists = suite.products.filter((product) => product.enabled && product.slug !== "hive-core");
   const paused = home?.pause;
+  const stopped = home?.emergency_stop;
 
   useEffect(() => {
     document.documentElement.dataset.product = "hive-core";
@@ -169,7 +171,8 @@ export function Home() {
           label="Tendwright / Suite control plane"
           title="HiveCore"
         >{suite.products.length ? `${words}. One control plane. Pick a cell to open one, or run the whole suite.` : "One control plane for your specialists."}</Hero>
-        {paused ? <div className="comb-notice notice-action" data-tone="bad" role="status"><span><b>New work is paused.</b> {paused}</span><button className="comb-button" data-small onClick={() => void resumeWork({ scope: "suite" }, () => void refresh())} type="button">Resume</button></div> : null}
+        {stopped ? <StopNotice reason={stopped} /> : paused ? <div className="comb-notice notice-action" data-tone="bad" role="status"><span><b>New work is paused.</b> {paused}</span><button className="comb-button" data-small onClick={() => void resumeWork({ scope: "suite" }, () => void refresh())} type="button">Resume</button></div> : null}
+        {home && stopped === null ? <div className="comb-notice" data-tone="warn" role="status">HiveCore could not read whether the emergency stop is on.</div> : null}
         {home && paused === null ? <div className="comb-notice" data-tone="warn" role="status">HiveCore could not read whether work is paused.</div> : null}
         {github && !github.login ? <div className="comb-notice notice-action" data-tone="warn" role="status"><span>{github.configured ? "GitHub rejected the token, so most specialists cannot work." : "GitHub is not connected yet, so most specialists have nothing to read."}</span><a className="comb-button" data-small href="/?setup=github">Connect GitHub</a></div> : null}
         {suite.failed ? <div className="comb-notice notice-action" data-tone="bad" role="alert"><span>HiveCore is not reachable, so its numbers and lists are unknown. This page retries automatically.</span><button className="comb-button" data-small onClick={refresh} type="button">Retry now</button></div> : null}

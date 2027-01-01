@@ -77,9 +77,13 @@ That means the current product is strongest for repos the operator owns, adminis
 
 ```bash
 cd products/vuln-triage
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products vuln-triage --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 Defaults:
 - **Frontend** (canonical UI v3): `http://localhost:5181`
@@ -93,11 +97,15 @@ Frontend: `http://localhost:5181`
 ### Split Backend and Frontend
 
 ```bash
-cd products/vuln-triage
-cp .env.example .env
+# Terminal 1
+cd products/vuln-triage/backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && VITE_API_URL=/api npm run dev
+# Terminal 2
+cd products/vuln-triage/frontend
+npm install
+VITE_API_URL=/api npm run dev
 ```
 
 ### Unified Backend Mode
@@ -107,10 +115,13 @@ mode, the frontend talks to the unified backend route instead of a
 separate VulnTriage backend service:
 
 ```bash
+# Terminal 1
 PATCHHIVE_PRODUCTS=vuln-triage \
 PATCHHIVE_BIND_ADDR=127.0.0.1:8100 \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml
 
+# Terminal 2
+npm --prefix products/vuln-triage/frontend install
 npm --prefix products/vuln-triage/frontend run dev
 ```
 
@@ -449,8 +460,11 @@ Error bodies return: `{ "error": "description" }`.
 ### Docker Compose
 
 ```bash
-cp .env.example .env
+cd products/vuln-triage
+[ -e .env ] || cp .env.example .env
 # Edit .env with your GitHub token and auth settings
+../../scripts/set-suite-api-key.sh --products vuln-triage --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
 
@@ -465,7 +479,7 @@ vuln-triage-frontend → port 5181
 
 ```bash
 cd products/vuln-triage/backend
-cp ../.env.example .env
+[ -e .env ] || cp ../.env.example .env
 cargo run --release
 ```
 

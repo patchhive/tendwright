@@ -1776,6 +1776,12 @@ async fn work_on(job: FixIssueJob) {
                 &e.to_string(),
                 json!({"repo": scope.repo}),
             );
+            // A stop can arrive this late too. While nobody knows whether the pull request
+            // exists, the attempt must not say that it was cancelled.
+            let known = e.downcast_ref::<crate::recovery::NobodyKnows>().is_none();
+            if known && stopped(cost, Some(&smith_review.final_patch), confidence).await {
+                return;
+            }
             update_issue_status_comment(
                 &http,
                 &issue,

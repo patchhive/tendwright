@@ -33,10 +33,15 @@ use crate::models::{
     SuiteSnapshotCycle, SuiteSnapshotCycleState,
 };
 
+mod emergency_stop;
 mod fleet_launch;
 mod operations;
 mod pr_outcomes;
 mod suite_runs;
+pub use emergency_stop::{
+    emergency_stop_delivery, emergency_stop_order, emergency_stop_record, end_emergency_stop,
+    engage_emergency_stop, record_emergency_stop_delivery, StopDelivery,
+};
 use fleet_launch::recover_interrupted_fleet_launches;
 pub use fleet_launch::{
     fleet_launch_jobs, insert_fleet_launch_job, update_fleet_launch_job, FleetLaunchInsertOutcome,
@@ -827,6 +832,13 @@ fn load_pause_records(conn: &Connection) -> rusqlite::Result<Vec<PauseRecord>> {
 
 pub fn pause_record(target: &PauseTarget) -> rusqlite::Result<Option<PauseRecord>> {
     let conn = connect()?;
+    load_pause_record(&conn, target)
+}
+
+fn load_pause_record(
+    conn: &Connection,
+    target: &PauseTarget,
+) -> rusqlite::Result<Option<PauseRecord>> {
     conn.query_row(
         "SELECT target_json, state_kind, state_json, revision, created_at, updated_at
          FROM hive_core_pause_authority WHERE target_key = ?1",
@@ -869,6 +881,17 @@ pub fn pause_target(
 ) -> rusqlite::Result<PauseRecord> {
     let mut conn = connect()?;
     let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let record = pause_target_in_transaction(&transaction, &target, reason, observed_in_flight)?;
+    transaction.commit()?;
+    Ok(record)
+}
+
+fn pause_target_in_transaction(
+    transaction: &Transaction<'_>,
+    target: &PauseTarget,
+    reason: String,
+    observed_in_flight: u32,
+) -> rusqlite::Result<PauseRecord> {
     let now = crate::models::now_rfc3339();
     let target_key = target.storage_key();
     let current = transaction
@@ -911,7 +934,7 @@ pub fn pause_target(
            updated_at = excluded.updated_at",
         params![
             target_key,
-            json_string(&target)?,
+            json_string(target)?,
             lifecycle.kind(),
             json_string(&lifecycle)?,
             revision,
@@ -919,14 +942,12 @@ pub fn pause_target(
             now,
         ],
     )?;
-    let record = transaction.query_row(
+    transaction.query_row(
         "SELECT target_json, state_kind, state_json, revision, created_at, updated_at
          FROM hive_core_pause_authority WHERE target_key = ?1",
         [target.storage_key()],
         pause_record_from_row,
-    )?;
-    transaction.commit()?;
-    Ok(record)
+    )
 }
 
 pub fn in_flight_for_pause_target(target: &PauseTarget) -> rusqlite::Result<u32> {
@@ -1020,8 +1041,15 @@ pub fn reconcile_pause_drains() -> rusqlite::Result<()> {
     transaction.commit()
 }
 
+/// Returns the record as it is then. During an emergency stop, the suite stays paused.
 pub fn resume_target(target: PauseTarget) -> rusqlite::Result<PauseRecord> {
-    let mut conn = connect()?;
+    resume_target_with_connection(&mut *connect()?, target)
+}
+
+fn resume_target_with_connection(
+    conn: &mut Connection,
+    target: PauseTarget,
+) -> rusqlite::Result<PauseRecord> {
     let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let now = crate::models::now_rfc3339();
     let target_key = target.storage_key();
@@ -1033,6 +1061,12 @@ pub fn resume_target(target: PauseTarget) -> rusqlite::Result<PauseRecord> {
             pause_record_from_row,
         )
         .optional()?;
+    // Work goes on only after the emergency stop was ended.
+    if let (PauseTarget::Suite, Some(record)) = (&target, &current) {
+        if emergency_stop::is_on(&transaction)? {
+            return Ok(record.clone());
+        }
+    }
     let revision = current.as_ref().map_or(1, |record| record.revision + 1);
     let created_at = current
         .as_ref()
@@ -3198,6 +3232,10 @@ fn begin_pr_reservation_publication_with_connection(
 ) -> rusqlite::Result<Option<PrBudgetReservation>> {
     expire_pr_reservations(conn)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // In the same transaction, so that no publication starts after the stop.
+    if emergency_stop::is_on(&tx)? {
+        return load_pr_reservation(&tx, id);
+    }
     let changed = tx.execute(
         r#"
         UPDATE pr_budget_reservations
@@ -3955,6 +3993,8 @@ fn init_schema(conn: &Connection) -> rusqlite::Result<()> {
         "INSERT INTO pr_budget_settings (id, suite_limit, updated_at) VALUES (1, 10, datetime('now')) ON CONFLICT(id) DO NOTHING",
         [],
     )?;
+    patchhive_product_core::emergency_stop::init_schema(conn)?;
+    conn.execute_batch(emergency_stop::SCHEMA)?;
     seed_pause_authority(conn)?;
     seed_resource_policy(conn)?;
     migrate_schema(conn)?;

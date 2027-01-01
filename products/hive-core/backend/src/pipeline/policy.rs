@@ -437,6 +437,13 @@ pub(super) async fn begin_pr_budget_publication(id: String) -> ApiResult<PrBudge
                 "PR reservation was not found.",
             )
         })?;
+    if reservation.lifecycle.is_reserved() {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "emergency_stop_on",
+            "The emergency stop is on, so this pull request is not published.",
+        ));
+    }
     if !reservation.lifecycle.is_publishing() {
         return Err(api_error(
             StatusCode::CONFLICT,

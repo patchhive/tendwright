@@ -224,10 +224,13 @@ talks to the unified backend route instead of a separate ReleaseSentry
 backend service:
 
 ```bash
+# Terminal 1
 PATCHHIVE_PRODUCTS=release-sentry \
 PATCHHIVE_BIND_ADDR=127.0.0.1:8100 \
 cargo run --manifest-path services/patchhive-backend/Cargo.toml
 
+# Terminal 2
+npm --prefix products/release-sentry/frontend install
 npm --prefix products/release-sentry/frontend run dev
 ```
 
@@ -510,21 +513,27 @@ release-sentry/
 
 ```bash
 cd products/release-sentry
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
 # Edit .env: set PATCHHIVE_GITHUB_TOKEN_RO and optionally configure auth
+../../scripts/set-suite-api-key.sh --products release-sentry --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 Split backend and frontend:
 
 ```bash
+# Terminal 1
 cd products/release-sentry/backend
-cp ../.env.example .env
+[ -e .env ] || cp ../.env.example .env
 cargo run
 
-cd ../frontend
+# Terminal 2
+cd products/release-sentry/frontend
 npm install
-npm run dev
+VITE_API_URL=http://127.0.0.1:8120 npm run dev
 ```
 
 | Layer | URL |

@@ -82,9 +82,13 @@ When ReviewBee reports `clear`, it means it did not find actionable unresolved r
 
 ```bash
 cd products/review-bee
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products review-bee --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 | Service | URL |
 |---------|-----|
@@ -96,17 +100,19 @@ Frontend: `http://localhost:5177`
 
 ### Split backend and frontend
 
-Run these in separate terminals from `products/review-bee/`:
-
 ```bash
-# Backend (must run from product root to load .env)
-cargo run --manifest-path backend/Cargo.toml
+# Terminal 1
+cd products/review-bee/backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-# Frontend
-npm --prefix frontend install && npm --prefix frontend run dev
+# Terminal 2
+cd products/review-bee/frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8040 npm run dev
 ```
 
-The backend loads the product-root `.env` via `dotenvy::dotenv()`, so run `cargo run` from `products/review-bee/`.
+The backend reads the `.env` in the repository's root, then the one in `backend/`. The root's values win.
 
 ### Testing
 
@@ -312,6 +318,12 @@ Response: Full `ReviewResult` object (see [Outputs](#outputs) above).
 
 Validates that `repo` matches `owner/name` format and `pr_number > 0`. Returns 400 for invalid input, 502 if GitHub API calls fail.
 
+### Emergency stop
+
+#### `POST /emergency-stop`
+
+**Auth-required.** The suite's emergency stop, sent by HiveCore. While it is on, ReviewBee writes nothing to GitHub. Running jobs cannot be cancelled, and the answer lists them as such.
+
 ### History
 
 #### `GET /overview`
@@ -388,8 +400,10 @@ unified backend and has no external runtime dependency beyond SQLite.
 
 ```bash
 cd products/review-bee
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
 # Edit .env with your configuration
+../../scripts/set-suite-api-key.sh --products review-bee --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
 

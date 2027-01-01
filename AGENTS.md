@@ -245,6 +245,11 @@ patchhive/
 - HiveCore has durable pause authority at suite, product, mandate, and repository
   scope. Pausing blocks new matching dispatches immediately and records whether
   already-running work is draining; unknown pause evidence blocks rather than permits.
+- The emergency stop is a separate order, in `patchhive-product-core::emergency_stop`. A pause is
+  never called one. Every new write to GitHub must call `emergency_stop::check` right before it,
+  and every product with `writes_external_state = true` must serve `POST /emergency-stop`. Work
+  that cannot be cancelled is reported as such, and silence is shown as unknown, never as
+  stopped. See `docs/products/hive-core.md`, Emergency stop.
 - SignalHive findings enter the unified ledger as idempotent receipts and are handed
   to RepoReaper through the leased work engine. RepoReaper's only PR-publication path
   requires an explicit `safe` TrustGate review and fails closed when the gate is
@@ -901,7 +906,7 @@ Important env vars:
   and verify the canonical frontend directly.
 - The cockpit has two pages: the front page (`src/home/`) and every other section at `/control/`
   (`src/control/`). Both use the shared parts of `@patchhivehq/ui` and the search, shortcuts,
-  notices and pause button in `src/shell/`. Old section addresses must keep working.
+  notices, pause button and emergency stop in `src/shell/`. Old section addresses must keep working.
 - Inside Tendwright the front page signs people in with a session cookie. Only HiveCore's own
   build asks for a key.
 - The HiveCore cockpit keeps the operator API key in browser memory only. Never persist it in
@@ -1025,11 +1030,7 @@ cargo run
 # RepoReaper frontend
 cd products/repo-reaper/frontend
 npm install
-npm run dev
-
-# Docker
-cd products/repo-reaper
-docker-compose up --build
+VITE_API_URL=http://127.0.0.1:8000 npm run dev
 ```
 
 ## New Product Checklist

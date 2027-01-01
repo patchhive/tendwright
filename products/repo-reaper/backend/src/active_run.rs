@@ -22,6 +22,10 @@ use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
 };
 
+use patchhive_product_core::emergency_stop::{
+    self, OperationState, StopAnswer, StopOrder, StoppedOperation,
+};
+use rusqlite::params;
 use tokio::sync::{mpsc, watch};
 
 use crate::{fix_worker::Tx, pipeline::persist_run_phase, state::AppState};
@@ -84,6 +88,23 @@ impl ActiveRun {
         operation.cancel.store(true, Ordering::SeqCst);
         Some(!std::mem::replace(&mut operation.stopped_by_person, true))
     }
+
+    /// Ask whatever goes on to stop, also a run that is not saved yet. Returns its id if it has
+    /// one, unless someone asked before.
+    fn stop_any(&self) -> Option<String> {
+        let mut operation = self.lock();
+        let operation = operation.as_mut()?;
+        operation.cancel.store(true, Ordering::SeqCst);
+        let first = !std::mem::replace(&mut operation.stopped_by_person, true);
+        operation.run_id.clone().filter(|_| first)
+    }
+
+    /// Something holds the place, but its run is not saved yet.
+    fn is_starting(&self) -> bool {
+        self.lock()
+            .as_ref()
+            .is_some_and(|operation| operation.run_id.is_none())
+    }
 }
 
 /// Holds the place of the one operation until it is dropped.
@@ -99,6 +120,10 @@ impl ActiveRunGuard {
         let mut operation = active.lock();
         if operation.is_some() {
             return Err("A RepoReaper operation is already active".into());
+        }
+        // Asked while the place is locked. A stop that comes later finds this operation there.
+        if let Some(reason) = emergency_stop::refusal() {
+            return Err(reason);
         }
         *operation = Some(Operation {
             run_id: None,
@@ -188,6 +213,87 @@ pub async fn stop_run(
         StatusCode::ACCEPTED,
         Json(json!({ "run_id": run_id, "stopping": true })),
     )
+}
+
+/// `POST /emergency-stop`: HiveCore's order to stop everything, or its end.
+pub async fn emergency_stop(
+    State(state): State<AppState>,
+    Json(order): Json<StopOrder>,
+) -> Result<Json<StopAnswer>, (StatusCode, Json<Value>)> {
+    let received = emergency_stop::receive(crate::db::db_path().as_ref(), &order);
+    // Cancel first. Whether the order could be saved matters less.
+    if emergency_stop::refusal().is_some() {
+        if let Some(run_id) = state.active_run.stop_any() {
+            tracing::info!(run_id, "the emergency stop asked the run to stop");
+            persist_run_phase(
+                &run_id,
+                "stop",
+                "HiveCore's emergency stop reached this run.",
+            );
+        }
+    }
+    let order = received.map_err(|error| emergency_stop::could_not_save(&error))?;
+    let operations = if order.is_on() {
+        stopped_operations(&state.active_run, &order.engaged_at)
+            .await
+            .map_err(|error| emergency_stop::could_not_save(&error))?
+    } else {
+        Vec::new()
+    };
+    Ok(Json(StopAnswer { order, operations }))
+}
+
+/// Every run that was going on when the stop began, or that it found later.
+async fn stopped_operations(
+    active: &ActiveRun,
+    since: &str,
+) -> anyhow::Result<Vec<StoppedOperation>> {
+    let starting = active.is_starting();
+    let conn = crate::db::wait_for_conn().await?;
+    let mut runs = conn.prepare(
+        "SELECT id, config_json, dry_run, started_at, status, finished_at IS NOT NULL
+         FROM repo_reaper_runs
+         WHERE finished_at IS NULL AND status='running' OR finished_at >= ?1
+         ORDER BY started_at",
+    )?;
+    let mut operations = runs
+        .query_map(params![since], |row| {
+            let config: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+            let config: Value = serde_json::from_str(&config).unwrap_or_default();
+            let (status, ended) = (row.get::<_, String>(4)?, row.get::<_, bool>(5)?);
+            let kind = if config["kind"] == "pr_follow_up" {
+                "follow_up"
+            } else if row.get::<_, bool>(2)? {
+                "dry_run"
+            } else {
+                "hunt"
+            };
+            let repository = ["repo", "target_repo"]
+                .iter()
+                .find_map(|key| config[key].as_str().filter(|name| !name.is_empty()));
+            Ok(StoppedOperation {
+                run_id: Some(row.get(0)?),
+                kind: kind.into(),
+                repository: repository.map(str::to_owned),
+                started_at: row.get(3)?,
+                state: match status.as_str() {
+                    _ if !ended => OperationState::Stopping,
+                    "cancelled" => OperationState::Cancelled,
+                    _ => OperationState::Ended,
+                },
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if starting {
+        operations.push(StoppedOperation {
+            run_id: None,
+            kind: "hunt".into(),
+            repository: None,
+            started_at: None,
+            state: OperationState::Stopping,
+        });
+    }
+    Ok(operations)
 }
 
 #[cfg(test)]

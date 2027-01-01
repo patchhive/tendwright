@@ -7,7 +7,7 @@ interface Envelope<T> {
   error?: { message?: string };
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await apiFetch(`${BASE}${path}`, init);
   const body = (await response.json().catch(() => null)) as Envelope<T> | null;
   if (!response.ok) {

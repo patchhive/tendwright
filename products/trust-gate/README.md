@@ -39,8 +39,8 @@ Every review returns one of those three recommendations plus the evidence behind
 | Mode | Frontend | Backend | Notes |
 | --- | --- | --- | --- |
 | Docker Compose | `http://localhost:5175` | `http://localhost:8020` | External host ports from `docker compose.yml` |
-| Split local dev | `http://localhost:5175` | `http://localhost:8000` | `npm run dev` plus `cargo run` |
-| Frontend preview | `http://localhost:4175` | `http://localhost:8000` | `npm run preview` plus backend running locally |
+| Split local dev | `http://localhost:5175` | `http://localhost:8020` | `npm run dev` plus `cargo run` |
+| Frontend preview | `http://localhost:4175` | `http://localhost:8020` | `npm run preview` plus backend running locally |
 | Container internal | `http://frontend:8080` | `http://backend:8000` | Internal service ports inside Docker |
 
 ### Canonical specialist UI
@@ -59,9 +59,14 @@ cd frontend && npm install && npm run dev
 ### Docker
 
 ```bash
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products trust-gate --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](../../docs/products/README.md#running-one-product-alone) explains the
+extra steps, and how to set the key outside this repository.
 
 Frontend: `http://localhost:5175`
 Backend: `http://localhost:8020`
@@ -69,13 +74,18 @@ Backend: `http://localhost:8020`
 ### Split Backend and Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8020 npm run dev
 ```
 
-For split local runs, the backend listens on `8000` by default and the frontend listens on `5175`.
+For split local runs, the backend listens on `8020` by default and the frontend listens on `5175`.
 
 ## Configuration
 

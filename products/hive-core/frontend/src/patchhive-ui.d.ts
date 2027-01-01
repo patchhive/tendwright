@@ -102,6 +102,8 @@ declare module "@patchhivehq/ui/suite-home" {
     approvals: { id: string; product: string; action: string; repository: string | null; created_at: string }[] | null;
     messages: { id: string; product: string; repository: string; number: number; author: string; received_at: string }[] | null;
     pause: string | null;
+    /** Why the emergency stop is on, or an empty text when it is not. */
+    emergency_stop: string | null;
   }
   export interface SuiteRead {
     home: SuiteHome | null;

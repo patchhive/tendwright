@@ -285,9 +285,13 @@ Run history keeps these modes visible:
 
 ```bash
 cd products/repo-reaper
-cp .env.example .env
+[ -e .env ] || cp .env.example .env
+../../scripts/set-suite-api-key.sh --products repo-reaper --no-suite   # asks for the key you sign in with
+mkdir -p data && sudo chown 10001:10001 data   # the container runs as this user
 docker compose up --build
 ```
+
+[Running one product alone](README.md#running-one-product-alone) explains the extra steps.
 
 | Service | URL |
 |---------|-----|
@@ -454,10 +458,15 @@ RepoReaper polish backlog after the first live sandbox PR tests:
 ### Split Backend + Frontend
 
 ```bash
-cp .env.example .env
+# Terminal 1
+cd products/repo-reaper/backend
+[ -e .env ] || cp ../.env.example .env
+cargo run
 
-cd backend && cargo run
-cd ../frontend && npm install && npm run dev
+# Terminal 2
+cd products/repo-reaper/frontend
+npm install
+VITE_API_URL=http://127.0.0.1:8000 npm run dev
 ```
 
 ### Environment
@@ -756,6 +765,7 @@ On boot, `startup::validate_config` runs:
 | `GET` | `/schedules` | List scheduled runs |
 | `POST` | `/schedules` | Create/update a schedule (cron, config) |
 | `DELETE` | `/schedules/:id` | Delete a schedule |
+| `POST` | `/emergency-stop` | The suite's emergency stop, sent by HiveCore. While it is on, no run starts, the running one is cancelled, and nothing is published |
 
 ---
 
@@ -839,26 +849,29 @@ Schedules are stored in the shared `patchhive_product_schedules` table with a cr
 ### Docker
 
 ```bash
-# Build and run
-docker compose up --build
-
-# Or build just the backend
-cd backend
-docker build -t repo-reaper .
-docker run -p 8000:8000 \
+# The backend alone, from the repository root
+docker build --file docker/backend-product.Dockerfile \
+  --build-arg PRODUCT_SLUG=repo-reaper --build-arg BINARY_NAME=repo-reaper \
+  --tag repo-reaper .
+docker run -p 127.0.0.1:8000:8000 \
   -e REPO_REAPER_GITHUB_TOKEN_RW=... \
   -e BOT_GITHUB_USER=... \
+  -e BOT_GITHUB_EMAIL=... \
   -e PROVIDER_API_KEY=... \
-  -e REAPER_DB_PATH=/data/reaper.db \
-  -v reaper-data:/data \
+  -e REAPER_API_KEY_HASH=... \
+  -e REAPER_DB_PATH=/data/repo-reaper.db \
+  -v "$PWD/data:/data" \
   repo-reaper
 ```
+
+`data` must belong to user 10001. For the backend with its page, use the steps under
+[Local Development](#local-development).
 
 ### Native
 
 ```bash
-cd backend
-cp .env.example .env
+cd products/repo-reaper/backend
+[ -e .env ] || cp ../.env.example .env
 # Edit .env with your configuration
 cargo run --release
 ```

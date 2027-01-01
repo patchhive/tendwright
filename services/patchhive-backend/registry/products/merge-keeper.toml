@@ -119,3 +119,8 @@ description = "Read a MergeKeeper assessment detail."
 method = "POST"
 path = "/api/products/merge-keeper/webhooks/github"
 description = "Receive signed GitHub PR and check webhooks for MergeKeeper readiness refreshes."
+
+[[routes]]
+method = "POST"
+path = "/api/products/merge-keeper/emergency-stop"
+description = "Obey HiveCore's emergency stop or its end, and report what is still running."

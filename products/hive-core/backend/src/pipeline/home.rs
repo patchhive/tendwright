@@ -38,6 +38,8 @@ pub struct Home {
     messages: Readable<Vec<HomeMessage>>,
     /// Why all work is paused, or an empty text when it is not.
     pause: Readable<String>,
+    /// Why the emergency stop is on, or an empty text when it is not.
+    emergency_stop: Readable<String>,
 }
 
 #[derive(Serialize)]
@@ -118,6 +120,12 @@ pub async fn home(State(state): State<AppState>) -> Json<ApiEnvelope<Home>> {
                     (PauseTarget::Suite, PauseLifecycle::Paused { reason, .. }) => Some(reason),
                     _ => None,
                 })
+                .unwrap_or_default()
+        }),
+        emergency_stop: readable("the emergency stop", db::emergency_stop_order()).map(|order| {
+            order
+                .filter(|order| order.is_on())
+                .map(|order| order.reason)
                 .unwrap_or_default()
         }),
     }))

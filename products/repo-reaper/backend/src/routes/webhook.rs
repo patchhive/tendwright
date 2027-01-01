@@ -428,12 +428,12 @@ fn maintainer_follow_up_request<'a>(
 }
 
 async fn webhook_single_fix(state: AppState, repo: &str, issue: Value) {
-    let Ok(active) = ActiveRunGuard::claim(state.active_run.clone()) else {
-        tracing::info!(
-            repo,
-            "RepoReaper webhook issue skipped because another operation is active"
-        );
-        return;
+    let active = match ActiveRunGuard::claim(state.active_run.clone()) {
+        Ok(active) => active,
+        Err(reason) => {
+            tracing::info!(repo, reason, "RepoReaper webhook issue skipped");
+            return;
+        }
     };
     let agents_snap = state.agents.read().await.clone();
     if agents_snap.is_empty() {

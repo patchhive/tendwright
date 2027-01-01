@@ -16,6 +16,7 @@ const home = (change: Partial<SuiteHome> = {}): SuiteHome => ({
   approvals: [],
   messages: [],
   pause: "",
+  emergency_stop: "",
   ...change,
 });
 
