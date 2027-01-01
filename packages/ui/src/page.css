@@ -152,7 +152,8 @@ textarea.comb-input { padding-block: 11px; font-family: "JetBrains Mono", ui-mon
 @media (max-width: 760px) {
   .comb-target small { display: none; }
   .comb-pill { font-size: 12px; }
-  .comb-views > div { right: auto; left: 0; }
+  .comb-views { position: static; }
+  .comb-views > div { top: auto; right: 14px; left: auto; margin-top: 6px; }
   .comb-choice { flex: 1 1 auto; }
   .comb-choice select { flex: 1; }
 }

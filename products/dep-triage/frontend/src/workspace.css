@@ -23,7 +23,7 @@
 .odometer-text { flex: none; color: var(--text-mute); font-size: 13px; }
 .odometer-text b { color: var(--text-strong); font: 600 15px/1 "JetBrains Mono", ui-monospace, monospace; }
 .impact { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 24px; padding-bottom: 18px; }
-.collide-scroll { overflow-x: auto; padding-bottom: 4px; }
+.collide-scroll { position: relative; overflow-x: auto; padding-bottom: 4px; }
 .collide { border-collapse: collapse; }
 .collide thead th { height: 120px; padding: 0 0 8px; vertical-align: bottom; font-weight: 500; }
 .collide thead th:first-child { color: var(--text-mute); font-size: 12px; text-align: left; }

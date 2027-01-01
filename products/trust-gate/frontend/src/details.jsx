@@ -1,4 +1,5 @@
 import { GitHubPanel, NotesPanel, SavedDataPanel, TokenHelp } from "@patchhivehq/ui";
+import { IN_TENDWRIGHT } from "@patchhivehq/ui/tendwright";
 
 export function ChecksDetails({ health }) {
   return (
@@ -12,7 +13,7 @@ export function ChecksDetails({ health }) {
 export function SourcesDetails({ health }) {
   return (
     <>
-      <NotesPanel notes={[["Only the diff", "“Within the rules” means that this change fits the rules of the repository. Tests, approvals and releases are other questions."], ["Publishing is your choice", "A status and a comment go to GitHub only for a pull request, and only when you turn it on for that run."], ["Rules stay", "Saved rules and report texts are used for every later review of that repository."], ["Lessons need a person", "A warning or a block can become a FailGuard candidate when RepoMemory is connected. It changes nothing until someone accepts it."]]} title="What a review does" />
+      <NotesPanel notes={[["Only the diff", "“Within the rules” means that this change fits the rules of the repository. Tests, approvals and releases are other questions."], ["Publishing is your choice", "A status and a comment go to GitHub only for a pull request, and only when you turn it on for that run."], ["Rules stay", "Saved rules and report texts are used for every later review of that repository."], ...(IN_TENDWRIGHT ? [["Lessons need a person", "A warning or a block can become a FailGuard candidate when RepoMemory is connected. It changes nothing until someone accepts it."]] : [])]} title="What a review does" />
       <TokenHelp health={health} missing="Add a GitHub token to review pull requests. A pasted diff works without one." refused="GitHub did not accept the token. A pasted diff still works." />
     </>
   );

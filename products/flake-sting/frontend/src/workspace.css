@@ -1,5 +1,5 @@
 /* FlakeSting's own views: the heatmap of scans, and the two answers of one test. */
-.heat-scroll { overflow-x: auto; padding: 2px 2px 8px; }
+.heat-scroll { position: relative; overflow-x: auto; padding: 2px 2px 8px; }
 .heat { width: 100%; border-collapse: separate; border-spacing: 3px; }
 .heat thead th { padding: 0; color: var(--text-mute); font-size: 12px; font-weight: 500; }
 .heat thead th:first-child { padding: 6px 8px; text-align: left; }

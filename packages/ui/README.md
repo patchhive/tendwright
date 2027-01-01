@@ -26,6 +26,10 @@ import "@patchhivehq/ui/styles.css";
 | `Facts`, `CopyButton` | A list of figures with their names, and a button that copies text |
 | `SchedulePanel` | Schedules for one kind of run: list, add, change, pause, run now and delete |
 | `StartupPanel` | The startup checks, with unused optional connections folded away |
+| `PresetPanel`, `RepositoryListPanel`, `ServiceTokenPanel` | Saved forms, allow and deny lists, and the token for HiveCore |
+| `GitHubPanel`, `TokenHelp`, `SavedDataPanel`, `NotesPanel`, `WarningsPanel`, `ReportPanel` | The side panels that most products have |
+| `FindingsPanel`, `MoreList`, `OutsideLink` | A filtered list of findings, a list that grows on request, and a checked link |
+| `useSavedRuns` | Reads several whole saved runs, for a view that compares them |
 | `RepositoryPicker` | The repository selector for the top bar |
 | `ListControls`, `SearchField`, `RunField` | Search, filters and form fields |
 | `ProductIcon` | A product's own drawing |

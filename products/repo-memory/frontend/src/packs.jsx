@@ -47,7 +47,7 @@ export function Packs({ apiBase, app, fetcher }) {
       </Panel>
       <Panel>
         <PanelHead note={text ? `${plural(text.split("\n").filter((line) => line.startsWith("- ")).length, "lesson")} as plain text. Give it to an agent before it starts.` : "Nothing to hand over"} title="Prompt pack">{text ? <CopyButton content={text} label="Copy the pack" onError={setError} /> : null}</PanelHead>
-        {text ? <pre className="comb-pre">{text}</pre> : <EmptyNote>{read ? "This run made no prompt pack." : "Loading…"}</EmptyNote>}
+        {text ? <pre className="comb-pre" tabIndex={0}>{text}</pre> : <EmptyNote>{read ? "This run made no prompt pack." : "Loading…"}</EmptyNote>}
       </Panel>
     </>
   );

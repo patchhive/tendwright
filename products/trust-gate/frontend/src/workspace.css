@@ -52,5 +52,5 @@
 .variables dt { color: var(--text-strong); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .variables dd { margin: 0; color: var(--text-mute); }
 @media (max-width: 1200px) { .gate { grid-template-columns: 160px minmax(0, 1fr); gap: 24px; } .budgets { grid-column: 1 / -1; } }
-@media (max-width: 760px) { .gate { grid-template-columns: minmax(0, 1fr); } .portcullis { max-width: 150px; } .file-map { aspect-ratio: 1.1; } .file-head { flex-direction: column; } .file-head > div:last-child { justify-items: start; } }
+@media (max-width: 760px) { .gate { grid-template-columns: minmax(0, 1fr); } .portcullis { max-width: 150px; } .file-map { aspect-ratio: .85; } .file-map button { padding: 8px 5px; font-size: 12px; } .file-map small { font-size: 11px; } .file-head { flex-direction: column; } .file-head > div:last-child { justify-items: start; } }
 @media (prefers-reduced-motion: reduce) { .portcullis .portcullis-bars { transition: none; } }

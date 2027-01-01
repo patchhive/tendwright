@@ -26,17 +26,39 @@ Shared parts are not a shared dashboard. Every page needs at least one view that
 this product could have, made from how it works: RepoReaper has its five roles and the
 journey of an issue through them. Eight pages that differ only in their accent are wrong.
 
-Two shared pages exist while the products are rebuilt one by one:
-
-- `ProductPage` is the Honeycomb page: a hero with the wave, figures, sections in the
-  sidebar, history, checks and scan settings. MergeKeeper uses it. A product gives it a
-  config with its text, form and tiles, and its own `Workspace`. A product that works on one
-  repository at a time gets a repository selector in the top bar. It narrows the lists and
-  opens that repository's newest run. In Tendwright the choice follows from page to page.
+- `ProductPage` is the Honeycomb page: a hero with the wave, sections in the sidebar,
+  history, checks and scan settings. MergeKeeper and the eight products below use it. A
+  product gives it a config with its text, form and lists, and its own `Workspace`. A product
+  that works on one repository at a time gets a repository selector in the top bar. It narrows
+  the lists and opens that repository's newest run. In Tendwright the choice follows from page
+  to page.
 - RepoReaper has a different workflow, so it puts its own page together from the same parts:
   `AppFrame`, `Hero`, `Panel`, `Row`, `ListControls`, `SchedulePanel` and `StartupPanel`.
-- `IntegratedProductApp` is the earlier page. The other products keep it until they are
-  rebuilt. Both take their data from the same `useProductApp` hook.
+- VulnTriage keeps its earlier page until it is rebuilt. `IntegratedProductApp` is the page
+  before `ProductPage`. No product uses it any more, so build nothing new on it.
+
+What only this product could show, and where it lives:
+
+| Product | Its own view | In `frontend/src/` |
+|---|---|---|
+| MergeKeeper | The queue and why each pull request waits | `workspace.jsx` |
+| RepoReaper | Five roles and the journey of an issue | `squad.jsx`, `pipeline.jsx` |
+| SignalHive | A radar, with the most urgent repository nearest the middle | `workspace.jsx` |
+| ReviewBee | A desk of review threads, grouped by file, that fill up as they settle | `workspace.jsx` |
+| TrustGate | The gate, the map of changed files and the marked diff | `gate.jsx` |
+| RepoMemory | One lesson with its roots, and FailGuard's loop | `graph.jsx`, `failguard/` |
+| FlakeSting | A heatmap of tests by scan, and the two answers of the same code | `workspace.jsx` |
+| DepTriage | A plan of version steps, and upgrades that collide | `workspace.jsx` |
+| RefactorScout | The files of a repository as territories | `workspace.jsx` |
+| ReleaseSentry | A launch board with Go, Wait or No go, and the road to it | `workspace.jsx` |
+
+A config can change these parts of `ProductPage`:
+
+- `headline(app)` returns `{ title, lead }` and answers the product's question in the hero.
+  Without a run it returns nothing, and the hero shows the product's name.
+- `extraTabs` adds sections, each `{ id, label, icon, Section }`. `sectionOrder` lists ids in
+  the order of the sidebar.
+- `FindingsPanel` takes `renderItem`, so that a product can draw a finding its own way.
 
 Products with a genuinely different workflow may compose the same `ProductShell`,
 controls, history, list, timeline, and diagnostics primitives directly.
@@ -87,10 +109,16 @@ sections, and no page names another product before someone opens the optional co
 - Retain every first-class finding inside the configured input scope. APIs may
   paginate retained evidence, while the UI progressively reveals it and filters
   the complete collection.
+- Keep the calculations behind a view in a file without JSX and test them with `node --test`.
+  A figure that is worked out on the page says so, and says from how many runs.
+- Use status colors only for a state, and always with a word or a sign.
+- Put wide content in its own scrolling box. Give that box `position: relative`, or hidden text
+  for screen readers inside it makes the whole page scroll sideways.
 - Use saved dashboard views, shared filter/sort controls, and activity timelines
   for repeatable investigation.
 - Put presets, schedules, target selection, repository controls, and suite
-  service integration in a **Controls** tab when supported.
+  service integration in a **Controls** section when supported. A section can have a name of
+  its own, such as TrustGate's **Policy**.
 - Label target selection **Target repo** and **Autonomous discovery** and store
   them as `direct` and `discovery`; never infer discovery from an empty target.
 - Mark a startup check about another product that is not connected with the code
