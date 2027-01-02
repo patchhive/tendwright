@@ -40,17 +40,6 @@ activity arrays start empty. See
 [docs/hivecore-architecture.md](../../../docs/hivecore-architecture.md) for the
 canonical control-plane architecture.
 
-## Promotion record
-
-The cockpit was promoted to the canonical `products/hive-core/frontend/` tree on
-2026-08-03 after its parity audit passed. The audit verified production build and
-type checking, API-contract tests, Docker and CI wiring, operator authentication,
-suite bootstrap, settings and repository policy, PR budgets, product dispatch,
-run details, approvals, mandates, conductor decisions, work ledger, governance,
-suite runs, runbooks, and Ask Hive. No missing workflow from the former production
-frontend remained. The obsolete frontend trees and unused Lovable-export residue
-were removed during promotion.
-
 ## Panels
 
 | Panel | Backing state | Status |
@@ -64,12 +53,12 @@ were removed during promotion.
 | Approvals | `GET/POST /approvals` | live, exact and single-use (B3) |
 | Work ledger | `GET /work-items` + `/work-items/findings` | live concrete work, idempotent receipts, leased dispatch, approvals, and outcomes |
 | Repository policy | `GET /repository-policies` | structured rows plus durable public opt-out sync evidence (B4) |
-| Control Center | settings, policy, budgets, governance, products, health, startup | compact controls for pause authority, resources, smoke authority, reputation, and diagnostics |
+| Controls | settings, policy, budgets, governance, products, health, startup | compact controls for pause authority, resources, smoke authority, reputation, and diagnostics |
 | Mandates | `GET/POST /mandates` | live SQLite intent, lifecycle, limits, and autonomy (§3.6) |
 | Conductor ticks | `GET/POST /conductor/ticks` | live bounded, leased, resource-gated discovery and downstream work dispatch (§3.7) |
 | Blast radius | documented edges + `GET /blast-radius/:slug` | live ledger-derived affected work and finding counts over the safety graph (§3.8) |
 | Run volume | durable materialized run index | live retained run totals and 24-hour window |
-| Suite bootstrap | launcher + durable smoke/fleet jobs | start/stop first stack, ready/all launch, per-product lifecycle, logs, credentials, pairing, and all smoke tiers |
+| Setup | launcher + durable smoke/fleet jobs | start/stop first stack, ready/all launch, per-product lifecycle, logs, credentials, pairing, and all smoke tiers |
 | Runbook history | runbook records + smoke/fleet evidence | live durable reads (B6) |
 | Ask the hive | `POST /ask` | model call lives in Rust behind `PATCHHIVE_AI_URL` |
 | Change log | service events + HiveCore suite ledger + product action events | durable sources merged into one ordered operator timeline |

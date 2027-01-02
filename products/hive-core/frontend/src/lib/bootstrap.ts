@@ -1,8 +1,7 @@
 // Suite bootstrap: bringing the suite up from nothing.
 //
-// The backend for this has existed for a while — launcher status, per-product
-// credential requirements, pairing, fleet launch, smoke tiers — and the v3 deck never
-// surfaced any of it. This is the client for those endpoints.
+// The client for HiveCore's setup endpoints: launcher status, per-product credential
+// requirements, pairing, fleet launch and smoke tiers.
 //
 // The one rule the whole surface turns on: the browser never writes a `.env` file and
 // never controls Docker. HiveCore plans and validates; `patchhive-launcher` performs
