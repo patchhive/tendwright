@@ -12,7 +12,7 @@ findings that include private details.
 Report them privately on GitHub:
 
 1. Open [Report a vulnerability](https://github.com/patchhive/tendwright/security/advisories/new).
-   Only the maintainer can read it.
+   Only you and the maintainer can read it.
 2. If that page doesn't work for you, open an issue that asks for a private contact,
    without any details.
 
