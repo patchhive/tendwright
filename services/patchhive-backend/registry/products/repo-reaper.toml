@@ -29,7 +29,7 @@ max_repos = 1
 max_issues = 1
 labels = ["bug"]
 concurrency = 1
-search_query = "repo:patchhive/patchhive2 is:issue is:open"
+search_query = "repo:patchhive/tendwright is:issue is:open"
 cost_budget_usd = 0.0
 retry_count = 0
 

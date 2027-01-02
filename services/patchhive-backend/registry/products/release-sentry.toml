@@ -26,7 +26,7 @@ id = "check_github_release"
 timeout_seconds = 45
 
 [smoke.action.payload]
-repo = "patchhive/patchhive2"
+repo = "patchhive/tendwright"
 branch = "main"
 target_version = ""
 target_tag = ""

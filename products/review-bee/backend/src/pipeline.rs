@@ -2,7 +2,7 @@ mod analysis;
 mod review;
 mod routes;
 
-// Re-export all public route handlers for main.rs.
+// Re-export all public route handlers for lib.rs.
 // External callers use `pipeline::function_name` — this keeps them working.
 pub(crate) use review::normalize_review_result_reviewers;
 pub use routes::{

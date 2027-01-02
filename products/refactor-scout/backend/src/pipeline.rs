@@ -5,7 +5,7 @@ mod scan_hygiene;
 pub mod scanning;
 pub mod schedules;
 
-// Re-export all public route handlers for main.rs.
+// Re-export all public route handlers for lib.rs.
 pub use routes::{
     add_repo_list, auth_status, capabilities, delete_scan_preset, delete_scan_schedule, gen_key,
     gen_service_token, health, history, history_detail, login, overview, remove_repo_list,

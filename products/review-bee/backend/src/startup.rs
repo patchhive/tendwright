@@ -52,7 +52,7 @@ pub async fn validate_config(client: &Client) -> Vec<StartupCheck> {
 
     if crate::github::public_url_configured() {
         checks.push(StartupCheck::info(
-            "REVIEW_BEE_PUBLIC_URL is configured. Maintained PR comments can deep-link back to ReviewBee history pages.",
+            "REVIEW_BEE_PUBLIC_URL is configured. Maintained PR comments link back to ReviewBee.",
         ));
     } else {
         checks.push(StartupCheck::warn(

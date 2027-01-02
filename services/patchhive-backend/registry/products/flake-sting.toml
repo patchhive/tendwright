@@ -39,7 +39,7 @@ description = "Read GitHub Actions run history."
 [[capabilities]]
 id = "flake-signal"
 label = "Flake signal"
-description = "Detect fail/pass swings and retry pressure."
+description = "Detect tests that fail and pass on the same code."
 
 [[capabilities]]
 id = "read-only"

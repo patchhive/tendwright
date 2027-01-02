@@ -8,14 +8,14 @@ Usage:
   ./scripts/new-product.sh <product-slug> [options]
 
 Examples:
-  ./scripts/new-product.sh review-bee --icon "🐝" --tagline "Turn review churn into concrete follow-up work."
-  ./scripts/new-product.sh repo-memory --backend-port 8040 --frontend-port 5177
-  ./scripts/new-product.sh merge-keeper --dest-root /tmp/patchhive-starter-smoke/products --skip-lockfile
+  ./scripts/new-product.sh doc-scout --tagline "Find docs that no longer match the code."
+  ./scripts/new-product.sh doc-scout --backend-port 8200 --frontend-port 5190
+  ./scripts/new-product.sh doc-scout --dest-root /tmp/patchhive-starter-smoke/products --skip-lockfile
 
 Options:
   --title <title>            Override the generated display title
-  --icon <icon>              Product icon used in README and frontend shell
-  --theme <theme-key>        Theme key passed to applyTheme (defaults to slug)
+  --icon <icon>              Icon in the backend's first log line
+  --theme <theme-key>        Accepted, but the starter does not use it
   --backend-port <port>      Backend dev/docker port (defaults to next available 8000-series port)
   --frontend-port <port>     Frontend dev/docker port (defaults to next available 517x port)
   --tagline <text>           Short product tagline for README and overview panel

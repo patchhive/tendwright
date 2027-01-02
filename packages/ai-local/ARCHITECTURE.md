@@ -1,18 +1,20 @@
-# Hybrid Architecture
+# Architecture
 
-This package ships a Node compatibility gateway and a working hybrid gateway:
+This package has two gateways with the same localhost API:
 
-- Rust owns the product-facing gateway
-- Node owns the official Codex and Copilot SDK adapters
-- PatchHive products keep talking to one stable localhost API
+- **Node** (`src/`): one process with the official Codex and Copilot SDKs. `npm run start:ai-local` and
+  Tendwright start this one.
+- **Rust** (`rust-gateway/`): a Rust server that keeps the SDKs in Node adapters, which it runs as child
+  processes. `npm run dev:ai-local-rust` starts it.
 
-That gives PatchHive a Rust service surface without giving up the official SDKs that currently exist only in the Node/TypeScript ecosystem.
+Products talk to either one the same way. The rest of this page is about the Rust gateway and its adapters,
+unless it says otherwise.
 
-## Target Layout
+## Layout
 
 ```text
 packages/ai-local/
-  src/                         current working Node gateway
+  src/                         Node gateway
   contracts/
     adapter-v1.md             JSON contract between Rust and Node adapters
   rust-gateway/
@@ -39,22 +41,11 @@ Owns:
 - config loading
 - request normalization
 - provider routing and fallback
-- retries and timeouts
-- structured logs
-- request IDs
-- metrics
+- timeouts
+- logs
 - adapter child-process lifecycle
 
-Should be built with:
-
-- `axum`
-- `tokio`
-- `serde`
-- `serde_json`
-- `tower`
-- `tracing`
-
-Should not own:
+Does not own:
 
 - Codex OAuth flow
 - Copilot login flow
@@ -71,9 +62,7 @@ Owns:
 - model execution
 - converting SDK results into the shared adapter protocol
 
-Should depend on:
-
-- `@openai/codex-sdk`
+Depends on `@openai/codex-sdk`
 
 ### Node Copilot Adapter
 
@@ -86,23 +75,13 @@ Owns:
 - model execution
 - converting SDK results into the shared adapter protocol
 
-Should depend on:
-
-- `@github/copilot-sdk`
-- `@github/copilot`
+Depends on `@github/copilot-sdk` and `@github/copilot`
 
 ## Process Model
 
-The Rust gateway should spawn adapters as child processes and keep them long-lived.
-
-Recommended shape:
-
-1. Rust boots.
-2. Rust starts `codex-adapter` and `copilot-adapter`.
-3. Each adapter announces readiness.
-4. Rust sends JSON requests over stdin/stdout.
-5. Rust tracks health, restart counts, and timeouts.
-6. If an adapter fails, Rust either restarts it or falls through to the next provider.
+The Rust gateway runs the adapters as child processes and keeps them. Each provider has a small pool of them.
+Requests go over stdin and stdout as JSON. The gateway tracks health, restarts and timeouts. An adapter that
+hangs or fails is started again, and the request goes to the next provider.
 
 Why child processes instead of separate local HTTP servers:
 
@@ -114,18 +93,16 @@ Why child processes instead of separate local HTTP servers:
 
 ## External API
 
-PatchHive products should keep using the same public localhost API:
+Both gateways offer:
 
 - `GET /health`
 - `GET /v1/models`
 - `POST /v1/chat/completions`
 - `POST /v1/responses`
 
-That means RepoReaper and future products do not care whether the gateway is Node-only today or Rust+Node later.
-
 ## Internal Adapter Protocol
 
-The Rust gateway and Node adapters should speak newline-delimited JSON messages.
+The Rust gateway and Node adapters speak newline-delimited JSON messages.
 
 Contract lives in [adapter-v1.md](contracts/adapter-v1.md).
 
@@ -150,71 +127,10 @@ Example `chat/completions` request flow:
 5. If Codex succeeds, Rust maps the result back to OpenAI-compatible JSON and returns it.
 6. If Codex fails, Rust records the failure and tries `copilot-adapter`.
 
-## Suggested Rust Types
+## Why Node is still the default
 
-```rust
-struct CompletionRequest {
-    model: Option<String>,
-    messages: Vec<Message>,
-    timeout_ms: Option<u64>,
-    metadata: RequestMetadata,
-}
-
-struct CompletionResult {
-    provider: String,
-    model: String,
-    text: String,
-    usage: Option<TokenUsage>,
-}
-
-struct AdapterError {
-    code: String,
-    message: String,
-    retryable: bool,
-}
-```
-
-## Migration Stages
-
-### Stage 1
-
-Keep the current working Node gateway in `src/`.
-
-### Stage 2
-
-Extract the current Codex and Copilot logic into adapter-shaped Node modules without changing behavior.
-
-### Stage 3
-
-Build the Rust gateway in parallel behind a dev-only command such as:
-
-```bash
-cargo run --manifest-path packages/ai-local/rust-gateway/Cargo.toml
-```
-
-Status:
-
-- implemented for `GET /health`
-- implemented for `GET /v1/models`
-- implemented for `POST /v1/chat/completions`
-- implemented for `POST /v1/responses`
-- implemented for multi-provider fallback
-- implemented for redacted Codex auth observation, including explicit
-  ChatGPT-subscription, API-key, access-token, failed, and unobserved states
-- implemented for Copilot auth/bootstrap hints and env-driven auth config
-- implemented for automatic adapter restart and restart metadata in `/health`
-- implemented for bounded request deadlines and per-provider process pools, so
-  one hung adapter call is isolated and replaced without blocking every caller
-- still pending for production-hardening work
-
-### Stage 4
-
-Switch the package entrypoint from the Node monolith to the Rust gateway once:
-
-- health checks work
-- adapter restart logic works
-- `/v1/chat/completions` parity is verified
-- RepoReaper runs unchanged against it
+The Rust gateway has every route, fallback, restarts and timeouts. Before it replaces the Node gateway, its
+answers have to be compared with the Node gateway's, and RepoReaper has to run against it unchanged.
 
 ## What We Should Not Do
 
@@ -222,14 +138,3 @@ Switch the package entrypoint from the Node monolith to the Rust gateway once:
 - Reimplement Copilot auth in Rust
 - Make each PatchHive product know about multiple providers directly
 - Expose the adapter processes as public network services
-
-## First Implementation Slice
-
-The first real step should be:
-
-1. keep the current Node gateway as the compatibility baseline
-2. define the adapter protocol
-3. build the Rust gateway with only `GET /health` and `GET /v1/models`
-4. point it at one Node adapter first, ideally Codex
-
-That is the smallest slice that proves the seam without risking the whole package.

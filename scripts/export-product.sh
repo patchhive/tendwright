@@ -19,7 +19,7 @@ Notes:
   - The monorepo remains the source of truth.
   - Exports require a clean worktree and use committed HEAD exactly.
   - Shared packages are not copied into the export. Standalone product repos
-    should depend on published @patchhive/* packages or shared service contracts.
+    should depend on published @patchhivehq/* packages or shared service contracts.
   - Set PATCHHIVE_SMOKE_FRONTEND_DEPS=1 to build the frontend from packaged
     npm dependencies before creating the export branch.
   - Set PATCHHIVE_EXPORT_FORCE_WITH_LEASE=1 when updating a standalone mirror

@@ -1,6 +1,6 @@
 # Adapter Protocol v1
 
-This document defines the internal protocol between the future Rust gateway and the Node provider adapters.
+This document defines the internal protocol between the Rust gateway and the Node provider adapters.
 
 Transport:
 

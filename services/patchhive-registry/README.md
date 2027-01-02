@@ -1,19 +1,19 @@
 # PatchHive Registry Service
 
-`patchhive-registry` is the hosted-service MVP for the PatchHive Registry plan.
-It accepts opt-in, sanitized PatchHive suite snapshots and exposes only public
-`public-demo` records.
+`patchhive-registry` is the service behind the PatchHive Registry. It does three things:
 
-The target Registry also includes operator-controlled community instance
-profiles and GitHub-verified public contribution evidence. Those capabilities
-are not implemented by this MVP. The Registry is intentionally
+- keeps the public list of repositories whose owners opted out
+- shows what RepoReaper's public pull requests came to, checked on GitHub
+- accepts opt-in, sanitized suite snapshots, and shows only `public-demo` ones
+
+Community instance profiles and the contributions of other installations are not built. The
+Registry is intentionally
 non-competitive: it will not rank installations or contributors, award
 volume-based scores, or present instance-reported counts as verified facts. See
 [`docs/patchhive-registry.md`](../../docs/patchhive-registry.md) for the
 canonical boundary and implementation plan.
 
-This service does not require HiveCore yet. HiveCore can later publish the same
-snapshot shape to these endpoints.
+This service does not need HiveCore, and HiveCore does not publish snapshots to it yet.
 
 ## Run
 
@@ -64,7 +64,7 @@ exposing the keyed opt-out feed. An install that reads it uses the same value as
 - `GET /v1/public/installs/:public_slug`
 - `POST /v1/repository-opt-outs` — assert an opt-out after GitHub administrator verification
 - `DELETE /v1/repository-opt-outs/:owner/:repo` — revoke an assertion after the same verification
-- `GET /v1/public/repository-opt-outs` — the list every PatchHive product except RepoMemory reads: repository, state and time, with no person and no reason
+- `GET /v1/public/repository-opt-outs` — the list every PatchHive product reads: repository, state and time, with no person and no reason
 - `GET /v1/sync/repository-opt-outs` — keyed feed with the full record, for installs older than the public list
 
 The assert and revoke routes require the repository administrator's GitHub

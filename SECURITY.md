@@ -9,12 +9,12 @@ otherwise.
 Do not open public issues for vulnerabilities, leaked credentials, or security
 findings that include private details.
 
-Preferred reporting path after the repository is public:
+Report them privately on GitHub:
 
-1. Use GitHub's private vulnerability reporting / security advisory flow if it is
-   enabled for the repository.
-2. If private reporting is not available, contact the maintainer through the
-   PatchHive GitHub organization without posting exploit details publicly.
+1. Open [Report a vulnerability](https://github.com/patchhive/tendwright/security/advisories/new).
+   Only you and the maintainer can read it.
+2. If that page doesn't work for you, open an issue that asks for a private contact,
+   without any details.
 
 Include:
 
